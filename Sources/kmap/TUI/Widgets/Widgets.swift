@@ -28,15 +28,15 @@ enum Widgets {
 
         guard let fraction else {
             // Indeterminate: a dim rule and no percentage.
-            s.hline(x, y, barWidth, Glyph.barEmpty, Style(fg: theme.rule, bg: ground))
-            s.text(x + barWidth + 1, y, "  ·  ", Style(fg: theme.faint, bg: ground))
+            s.hline(x, y, barWidth, Glyph.barEmpty, Style(fg: theme.rule(on: ground), bg: ground))
+            s.text(x + barWidth + 1, y, "  ·  ", Style(fg: theme.faint(on: ground), bg: ground))
             return
         }
 
         let clamped = max(0, min(1, fraction))
         let filled = Int((Double(barWidth) * clamped).rounded())
         s.hline(x, y, filled, Glyph.barFill, Style(fg: color, bg: ground))
-        s.hline(x + filled, y, barWidth - filled, Glyph.barEmpty, Style(fg: theme.rule, bg: ground))
+        s.hline(x + filled, y, barWidth - filled, Glyph.barEmpty, Style(fg: theme.rule(on: ground), bg: ground))
         s.text(x + barWidth + 1, y, Fmt.percent(clamped), Style(fg: theme.dim, bg: ground))
     }
 
@@ -66,7 +66,8 @@ enum Widgets {
         )
         let vx = rect.x + markerWidth + labelWidth
         let style = valueStyle ?? Style(fg: selected ? theme.selectionFg : theme.text, bg: bg)
-        s.text(vx, y, truncate(value, to: max(0, rect.maxX - vx)), style.with(bg: bg))
+        let onGround = style.with(fg: theme.shade(style.fg, on: bg), bg: bg)
+        s.text(vx, y, truncate(value, to: max(0, rect.maxX - vx)), onGround)
     }
 
     /// A selectable list row with an optional right-aligned trailing value.
@@ -88,12 +89,12 @@ enum Widgets {
 
         var x = rect.x + markerWidth
         if !leading.isEmpty {
-            x = s.text(x, y, leading, Style(fg: leadingColor ?? theme.faint, bg: bg))
+            x = s.text(x, y, leading, Style(fg: theme.shade(leadingColor ?? theme.faint, on: bg), bg: bg))
         }
 
         let trailingWidth = trailing.map { $0.count + 2 } ?? 0
         let available = max(0, rect.maxX - x - trailingWidth)
-        let fg = dimmed ? theme.faint : (selected ? theme.selectionFg : theme.text)
+        let fg = dimmed ? theme.faint(on: bg) : (selected ? theme.selectionFg : theme.text)
         s.text(x, y, truncate(text, to: available), Style(fg: fg, bg: bg, bold: selected))
 
         if let trailing {
@@ -105,6 +106,15 @@ enum Widgets {
     static func marker(_ selected: Bool) -> String {
         selected ? "\(Glyph.arrowRight) " : "  "
     }
+
+    /// A list's rows: `rect`, or 2 cells short of it when the list scrolls.
+    static func rowsBeside(scrollBarOf rect: Rect, count: Int, visible: Int) -> Rect {
+        drawsScrollBar(count: count, visible: visible)
+            ? Rect(x: rect.x, y: rect.y, w: max(0, rect.w - 2), h: rect.h) : rect
+    }
+
+    /// Whether `scrollHint` draws a bar for `count` entries with `visible` on screen.
+    static func drawsScrollBar(count: Int, visible: Int) -> Bool { count > visible && visible > 1 }
 
     /// A scroll position indicator drawn in the right margin.
     ///
@@ -119,12 +129,13 @@ enum Widgets {
         theme: Theme,
         rowHeight: Int = 1
     ) {
-        guard count > visible, visible > 1 else { return }
+        guard drawsScrollBar(count: count, visible: visible) else { return }
         let step = max(1, rowHeight)
         let trackHeight = visible * step
-        let thumbHeight = max(step, trackHeight * visible / count)
+        // Whole entries, so the thumb starts and ends on an entry's first row.
+        let thumbHeight = max(step, trackHeight * visible / count / step * step)
         let maxOffset = max(1, count - visible)
-        let thumbTop = (trackHeight - thumbHeight) * offset / maxOffset
+        let thumbTop = (trackHeight - thumbHeight) * offset / maxOffset / step * step
         let x = rect.maxX - 1
         for i in 0..<trackHeight {
             let inThumb = i >= thumbTop && i < thumbTop + thumbHeight
@@ -152,7 +163,7 @@ enum Widgets {
             let y = rect.y + i
             let (prefix, style) = logMark(line, theme: theme)
             let x = s.text(rect.x, y, prefix, style)
-            s.text(x, y, truncate(line.text, to: max(0, rect.maxX - x)), style)
+            s.text(x, y, line.text, style, limit: max(0, rect.maxX - x))
         }
     }
 

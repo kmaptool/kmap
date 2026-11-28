@@ -14,11 +14,10 @@ extension TypeEditScreen {
         if editing != nil { return handleEditing(key) }
 
         let fields = self.fields
-        switch key {
-        case .up: list.move(-1, count: fields.count)
-        case .down: list.move(1, count: fields.count)
-        case .left: onNight = false
-        case .right: onNight = true
+        if list.navigate(key, count: fields.count) { return .none }
+        switch key.command {
+        case .left, .char("h"): onNight = false
+        case .right, .char("l"): onNight = true
         case .enter:
             guard let field = fields[safe: list.selected] else { return .none }
             switch field {

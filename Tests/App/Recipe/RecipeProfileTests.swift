@@ -155,7 +155,7 @@ final class RecipeProfileTests: XCTestCase {
         drawn(screen)
         _ = screen.handle(.enter, ctx: ctx)
         XCTAssertTrue(
-            screen.footerHints.contains { $0.label == "take it" },
+            screen.footerHints.map(\.label) == Widgets.optionListHints.map(\.label),
             "⏎ on the profile row should open the list"
         )
         let frame = drawn(screen)

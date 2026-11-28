@@ -213,7 +213,7 @@ extension Toolchain {
             ),
             state: pyhgtmap == nil ? .missing : .ready,
             path: pyhgtmap.map { Paths.display($0.url) },
-            version: pyhgtmap?.version,
+            version: pyhgtmap.map { $0.version.isEmpty ? t("installed") : $0.version },
             note: python == nil
                 ? t("needs python3 — %@", installs.note(.python))
                 : (pyhgtmap == nil

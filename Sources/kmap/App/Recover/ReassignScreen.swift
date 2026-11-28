@@ -134,9 +134,8 @@ final class ReassignScreen: Screen {
 
     private func handleRule(_ key: KeyEvent) -> Route {
         let rules = self.rules
+        if filter.list.navigate(key, count: rules.count) { return .none }
         switch key {
-        case .up: filter.list.move(-1, count: rules.count)
-        case .down: filter.list.move(1, count: rules.count)
         case .enter:
             guard let rule = rules[safe: filter.list.selected] else { return .none }
             if let problem = objection(to: rule) {

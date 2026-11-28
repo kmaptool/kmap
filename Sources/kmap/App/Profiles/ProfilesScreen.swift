@@ -34,6 +34,8 @@ final class ProfilesScreen: Screen {
     }
 
     var profiles: [BuildProfile] = []
+    /// For naming a profile's style, which it holds by id.
+    var styles: [MapStyle]?
     var list = ListState()
     var notice = Notice()
     var search = SearchPrompt()
@@ -51,6 +53,7 @@ final class ProfilesScreen: Screen {
     func tick(_ ctx: AppContext) {
         // Every frame: edits made on the editor screen land here.
         profiles = ctx.settings.profiles
+        if styles == nil { styles = ctx.styles.styles().list }
     }
 
     // MARK: Input
@@ -61,13 +64,8 @@ final class ProfilesScreen: Screen {
         if let profile = confirming { return handleConfirm(key, profile: profile, ctx: ctx) }
 
         let visible = filtered
+        if list.navigate(key, count: visible.count) { return .none }
         switch key {
-        case .up: list.move(-1, count: visible.count)
-        case .down: list.move(1, count: visible.count)
-        case .pageUp: list.page(-1, count: visible.count)
-        case .pageDown: list.page(1, count: visible.count)
-        case .home: list.jump(to: 0, count: visible.count)
-        case .end: list.jump(to: visible.count - 1, count: visible.count)
         case .enter:
             guard let profile = visible[safe: list.selected] else { return .none }
             return .push(edit(profile, ctx))

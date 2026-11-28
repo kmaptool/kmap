@@ -32,21 +32,21 @@ extension BuildPipeline {
         )
 
         log.step("writing the BaseCamp folder — \(tiles.count) tile(s)")
-        detail(.compile, "gmap: writing")
+        detail(.compile, t("%@: writing", "gmap"))
         // Progress is the folder's growth.
         try await writingOutput(
             java,
             arguments,
             in: outDir,
             inputs: combineInputs(tiles.map(\.url), typ: typ),
-            growing: { self.directorySize(outDir) },
+            growing: { FileTools.treeSize(of: outDir) },
             towards: tiles.reduce(Int64(0)) { $0 + $1.size },
             takingIn: .silent,
             writing: report
         )
 
         guard let bundle = Self.gmapFolder(in: outDir) else { throw BuildError.noGmap }
-        log.ok("gmap: \(Fmt.bytes(directorySize(bundle)))")
+        log.ok("gmap: \(Fmt.bytes(FileTools.treeSize(of: bundle)))")
         return bundle
     }
 

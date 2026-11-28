@@ -7,13 +7,7 @@ final class ZoomPlanEditScreen: Screen {
 
     private var keys: [Hint] {
         if let changingLadder { return changingLadder.footerHints }
-        if picking != nil {
-            return [
-                Hint(key: "↑↓", label: t("move")),
-                Hint(key: Glyph.enter, label: t("take it")),
-                Hint(key: "esc", label: t("cancel"))
-            ]
-        }
+        if picking != nil { return Widgets.optionListHints }
         if plan.isBuiltin {
             return [Hint(key: "↑↓", label: t("move")), Hint(key: "esc", label: t("back"))]
         }
@@ -96,13 +90,10 @@ final class ZoomPlanEditScreen: Screen {
         }
         if picking != nil { return handlePicking(key) }
         let rows = self.rows
-        switch key {
-        case .up: list.move(-1, count: rows.count)
-        case .down: list.move(1, count: rows.count)
-        case .home: list.jump(to: 0, count: rows.count)
-        case .end: list.jump(to: rows.count - 1, count: rows.count)
-        case .left: column = max(0, column - 1)
-        case .right: column = min(rungs.bits.count - 1, column + 1)
+        if list.navigate(key, count: rows.count) { return .none }
+        switch key.command {
+        case .left, .char("h"): column = max(0, column - 1)
+        case .right, .char("l"): column = min(rungs.bits.count - 1, column + 1)
         case .enter:
             guard case .ladder? = rows[safe: list.selected] else { return .none }
             guard !plan.isBuiltin else { return refuse() }
@@ -181,10 +172,9 @@ final class ZoomPlanEditScreen: Screen {
 
     private func handlePicking(_ key: KeyEvent) -> Route {
         guard var at = picking else { return .none }
-        switch key {
-        case .up: at = max(0, at - 1); picking = at
-        case .down: at = min(LevelsProfile.all.count - 1, at + 1); picking = at
-        case .enter:
+        switch OptionListKeys.take(key, at: &at, count: LevelsProfile.all.count) {
+        case .moved: picking = at
+        case .choose:
             picking = nil
             let ladder = LevelsProfile.all[at]
             guard ladder.id != plan.levelsID, !plan.windows.isEmpty else {
@@ -208,9 +198,9 @@ final class ZoomPlanEditScreen: Screen {
                 ),
                 subject: ladder
             )
-        case .esc: picking = nil
-        case .ctrl("c"): return .quit
-        default: break
+        case .close: picking = nil
+        case .quit: return .quit
+        case nil: break
         }
         return .none
     }

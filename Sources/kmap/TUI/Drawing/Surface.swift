@@ -3,9 +3,6 @@ import Foundation
 /// An in-memory grid of styled cells. Screens draw into it; `compose()` emits a full ANSI
 /// frame.
 final class Surface {
-    /// Columns a tab stands for.
-    private static let tabWidth = 4
-
     private(set) var width = 0
     private(set) var height = 0
     private var cells: [Cell] = []
@@ -79,27 +76,17 @@ final class Surface {
         guard available > 0 else { return x }
         var cx = x
         let stopX = x + min(limit, available)
+        // Measured as drawn; what does not fit ends in an ellipsis.
+        var string = Self.drawable(string)
+        if Text.cellWidth(string) > stopX - x {
+            Surface.noteClipped(at: x, y, string)
+            string = truncate(string, to: stopX - x)
+        }
         for ch in string {
-            if cx >= stopX {
-                Surface.noteClipped(at: x, y, string)
-                break
-            }
-            if ch == "\t" {
-                for _ in 0..<Self.tabWidth where cx < stopX { put(cx, y, " ", style); cx += 1 }
-                continue
-            }
-            if let scalar = ch.unicodeScalars.first, Text.isControl(scalar) { continue }
             switch Text.cellWidth(ch) {
             case 0:
                 continue
             case 2:
-                // Both columns or neither: half a glyph at the edge is a space.
-                guard cx + 1 < stopX else {
-                    put(cx, y, " ", style)
-                    cx += 1
-                    Surface.noteClipped(at: x, y, string)
-                    continue
-                }
                 put(cx, y, ch, style)
                 put(cx + 1, y, Self.wideFiller, style)
                 cx += 2
@@ -109,6 +96,23 @@ final class Surface {
             }
         }
         return cx
+    }
+
+    /// The text as the terminal is given it: a tab as spaces, control characters left out.
+    private static func drawable(_ string: String) -> String {
+        let plain = string.unicodeScalars.allSatisfy { !Text.isControl($0) }
+        guard !plain else { return string }
+        var out = ""
+        for ch in string {
+            if ch == "\t" {
+                out += String(repeating: " ", count: Text.tabWidth)
+            } else if let scalar = ch.unicodeScalars.first, Text.isControl(scalar) {
+                continue
+            } else {
+                out.append(ch)
+            }
+        }
+        return out
     }
 
     /// Draws text right-aligned so that it ends at `rightEdge` (exclusive).

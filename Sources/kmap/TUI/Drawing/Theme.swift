@@ -30,6 +30,27 @@ struct Theme {
     let selectionBg = Color.xterm(238)
     let selectionFg = Color.xterm(255)
 
+    /// A rule on a lifted ground.
+    let liftedRule = Color.xterm(241)
+
+    /// The grounds lighter than the panels, where faint and rule all but vanish.
+    private func isLifted(_ ground: Color) -> Bool {
+        ground == selectionBg || ground == raisedBg || ground == headerBg
+    }
+
+    /// Secondary text on `ground`: dim on a lifted one, where faint is under 2:1.
+    func faint(on ground: Color) -> Color { isLifted(ground) ? dim : faint }
+
+    /// A rule on `ground`.
+    func rule(on ground: Color) -> Color { isLifted(ground) ? liftedRule : rule }
+
+    /// `colour`, picked for the app's background, as it reads on `ground`.
+    func shade(_ colour: Color, on ground: Color) -> Color {
+        if colour == faint { return faint(on: ground) }
+        if colour == rule { return rule(on: ground) }
+        return colour
+    }
+
     var base: Style { Style(fg: text, bg: appBg) }
     var panel: Style { Style(fg: text, bg: panelBg) }
     var border: Style { Style(fg: rule, bg: appBg) }

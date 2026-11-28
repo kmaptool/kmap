@@ -135,12 +135,38 @@ final class SurfaceTests: XCTestCase {
         XCTAssertEqual(surface.cell(2, 0)?.ch, " ", "the glyph went with its filler")
     }
 
+    /// Text cut at the edge ends in an ellipsis, never in half of a wide character.
     func testAWideCharacterAtTheEdgeIsNotDrawnByHalf() {
         let surface = Surface()
         surface.resize(3, 1)
         surface.clear(.plain)
         surface.text(0, 0, "ab中", .plain)
-        XCTAssertEqual(surface.cell(2, 0)?.ch, " ")
+        XCTAssertEqual(surface.cell(2, 0)?.ch, "…")
+    }
+
+    func testTextCutShortEndsInAnEllipsis() {
+        let surface = Surface()
+        surface.resize(10, 1)
+        surface.clear(.plain)
+        XCTAssertEqual(surface.text(0, 0, "a long note", .plain, limit: 6), 6)
+        XCTAssertEqual(surface.asText().prefix(6), "a lon…")
+        surface.clear(.plain)
+        surface.text(0, 0, "fits", .plain, limit: 4)
+        XCTAssertEqual(surface.asText().prefix(4), "fits", "what fits is left whole")
+    }
+
+    /// A tab is measured as the spaces it is drawn as.
+    func testATabIsMeasuredAsDrawn() {
+        let surface = Surface()
+        surface.resize(10, 1)
+        surface.clear(.plain)
+        XCTAssertEqual(surface.text(0, 0, "\tat x.y", .plain, limit: 6), 6)
+        XCTAssertEqual(surface.asText(), "    a…")
+        surface.clear(.plain)
+        XCTAssertEqual(surface.text(0, 0, "a\u{1}b", .plain, limit: 2), 2, "a control character takes no cell")
+        XCTAssertEqual(surface.asText().prefix(2), "ab")
+        XCTAssertEqual(Text.cellWidth("\tab"), Text.tabWidth + 2, "measured as drawn")
+        XCTAssertEqual(truncate("\tat x.y", to: 6), "\ta…", "cut where the drawing is cut")
     }
 
     func testWidthsTruncationAndRightAlignmentCountColumns() {

@@ -57,9 +57,8 @@ final class StyleDetailScreen: Screen {
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         let rows = self.rows
+        if list.navigate(key, count: rows.count) { return .none }
         switch key.command {
-        case .up: list.move(-1, count: rows.count)
-        case .down: list.move(1, count: rows.count)
         case .enter:
             let selected = rows[safe: list.selected]
             if selected != nil {

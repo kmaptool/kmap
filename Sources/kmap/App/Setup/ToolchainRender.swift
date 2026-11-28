@@ -3,6 +3,7 @@ import Foundation
 /// Drawing the toolchain: three rows per tool, the message, and the log under them.
 extension ToolchainScreen {
     private static let rowHeight = 3
+    /// Where the detail starts, unless a name runs past it.
     private static let detailColumn = 22
     private static let leastNoteRoom = 8
 
@@ -32,9 +33,11 @@ extension ToolchainScreen {
         // or not drawn at all, would still take that key.
         let said = message.map { wrapText($0, width: max(1, rect.w - 2)) } ?? []
         let visible = max(1, (rect.maxY - y - said.count) / Self.rowHeight)
+        // 2 cells past the longest name.
+        let detailX = max(Self.detailColumn, 4 + (tools.map { Text.cellWidth($0.name) }.max() ?? 0) + 2)
         for i in list.window(count: tools.count, visible: visible) {
             guard y + 2 < rect.maxY - said.count else { break }
-            draw(tools[i], into: s, rect: rect, y: y, selected: i == list.selected, ctx: ctx)
+            draw(tools[i], into: s, rect: rect, y: y, selected: i == list.selected, detailX: detailX, ctx: ctx)
             y += Self.rowHeight
         }
 
@@ -63,7 +66,15 @@ extension ToolchainScreen {
     }
 
     /// Name and detail, then the install's progress or its status and note, then its path.
-    private func draw(_ tool: ToolStatus, into s: Surface, rect: Rect, y: Int, selected: Bool, ctx: AppContext) {
+    private func draw(
+        _ tool: ToolStatus,
+        into s: Surface,
+        rect: Rect,
+        y: Int,
+        selected: Bool,
+        detailX: Int,
+        ctx: AppContext
+    ) {
         let theme = ctx.theme
         let bg = selected ? theme.selectionBg : theme.appBg
         let job = queue.running[tool.id]
@@ -86,11 +97,11 @@ extension ToolchainScreen {
         s.text(rect.x + 2, y, marker, Style(fg: tone, bg: bg))
         s.text(rect.x + 4, y, tool.name, Style(fg: theme.strong, bg: bg, bold: true))
         s.text(
-            rect.x + Self.detailColumn,
+            rect.x + detailX,
             y,
             tool.detail,
-            Style(fg: theme.faint, bg: bg),
-            limit: max(0, rect.w - Self.detailColumn - 2)
+            Style(fg: theme.faint(on: bg), bg: bg),
+            limit: max(0, rect.w - detailX - 2)
         )
 
         if let job {
@@ -128,7 +139,7 @@ extension ToolchainScreen {
         }
 
         if let third = tool.path ?? tool.note {
-            s.text(rect.x + 4, y + 2, truncate(third, to: rect.w - 6), Style(fg: theme.faint, bg: bg))
+            s.text(rect.x + 4, y + 2, truncate(third, to: rect.w - 6), Style(fg: theme.faint(on: bg), bg: bg))
         }
     }
 }

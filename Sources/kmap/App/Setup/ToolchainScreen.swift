@@ -6,6 +6,12 @@ final class ToolchainScreen: Screen {
     var page: Page { Page(t("toolchain"), keys: keys) }
 
     private var keys: [Hint] {
+        if awaitingRemoval != nil {
+            return [Hint(key: "y", label: t("remove")), Hint(key: "n", label: t("keep it"))]
+        }
+        if awaitingRoot != nil {
+            return [Hint(key: "y", label: t("install")), Hint(key: "n", label: t("cancel"))]
+        }
         var hints = [
             Hint(key: "↑↓", label: t("move")),
             Hint(key: Glyph.enter, label: t("install")),
@@ -56,15 +62,9 @@ final class ToolchainScreen: Screen {
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         let tools = tools(ctx)
         defer { selectedID = tools[safe: list.selected]?.id }
-        // A question is answered by the next key: y goes ahead, any other drops it.
-        if awaitingRoot != nil || awaitingRemoval != nil, key.command != .char("y") {
-            awaitingRoot = nil
-            awaitingRemoval = nil
-            message = nil
-        }
+        if awaitingRoot != nil || awaitingRemoval != nil { return answer(key, tools, ctx) }
+        if list.navigate(key, count: tools.count) { return .none }
         switch key.command {
-        case .up, .char("k"): list.move(-1, count: tools.count)
-        case .down, .char("j"): list.move(1, count: tools.count)
         case .char("r"):
             ctx.refreshTools(force: true)
             ctx.refreshPackNews(force: true)
@@ -84,22 +84,32 @@ final class ToolchainScreen: Screen {
         case .enter:
             guard let tool = tools[safe: list.selected] else { return .none }
             install(tool, ctx)
-        case .char("y"):
-            // Only ever answers a question.
-            if let id = awaitingRemoval {
-                awaitingRemoval = nil
-                if let tool = tools.first(where: { $0.id == id }) { remove(tool, ctx, confirmed: true) }
-                return .none
-            }
-            guard let id = awaitingRoot, let tool = tools.first(where: { $0.id == id }) else { return .none }
-            awaitingRoot = nil
-            start(tool, ctx)
         case .char("a"):
             installAllMissing(tools, ctx)
         case .char("x"):
             guard let tool = tools[safe: list.selected] else { return .none }
             remove(tool, ctx)
         default: break
+        }
+        return .none
+    }
+
+    /// A question asked: y goes ahead, n or Esc drops it, other keys leave it open.
+    private func answer(_ key: KeyEvent, _ tools: [ToolStatus], _ ctx: AppContext) -> Route {
+        guard let answer = YesNo.answer(key) else { return .none }
+        let removal = awaitingRemoval
+        let root = awaitingRoot
+        awaitingRemoval = nil
+        awaitingRoot = nil
+        message = nil
+        switch answer {
+        case .yes:
+            if let tool = tools.first(where: { $0.id == removal }) { remove(tool, ctx, confirmed: true) }
+            if let tool = tools.first(where: { $0.id == root }) { start(tool, ctx) }
+        case .no: break
+        case .quit:
+            guard queue.isBusy else { return .quit }
+            stopEverything()
         }
         return .none
     }

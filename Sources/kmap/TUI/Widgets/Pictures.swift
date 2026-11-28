@@ -18,13 +18,16 @@ extension Widgets {
         y: Int,
         colour: String?,
         width: Int = swatchWidth,
-        theme: Theme
+        theme: Theme,
+        ground: Color? = nil
     ) -> Int {
         guard width > 0 else { return x }
         if let colour, let parsed = Color.hex(colour) {
             s.fill(Rect(x: x, y: y, w: width, h: 1), Style(fg: parsed, bg: parsed))
         } else {
-            s.hline(x, y, width, Glyph.barEmpty, Style(fg: theme.faint, bg: theme.appBg))
+            // No colour: a mark on the row's own ground, not a hole in it.
+            let bg = ground ?? theme.appBg
+            s.hline(x, y, width, Glyph.barEmpty, Style(fg: theme.faint(on: bg), bg: bg))
         }
         return x + width
     }

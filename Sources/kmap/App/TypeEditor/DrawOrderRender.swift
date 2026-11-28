@@ -91,16 +91,24 @@ extension DrawOrderScreen {
 
         var x = s.text(rect.x + 2, y, String(format: "0x%02x", code), Style(fg: theme.dim, bg: bg))
         let section = source.section(.polygon, code)
-        x = Widgets.swatch(s, x: x + 2, y: y, colour: section?.representativeColours.day, width: 3, theme: theme)
+        x = Widgets.swatch(
+            s,
+            x: x + 2,
+            y: y,
+            colour: section?.representativeColours.day,
+            width: 3,
+            theme: theme,
+            ground: bg
+        )
 
         let name = (L10n.current == .ru ? section?.russianLabel : nil) ?? section?.englishLabel
         let text = name ?? (drawn ? t("not styled by this TYP — the device draws its own") : t("no name"))
         var limit = rect.maxX - x - 2
         if let tag = tagsByCode[code], rect.w > Self.leastWidthForTags {
             let width = min(tag.count, rect.w / 3)
-            s.textRight(rect.maxX, y, truncate(tag, to: width), Style(fg: theme.faint, bg: bg))
+            s.textRight(rect.maxX, y, truncate(tag, to: width), Style(fg: theme.faint(on: bg), bg: bg))
             limit -= width + 2
         }
-        s.text(x + 2, y, text, Style(fg: name == nil ? theme.faint : theme.text, bg: bg), limit: max(0, limit))
+        s.text(x + 2, y, text, Style(fg: name == nil ? theme.faint(on: bg) : theme.text, bg: bg), limit: max(0, limit))
     }
 }

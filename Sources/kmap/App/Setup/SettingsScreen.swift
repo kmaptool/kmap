@@ -6,13 +6,7 @@ final class SettingsScreen: Screen {
 
     private var keys: [Hint] {
         if let asking { return asking.footerHints }
-        if picking != nil {
-            return [
-                Hint(key: "↑↓", label: t("move")),
-                Hint(key: Glyph.enter, label: t("choose")),
-                Hint(key: "esc", label: t("cancel"))
-            ]
-        }
+        if picking != nil { return Widgets.optionListHints }
         if let editing {
             var hints = [Hint(key: Glyph.enter, label: t("accept"))]
             if FilePicker.isAvailable, editing.wants != nil {
@@ -66,11 +60,10 @@ final class SettingsScreen: Screen {
         if picking != nil { return handlePicking(key, ctx) }
 
         let fields = fields(ctx)
+        if list.navigate(key, count: fields.count) { return .none }
         switch key.command {
-        case .up, .char("k"): list.move(-1, count: fields.count)
-        case .down, .char("j"): list.move(1, count: fields.count)
-        case .left: adjust(fields[safe: list.selected], by: -1, ctx)
-        case .right: adjust(fields[safe: list.selected], by: 1, ctx)
+        case .left, .char("h"): adjust(fields[safe: list.selected], by: -1, ctx)
+        case .right, .char("l"): adjust(fields[safe: list.selected], by: 1, ctx)
         case .esc:
             // Through an update, so what another kmap saved meanwhile stays.
             ctx.settings.update { _ in }
@@ -96,6 +89,7 @@ final class SettingsScreen: Screen {
             commit(field, ctx)
             editing = nil
         case .esc: editing = nil
+        case .ctrl("c"): return .quit
         case .backspace: if !draft.isEmpty { draft.removeLast() }
         case .char(let c): draft.append(c)
         case .paste(let text): draft += text.replacingOccurrences(of: "\n", with: "")
@@ -106,19 +100,14 @@ final class SettingsScreen: Screen {
 
     private func handlePicking(_ key: KeyEvent, _ ctx: AppContext) -> Route {
         guard var open = picking else { return .none }
-        switch key {
-        case .up, .char("k"):
-            open.at = (open.at - 1 + open.labels.count) % open.labels.count
-            picking = open
-        case .down, .char("j"), .tab:
-            open.at = (open.at + 1) % open.labels.count
-            picking = open
-        case .enter, .char(" "):
+        switch OptionListKeys.take(key, at: &open.at, count: open.labels.count) {
+        case .moved: picking = open
+        case .choose:
             picking = nil
             choose(open.field, at: open.at, ctx)
-        case .esc, .left, .char("h"), .ctrl("c"):
-            picking = nil
-        default: break
+        case .close: picking = nil
+        case .quit: return .quit
+        case nil: break
         }
         return .none
     }

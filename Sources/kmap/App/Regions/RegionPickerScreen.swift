@@ -10,18 +10,22 @@ final class RegionPickerScreen: Screen {
         if indexMissing {
             return [Hint(key: "r", label: t("try again")), Hint(key: "esc", label: t("back"))]
         }
+        // At the top Left has nowhere to go: Esc leaves.
+        let atTop = currentID == nil && trail.isEmpty && search.query.isEmpty
         if !marked.isEmpty {
             return [
+                Hint(key: "↑↓", label: t("move")),
+                atTop ? Hint(key: "→", label: t("open")) : Hint(key: "→←", label: t("browse")),
                 Hint(key: "space", label: t("mark")),
-                Hint(key: "→←", label: t("browse")),
                 Hint(key: Glyph.enter, label: t("build %d", marked.count)),
-                Hint(key: "c", label: t("clear"))
-            ]
+                Hint(key: "c", label: t("clear")),
+                Hint(key: "/", label: t("search"))
+            ] + (atTop ? [Hint(key: "esc", label: t("back"))] : [])
         }
         return [
             Hint(key: "↑↓", label: t("move")),
             Hint(key: "→", label: t("open")),
-            Hint(key: "←", label: t("back")),
+            atTop ? Hint(key: "esc", label: t("back")) : Hint(key: "←", label: t("back")),
             Hint(key: Glyph.enter, label: t("choose")),
             Hint(key: "space", label: t("mark several")),
             Hint(key: "/", label: t("search"))
@@ -55,6 +59,7 @@ final class RegionPickerScreen: Screen {
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         if search.open { return search.take(key, list: &list) }
         let regions = visibleRegions(ctx)
+        if list.navigate(key, count: regions.count) { return .none }
 
         switch key.command {
         case .char(" "):
@@ -65,12 +70,6 @@ final class RegionPickerScreen: Screen {
             guard !marked.isEmpty else { return .none }
             marked.removeAll()
             message = nil
-        case .up, .char("k"): list.move(-1, count: regions.count)
-        case .down, .char("j"): list.move(1, count: regions.count)
-        case .pageUp: list.page(-1, count: regions.count)
-        case .pageDown: list.page(1, count: regions.count)
-        case .home: list.jump(to: 0, count: regions.count)
-        case .end: list.jump(to: regions.count - 1, count: regions.count)
         case .char("/"): search.open = true
         case .char("r"):
             message = t("refreshing the region index…")

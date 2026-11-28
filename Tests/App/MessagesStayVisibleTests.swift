@@ -74,7 +74,7 @@ final class MessagesStayVisibleTests: XCTestCase {
                 _ = screen.handle(.down, ctx: ctx)
                 _ = screen.handle(.down, ctx: ctx)
                 _ = screen.handle(.char("x"), ctx: ctx)
-                XCTAssertTrue(drawn(screen, width, height).contains("press y"), "\(width)x\(height)")
+                XCTAssertTrue(drawn(screen, width, height).contains("(y/n)"), "\(width)x\(height)")
             }
         }
     }

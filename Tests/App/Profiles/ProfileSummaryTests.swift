@@ -11,6 +11,24 @@ final class ProfileSummaryTests: XCTestCase {
         XCTAssertFalse(lines.contains(OutputFormat.img.label), "the default format goes unsaid")
     }
 
+    /// The style by the name the New map form shows, not by its id.
+    func testTheStyleIsNamedAsTheFormNamesIt() async {
+        var choices = BuildChoices()
+        let style = MapStyle(
+            id: "typ:mine",
+            name: "mine",
+            summary: "",
+            origin: .builtin,
+            styleDirectory: nil,
+            typURL: nil,
+            familyID: 6300,
+            productID: 1
+        )
+        choices.styleID = style.id
+        XCTAssertTrue(ProfilesScreen.summary(of: choices, styles: [style]).contains(t("style: %@", "mine")))
+        XCTAssertTrue(ProfilesScreen.summary(of: choices).contains(t("style: %@", "typ:mine")), "unknown: its id")
+    }
+
     func testAFolderIsNamedInsteadOfACut() async {
         var choices = BuildChoices()
         choices.format = OutputFormat.gmap.rawValue

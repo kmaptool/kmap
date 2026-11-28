@@ -182,7 +182,7 @@ extension BuildPipeline {
 
         let course = OutputStep.course(indexing: recipe.searchIndex)
         log.step("writing \(name) — \(group.count) tile(s)")
-        detail(.compile, "\(name): writing")
+        detail(.compile, t("%@: writing", name))
         let produced = outDir.appendingPathComponent("gmapsupp.img")
         try await writingOutput(
             java,

@@ -47,11 +47,8 @@ final class ZoomPlansScreen: Screen {
         if naming != nil { return handleNaming(key, ctx: ctx) }
         if let plan = confirming { return handleConfirm(key, plan: plan, ctx: ctx) }
 
+        if list.navigate(key, count: plans.count) { return .none }
         switch key {
-        case .up: list.move(-1, count: plans.count)
-        case .down: list.move(1, count: plans.count)
-        case .home: list.jump(to: 0, count: plans.count)
-        case .end: list.jump(to: plans.count - 1, count: plans.count)
         case .enter:
             guard let plan = plans[safe: list.selected] else { return .none }
             return .push(ZoomPlanEditScreen(plan: plan, settings: ctx.settings))

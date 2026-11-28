@@ -215,7 +215,14 @@ extension RegionPickerScreen {
             line(t("contains"), tn("%d sub-region(s)", region.childIDs.count))
         }
         if region.bbox.isValid {
-            line(t("bounds"), region.bbox.display)
+            // 1 line, or a corner on each.
+            let corners = region.bbox.corners
+            let room = rect.w - Self.labelColumn
+            line(
+                t("bounds"),
+                Text.cellWidth(region.bbox.display) <= room
+                    ? region.bbox.display : "\(corners.southWest)  →\n\(corners.northEast)"
+            )
             line(t("elevation"), tn("%d × 1° tile(s)", region.demTileCount))
         }
         let cached = Paths.cachedExtract(forRegion: region.id)

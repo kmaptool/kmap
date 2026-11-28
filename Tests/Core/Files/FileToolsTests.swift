@@ -228,4 +228,34 @@ final class FileToolsTests: XCTestCase {
         XCTAssertFalse(FileTools.isOutOfSpace(POSIXError(.EACCES)))
         XCTAssertFalse(FileTools.isOutOfSpace(CocoaError(.fileWriteNoPermission)))
     }
+
+    // MARK: Tree size
+
+    /// A folder weighs the files under it; folder entries count nothing.
+    func testATreeWeighsItsFilesOnly() throws {
+        let tree = directory.appendingPathComponent("map.gmap")
+        try FileManager.default.createDirectory(
+            at: tree.appendingPathComponent("a/b"),
+            withIntermediateDirectories: true
+        )
+        try FileTools.write(Data(count: 300), to: tree.appendingPathComponent("a/1.img"))
+        try FileTools.write(Data(count: 200), to: tree.appendingPathComponent("a/b/2.img"))
+        XCTAssertEqual(FileTools.treeSize(of: tree), 500)
+        XCTAssertEqual(FileTools.treeSize(of: tree.appendingPathComponent("a/1.img")), 300, "a file is itself")
+    }
+
+    #if !os(Windows)
+    /// A link counts as itself: what it points to stays where it is.
+    func testATreeCountsALinkAsItself() throws {
+        let target = try write("big.hgt", bytes: 10_000)
+        let tree = directory.appendingPathComponent("work")
+        try FileManager.default.createDirectory(at: tree, withIntermediateDirectories: true)
+        try FileTools.write(Data(count: 100), to: tree.appendingPathComponent("1.img"))
+        let link = tree.appendingPathComponent("cell.hgt")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let linkBytes = (try FileManager.default.attributesOfItem(atPath: link.path)[.size] as? NSNumber)?.int64Value
+        XCTAssertEqual(FileTools.treeSize(of: tree), 100 + (linkBytes ?? 0))
+        XCTAssertLessThan(FileTools.treeSize(of: tree), 10_000)
+    }
+    #endif
 }

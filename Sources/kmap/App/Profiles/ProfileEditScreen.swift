@@ -7,7 +7,7 @@ final class ProfileEditScreen: Screen {
 
     private var keys: [Hint] {
         var hints = form.keys
-        if !form.isPicking { hints.append(Hint(key: "esc", label: t("save & back"))) }
+        if !form.isPicking && !form.isEditingText { hints.append(Hint(key: "esc", label: t("save & back"))) }
         return hints
     }
 
@@ -40,14 +40,13 @@ final class ProfileEditScreen: Screen {
         // Only the very next key may be the same one again.
         let refused = refusedKey
         refusedKey = nil
-        if !form.isPicking && !form.isEditingText {
-            switch key {
-            // Leaving saves here, ^C as Esc. Where the file will not take it the screen says
-            // so and stays; the same key again, straight away, leaves without saving.
-            case .esc: return save(ctx) || refused == key ? .pop : refuseLeaving(key)
-            case .ctrl("c"): return save(ctx) || refused == key ? .quit : refuseLeaving(key)
-            default: break
-            }
+        // Leaving saves, ^C as Esc. A refused save stays; the same key again leaves
+        // without saving. ^C acts in every state, Esc only with nothing open.
+        switch key {
+        case .ctrl("c"): return save(ctx) || refused == key ? .quit : refuseLeaving(key)
+        case .esc where !form.isPicking && !form.isEditingText:
+            return save(ctx) || refused == key ? .pop : refuseLeaving(key)
+        default: break
         }
         switch form.handle(key, ctx: ctx) {
         case .none: return .none

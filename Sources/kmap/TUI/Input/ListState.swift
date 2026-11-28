@@ -24,6 +24,23 @@ struct ListState {
         move(direction * Self.pageStep, count: count, wrap: false)
     }
 
+    /// The keys every list moves by: the arrows, a page either way, both ends, and j and
+    /// k unless the list takes letters as typed text. False for any other key.
+    mutating func navigate(_ key: KeyEvent, count: Int, letters: Bool = true) -> Bool {
+        switch letters ? key.command : key {
+        case .up: move(-1, count: count)
+        case .down: move(1, count: count)
+        case .char("k") where letters: move(-1, count: count)
+        case .char("j") where letters: move(1, count: count)
+        case .pageUp: page(-1, count: count)
+        case .pageDown: page(1, count: count)
+        case .home: jump(to: 0, count: count)
+        case .end: jump(to: count - 1, count: count)
+        default: return false
+        }
+        return true
+    }
+
     mutating func jump(to index: Int, count: Int) {
         guard count > 0 else { selected = 0; return }
         selected = max(0, min(count - 1, index))

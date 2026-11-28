@@ -11,6 +11,7 @@ extension SettingsScreen {
         // 2 rows a field, and the last row kept for what a change says; the window keeps
         // the selected field on a short terminal.
         let visible = max(1, (rect.h - 1) / 2)
+        let rowsRect = Widgets.rowsBeside(scrollBarOf: rect, count: fields.count, visible: visible)
         pickerRow = nil
 
         var y = rect.y
@@ -19,7 +20,7 @@ extension SettingsScreen {
             guard y + 1 < rect.maxY else { break }
             Widgets.field(
                 s,
-                rect: rect,
+                rect: rowsRect,
                 y: y,
                 label: field.label,
                 value: value(for: field, ctx),
@@ -34,12 +35,21 @@ extension SettingsScreen {
                 y,
                 field.help,
                 Style(fg: theme.faint, bg: theme.appBg),
-                limit: max(0, rect.w - Self.helpIndent)
+                limit: max(0, rowsRect.w - Self.helpIndent)
             )
             y += 1
         }
 
-        Widgets.scrollHint(s, rect: rect, offset: list.offset, count: fields.count, visible: visible, theme: theme)
+        // 2 rows a field: the bar is as tall as the fields shown.
+        Widgets.scrollHint(
+            s,
+            rect: rect,
+            offset: list.offset,
+            count: fields.count,
+            visible: visible,
+            theme: theme,
+            rowHeight: 2
+        )
         if let message, y < rect.maxY {
             s.text(
                 rect.x + 2,

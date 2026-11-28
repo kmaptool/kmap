@@ -72,7 +72,7 @@ extension ProfilesScreen {
             y += 1
             s.hline(rect.x, y, rect.w, Glyph.h, Style(fg: theme.rule, bg: theme.appBg))
             y += 1
-            for line in ProfilesScreen.summary(of: profile.choices) {
+            for line in ProfilesScreen.summary(of: profile.choices, styles: styles ?? []) {
                 guard y < rect.maxY - 1 else { break }
                 s.text(rect.x, y, truncate(line, to: rect.w), Style(fg: theme.text, bg: theme.appBg))
                 y += 1
@@ -82,8 +82,8 @@ extension ProfilesScreen {
         drawFooterLine(s, rect: rect, theme: theme)
     }
 
-    /// A few lines describing a profile without opening it.
-    static func summary(of choices: BuildChoices) -> [String] {
+    /// A few lines on a profile; its style by name where `styles` holds it.
+    static func summary(of choices: BuildChoices, styles: [MapStyle] = []) -> [String] {
         var parts: [String] = []
         parts.append(choices.contours ? t("contours every %d m", choices.contourInterval) : t("no contours"))
         parts.append(choices.demLayer ? t("with the DEM layer") : t("no DEM"))
@@ -93,7 +93,7 @@ extension ProfilesScreen {
         parts.append(choices.codePage == 0 ? t("code page by region") : t("code page %d", choices.codePage))
 
         var lines = [parts.filter { !$0.isEmpty }.joined(separator: "  ·  ")]
-        lines.append(t("style: %@", choices.styleID))
+        lines.append(t("style: %@", StyleCatalog.find(choices.styleID, in: styles)?.name ?? choices.styleID))
         let format = OutputFormat(rawValue: choices.format) ?? .img
         if format.writesCardFiles {
             lines.append(SplitMode(settingsID: choices.splitMode, count: choices.parts).label)

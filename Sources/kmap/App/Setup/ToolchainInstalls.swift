@@ -35,7 +35,7 @@ extension ToolchainScreen {
         }
     }
 
-    /// Asked first, as an install as root is: only `y` removes, any other key keeps it.
+    /// Asked first: y removes, n or Esc keeps it.
     func remove(_ tool: ToolStatus, _ ctx: AppContext, confirmed: Bool = false) {
         // Nor while another install works with it, as the patch compiles with kmap's Java.
         let users = queue.blockers(of: tool.id, ahead: queue.waiting)
@@ -56,7 +56,7 @@ extension ToolchainScreen {
         guard !isBeingRenewed(tool, ctx) else { return }
         guard confirmed else {
             awaitingRemoval = tool.id
-            message = t("remove %@? press y to go ahead", tool.name)
+            message = t("remove %@?  (y/n)", tool.name)
             return
         }
         do {
@@ -76,7 +76,7 @@ extension ToolchainScreen {
         }
         if let command = ctx.toolchain.rootInstallCommand(for: tool.id) {
             awaitingRoot = tool.id
-            message = t("this installs a system package as root:  %@   —  press y to go ahead", command)
+            message = t("this installs a system package as root:  %@   (y/n)", command)
             return
         }
         awaitingRoot = nil

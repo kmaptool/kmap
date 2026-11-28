@@ -134,7 +134,7 @@ final class BuildPipeline: Sendable {
                     try? FileTools.write("", to: workDirectory.appendingPathComponent(Self.keptMarker))
                 } else {
                     log.append(
-                        "the work files stay in \(Paths.display(workDirectory)) (\(Fmt.bytes(directorySize(workDirectory))))"
+                        "the work files stay in \(Paths.display(workDirectory)) (\(Fmt.bytes(FileTools.treeSize(of: workDirectory))))"
                             + " until a later build clears them"
                     )
                 }

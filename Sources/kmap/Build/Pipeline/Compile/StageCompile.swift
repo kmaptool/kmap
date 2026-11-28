@@ -89,7 +89,7 @@ extension BuildPipeline {
             "mkgmap " + arguments.drop { $0 != mkgmap.path }.dropFirst().joined(separator: " "),
             stage: StageID.compile.rawValue
         )
-        detail(.compile, "starting", fraction: 0)
+        detail(.compile, t("starting"), fraction: 0)
 
         try await runCompile(
             tiles,
@@ -109,7 +109,7 @@ extension BuildPipeline {
                 typ: typ?.url
             )
         }
-        set(.compile, .done, "\(files) file(s) built")
+        set(.compile, .done, tn("%d file(s) built", files))
     }
 
     /// The style's TYP copied into this build's work folder with the repair pass's types,
@@ -292,7 +292,7 @@ extension BuildPipeline {
                 }.count
                 board.detail(
                     .compile,
-                    "\(done)/\(tileIDs.count) tile(s)",
+                    t("tiles built: %d/%d", done, tileIDs.count),
                     fraction: CompileStep.course.position(.tiles, at: Double(done) / whole)
                 )
                 // The overview starts after the last tile.

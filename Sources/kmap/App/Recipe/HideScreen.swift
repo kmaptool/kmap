@@ -22,7 +22,6 @@ final class HideScreen: Screen {
         case feature(HideableFeature)
     }
 
-    private static let pageRows = 8
     private static let noteColumn = 38
     private static let nameColumn = 6
 
@@ -68,6 +67,20 @@ final class HideScreen: Screen {
         }
     }
 
+    /// A page either way, clamped at the ends, onto the nearest feature.
+    private func page(_ direction: Int, in rows: [Row]) {
+        guard !rows.isEmpty else { return }
+        let from = filter.list.selected
+        let landed = max(0, min(rows.count - 1, from + direction * ListState.pageStep))
+        let isFeature = { (at: Int) -> Bool in
+            if case .feature = rows[at] { return true }
+            return false
+        }
+        let ahead = stride(from: landed, through: direction > 0 ? rows.count - 1 : 0, by: direction)
+        let back = stride(from: landed, through: from, by: -direction)
+        if let at = ahead.first(where: isFeature) ?? back.first(where: isFeature) { filter.list.selected = at }
+    }
+
     private func toggle(_ rows: [Row]) {
         guard case .feature(let feature)? = rows[safe: filter.list.selected] else { return }
         if hidden.contains(feature.id) { hidden.remove(feature.id) } else { hidden.insert(feature.id) }
@@ -79,8 +92,8 @@ final class HideScreen: Screen {
         switch key {
         case .up: step(-1, in: rows)
         case .down: step(1, in: rows)
-        case .pageUp: for _ in 0..<Self.pageRows { step(-1, in: rows) }
-        case .pageDown: for _ in 0..<Self.pageRows { step(1, in: rows) }
+        case .pageUp: page(-1, in: rows)
+        case .pageDown: page(1, in: rows)
         // To the first or last entry, past the headings.
         case .home:
             filter.list.selected = rows.count - 1
@@ -137,20 +150,21 @@ final class HideScreen: Screen {
         filter.list.clamp(count: rows.count, visible: visible)
         if case .heading = rows[filter.list.selected] { step(1, in: rows) }
         let listTop = y
+        let rowsRect = Widgets.rowsBeside(scrollBarOf: rect, count: rows.count, visible: visible)
         for index in filter.list.window(count: rows.count, visible: visible) {
             let ry = listTop + index - filter.list.offset
             switch rows[index] {
             case .heading(let name):
                 // The catalogue is in English; the display names are translated by id.
                 s.sectionRule(
-                    rect,
+                    rowsRect,
                     ry,
                     HideableNames.category(name),
                     labelStyle: Style(fg: theme.dim, bg: theme.appBg, bold: true),
                     ruleStyle: Style(fg: theme.rule, bg: theme.appBg)
                 )
             case .feature(let feature):
-                draw(feature, into: s, rect: rect, y: ry, selected: index == filter.list.selected, theme: theme)
+                draw(feature, into: s, rect: rowsRect, y: ry, selected: index == filter.list.selected, theme: theme)
             }
         }
         Widgets.scrollHint(
@@ -180,7 +194,7 @@ final class HideScreen: Screen {
             rect.x + 2,
             y,
             isHidden ? "[\(Glyph.check)]" : "[ ]",
-            Style(fg: isHidden ? theme.warn : theme.faint, bg: bg, bold: isHidden)
+            Style(fg: isHidden ? theme.warn : theme.faint(on: bg), bg: bg, bold: isHidden)
         )
         // The name stops before the note's column.
         let noteX = rect.x + Self.noteColumn
@@ -192,7 +206,12 @@ final class HideScreen: Screen {
             limit: Self.noteColumn - Self.nameColumn - 2
         )
         if !feature.note.isEmpty {
-            s.text(noteX, y, truncate(t(feature.note), to: max(0, rect.maxX - noteX)), Style(fg: theme.faint, bg: bg))
+            s.text(
+                noteX,
+                y,
+                truncate(t(feature.note), to: max(0, rect.maxX - noteX)),
+                Style(fg: theme.faint(on: bg), bg: bg)
+            )
         }
     }
 }

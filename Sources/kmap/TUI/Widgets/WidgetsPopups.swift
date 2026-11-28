@@ -41,6 +41,15 @@ extension Widgets {
         }
     }
 
+    /// The footer while a dropdown is open, the same on every screen.
+    static var optionListHints: [Hint] {
+        [
+            Hint(key: "↑↓", label: t("move")),
+            Hint(key: Glyph.enter, label: t("choose")),
+            Hint(key: "esc", label: t("cancel"))
+        ]
+    }
+
     /// The dropdown a field opens, anchored to `row`: below it where there is room and
     /// above it otherwise.
     static func optionList(

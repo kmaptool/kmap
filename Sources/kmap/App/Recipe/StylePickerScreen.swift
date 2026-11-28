@@ -104,7 +104,7 @@ final class StylePickerScreen: Screen {
             y += 1
         }
         if case .importedTYP(let url) = style.origin, y < rect.maxY {
-            s.text(rect.x, y, truncate(url.path, to: rect.w), Style(fg: theme.faint, bg: theme.appBg))
+            s.text(rect.x, y, truncateMiddle(Paths.display(url), to: rect.w), Style(fg: theme.faint, bg: theme.appBg))
         }
     }
 }

@@ -97,13 +97,7 @@ final class RecipeForm {
             hints.append(Hint(key: "esc", label: t("cancel")))
             return hints
         }
-        if picking != nil {
-            return [
-                Hint(key: "↑↓", label: t("choose")),
-                Hint(key: Glyph.enter, label: t("take it")),
-                Hint(key: "esc", label: t("leave as is"))
-            ]
-        }
+        if picking != nil { return Widgets.optionListHints }
         return [
             Hint(key: "↑↓", label: t("field")),
             Hint(key: "←→", label: t("change")),
@@ -162,9 +156,9 @@ final class RecipeForm {
         if picking != nil { return handlePicking(key, ctx) }
 
         let fields = self.fields
-        switch key {
-        case .up, .char("k"): list.move(-1, count: fields.count)
-        case .down, .char("j"), .tab: list.move(1, count: fields.count)
+        if list.navigate(key, count: fields.count) { return .none }
+        switch key.command {
+        case .tab: list.move(1, count: fields.count)
         case .left, .char("h"): return adjust(fields[safe: list.selected], by: -1, ctx)
         case .right, .char("l"), .char(" "): return adjust(fields[safe: list.selected], by: 1, ctx)
         case .enter:
@@ -203,14 +197,9 @@ final class RecipeForm {
             picking = nil
             return .none
         }
-        switch key {
-        case .up, .char("k"):
-            open.at = (open.at - 1 + open.options.count) % open.options.count
-            picking = open
-        case .down, .char("j"), .tab:
-            open.at = (open.at + 1) % open.options.count
-            picking = open
-        case .enter, .char(" "):
+        switch OptionListKeys.take(key, at: &open.at, count: open.options.count) {
+        case .moved: picking = open
+        case .choose:
             picking = nil
             // Picking the current profile again over this map's changes goes back to it.
             let reapplies = open.field == .profile && isModified
@@ -219,9 +208,9 @@ final class RecipeForm {
             {
                 return choice.choose(open.at)
             }
-        case .esc, .left, .char("h"), .ctrl("c"):
-            picking = nil
-        default: break
+        case .close: picking = nil
+        case .quit: return .route(.quit)
+        case nil: break
         }
         return .none
     }

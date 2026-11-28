@@ -111,7 +111,7 @@ extension BuildPipeline {
         // Ids are the family and 4 digits: past 9999 a tile takes the next family's id.
         guard tiles.count <= BuildRecipe.mostTiles else { throw BuildError.tooManyTiles(tiles.count) }
         log.ok("\(tiles.count) tile(s)")
-        set(.split, .done, "\(tiles.count) tile(s)")
+        set(.split, .done, tn("%d tile(s)", tiles.count))
         return TileSet(directory: tileDir, tiles: tiles, nodeCap: maxNodes)
     }
 

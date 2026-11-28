@@ -90,4 +90,15 @@ final class RegionPickerSearchTests: XCTestCase {
         _ = screen.handle(.right, ctx: ctx)
         XCTAssertNil(screen.page.subject, "inside Asia the list is its children")
     }
+
+    /// At the top Left has nowhere to go, so the footer names Esc; inside a region, Left.
+    func testTheFooterNamesTheWayBack() async throws {
+        let ctx = try context()
+        let screen = RegionPickerScreen()
+        screen.tick(ctx)
+        XCTAssertTrue(screen.page.keys.map(\.key).contains("esc"))
+        XCTAssertFalse(screen.page.keys.map(\.key).contains("←"))
+        _ = screen.handle(.right, ctx: ctx)
+        XCTAssertTrue(screen.page.keys.map(\.key).contains("←"))
+    }
 }

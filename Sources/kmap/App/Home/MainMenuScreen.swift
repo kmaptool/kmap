@@ -108,9 +108,8 @@ final class MainMenuScreen: Screen {
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         let items = self.items
+        if list.navigate(key, count: items.count) { return .none }
         switch key.command {
-        case .up, .char("k"): list.move(-1, count: items.count)
-        case .down, .char("j"): list.move(1, count: items.count)
         // Not Esc: pressed again on the way back from a screen, it would close kmap.
         case .char("q"), .ctrl("c"): return .quit
         case .enter:
@@ -185,7 +184,7 @@ final class MainMenuScreen: Screen {
                 rect.x + 2,
                 y,
                 item.key,
-                Style(fg: selected ? theme.accent : theme.faint, bg: bg, bold: selected)
+                Style(fg: selected ? theme.accent : theme.faint(on: bg), bg: bg, bold: selected)
             )
             s.text(
                 rect.x + 5,
@@ -193,7 +192,7 @@ final class MainMenuScreen: Screen {
                 truncate(item.label, to: room),
                 Style(fg: selected ? theme.selectionFg : theme.text, bg: bg, bold: selected)
             )
-            if tall { s.text(rect.x + 5, y + 1, truncate(item.note, to: room), Style(fg: theme.faint, bg: bg)) }
+            if tall { s.text(rect.x + 5, y + 1, truncate(item.note, to: room), Style(fg: theme.faint(on: bg), bg: bg)) }
         }
     }
 }

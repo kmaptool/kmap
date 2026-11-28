@@ -3,6 +3,9 @@ import Foundation
 /// Text made to fit a cell grid: wrapped, cut short, and cleaned of what a terminal would
 /// act on rather than show.
 enum Text {
+    /// The spaces a tab is drawn as.
+    static let tabWidth = 4
+
     /// Whether a scalar is a C0 or C1 control, or DEL.
     static func isControl(_ scalar: UnicodeScalar) -> Bool {
         scalar.value < 0x20 || scalar.value == 0x7F || (0x80...0x9F).contains(scalar.value)
@@ -16,6 +19,9 @@ enum Text {
     /// glyphs (a fullwidth plus becomes a plain one), and a wide measure there would
     /// leave a filler cell that puts the rest of the row a column out.
     static func cellWidth(_ ch: Character) -> Int {
+        // As drawn: a tab as spaces, a control character as nothing.
+        if ch == "\t" { return tabWidth }
+        if let first = ch.unicodeScalars.first, isControl(first) { return 0 }
         let ch = Glyph.drawable(ch)
         var width = 1
         for scalar in ch.unicodeScalars {

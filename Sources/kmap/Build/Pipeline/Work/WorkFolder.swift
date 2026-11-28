@@ -69,7 +69,7 @@ extension BuildPipeline {
             guard ownRoot || Self.isKmapsWork(workDirectory) else {
                 throw BuildError.workFolderNotKmaps(Paths.display(workDirectory))
             }
-            freed += directorySize(workDirectory)
+            freed += FileTools.treeSize(of: workDirectory)
             FileTools.removeIfPresent(workDirectory)
         }
         // This map's folder under its name without the id mark (`areaSlug`), if kmap's, not
@@ -81,7 +81,7 @@ extension BuildPipeline {
             Paths.ensure(Paths.locks)
             var held = HeldLock(trying: Self.lock(Self.workLockPrefix, for: unmarked))
             if held?.isHeld == true {
-                let size = directorySize(unmarked)
+                let size = FileTools.treeSize(of: unmarked)
                 if (try? FileTools.remove(unmarked)) != nil { freed += size }
             }
             held = nil
@@ -123,14 +123,14 @@ extension BuildPipeline {
             let moved = held != nil && abandoned(folder) && (try? FileTools.move(folder, to: aside)) != nil
             held = nil
             guard moved else { continue }
-            freed += directorySize(aside)
+            freed += FileTools.treeSize(of: aside)
             FileTools.removeIfPresent(aside)
         }
         // Left by a sweep stopped midway.
         for name in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         where name.hasPrefix(Self.sweptPrefix) {
             let aside = root.appendingPathComponent(name)
-            freed += directorySize(aside)
+            freed += FileTools.treeSize(of: aside)
             FileTools.removeIfPresent(aside)
         }
         return freed

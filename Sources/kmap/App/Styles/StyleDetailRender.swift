@@ -61,11 +61,14 @@ extension StyleDetailScreen {
         }
 
         // mkgmap rewrites the family id to the build's; a mismatch makes the device ignore the TYP.
-        var facts = [t("family %d", document.familyID), t("product %d", document.productID)]
+        // A library TYP's summary says its kind and family already.
+        let summarised = if case .importedTYP = style.origin { true } else { false }
+        var facts = summarised ? [] : [t("family %d", document.familyID)]
+        facts.append(t("product %d", document.productID))
         if let codePage = document.codePage {
             facts.append(t("code page") + " \(codePage)")
         }
-        facts.append(kindLabel)
+        if !summarised { facts.append(kindLabel) }
         // Wrapped: in Russian the line is wider than 80 columns.
         y = s.paragraph(
             facts.joined(separator: "  ·  "),

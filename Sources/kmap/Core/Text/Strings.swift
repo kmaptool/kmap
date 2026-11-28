@@ -104,6 +104,8 @@ enum Strings {
         "%d suggested": "предлагается %d",
         "%d unused": "%d не используется",
         "%d/%d ready": "%d/%d готово",
+        "tiles built: %d/%d": "собрано тайлов: %d/%d",
+        "cells traced: %d/%d": "обработано ячеек: %d/%d",
         "1251 for Cyrillic names, 1252 for the rest": "1251 для кириллических названий, 1252 для остальных",
         "A .gpi beside the map, holding every object that has an OSM description. The only Garmin format with a real description field.":
             "Файл .gpi рядом с картой, со всеми объектами, у которых есть описание в OSM. Единственный формат Garmin с настоящим полем описания.",
@@ -154,6 +156,7 @@ enum Strings {
         "once a year": "раз в год",
         "never": "никогда",
         "updates are off": "обновления выключены",
+        "installed": "установлен",
         "checking for newer data": "проверка обновлений",
         "nothing this build reads": "этой сборке нечего обновлять",
         "up to date": "обновлений нет",
@@ -229,7 +232,7 @@ enum Strings {
         "New map": "Новая карта",
         "New type code:": "Новый код типа:",
         "Night version": "Ночная версия",
-        "Nodes per tile": "Узлов на плитку",
+        "Nodes per tile": "Узлов на тайл",
         "OSM description text is appended to the object's own name.":
             "Текст описания OSM дописывается к собственному названию объекта.",
         "OSM description text is shown when an object is opened, never on the map.":
@@ -285,17 +288,17 @@ enum Strings {
             "карту покрытия прочитать не удалось, поэтому неизвестно, какие архивы необходимы",
         "no archive covers this ground": "эту территорию не покрывает ни один архив",
         "Theme": "Тема",
-        "this installs a system package as root:  %@   —  press y to go ahead":
-            "будет установлен системный пакет от root:  %@   —  нажмите y, чтобы продолжить",
+        "this installs a system package as root:  %@   (y/n)":
+            "будет установлен системный пакет от root:  %@   (y/n)",
         "Day and night": "День и ночь",
         "Day only": "Только день",
         "Night only": "Только ночь",
         "the day colours at any hour, for a receiver that draws night wrongly":
             "всегда дневные цвета — для прибора, который неверно рисует ночные",
         "the night colours at any hour": "всегда ночные цвета, независимо от времени суток",
-        "Tile overlap": "Перехлёст плитки",
+        "Tile overlap": "Перехлёст тайла",
         "Land overlap": "Перехлёст суши",
-        "a tile stops on its frame": "плитка останавливается на рамке",
+        "a tile stops on its frame": "тайл останавливается на рамке",
         "about %@ km": "около %@ км",
         "about %d m": "около %d м",
         "Path to a .typ or a Garmin .img:": "Путь к .typ или к Garmin .img:",
@@ -315,7 +318,7 @@ enum Strings {
         "Settings": "Настройки",
         "Shops": "Магазины",
         "Size:": "Размер:",
-        "Split into tiles": "Нарезка плиток",
+        "Split into tiles": "Нарезка тайлов",
         "Standard (4 levels)": "Стандарт (4 уровня)",
         "Style": "Стиль",
         "Styles": "Стили",
@@ -344,18 +347,18 @@ enum Strings {
         "Write output": "Запись результата",
         "Zoom levels": "Уровни зума",
         "a %d m interval over this many tiles makes a large map and a long build":
-            "шаг %d м на таком числе плиток даёт большую карту и долгую сборку",
+            "шаг %d м на таком числе тайлов даёт большую карту и долгую сборку",
         "a .gpi alongside the map": "файл .gpi рядом с картой",
         "a .gmap folder for BaseCamp as well, about the size of the tiles; the tiles are packed twice":
-            "ещё и папка .gmap для BaseCamp, размером примерно с плитки; плитки упаковываются дважды",
+            "ещё и папка .gmap для BaseCamp, размером примерно с тайлы; тайлы упаковываются дважды",
         "a line pattern is always 32 wide, and at most 7 deep": "узор линии всегда 32 в ширину и не глубже 7",
         "a polygon hatch is always 32×32": "штриховка полигона всегда 32×32",
         "a tile still overflows Garmin's 16 MB drawing section at %dk nodes per tile — lower Nodes per tile in Settings and build again":
-            "плитка всё ещё не помещается в 16-мегабайтную секцию отрисовки Garmin при %dk узлов на плитку — уменьшите «Узлов на плитку» в настройках и соберите снова",
+            "тайл всё ещё не помещается в 16-мегабайтную секцию отрисовки Garmin при %dk узлов на тайл — уменьшите «Узлов на тайл» в настройках и соберите снова",
         "mkgmap ran out of memory with %d GB of Java heap — raise Java heap in Settings, or lower Nodes per tile, and build again":
-            "mkgmap не хватило памяти при %d ГБ, отведённых Java — увеличьте «Память Java» в настройках или уменьшите «Узлов на плитку» и соберите снова",
+            "mkgmap не хватило памяти при %d ГБ, отведённых Java — увеличьте «Память Java» в настройках или уменьшите «Узлов на тайл» и соберите снова",
         "%d tiles is more than one family's 9999 tile ids — raise Nodes per tile in Settings and build again":
-            "%d плиток — больше, чем 9999 номеров плиток одного семейства; увеличьте «Узлов на плитку» в настройках и соберите снова",
+            "%d тайлов — больше, чем 9999 номеров тайлов одного семейства; увеличьте «Узлов на тайл» в настройках и соберите снова",
         "accept": "принять",
         "add a section": "добавить секцию",
         "add colour": "добавить цвет",
@@ -502,7 +505,8 @@ enum Strings {
         "default": "по умолчанию",
         "delete": "удалить",
         "delete %@?  (y/n)": "удалить «%@»?  (y/n)",
-        "delete %@? the file goes for good  (y/n)": "удалить %@? файл будет удалён безвозвратно  (y/n)",
+        "delete %@? it cannot be undone  (y/n)": "удалить «%@»? это необратимо  (y/n)",
+        "delete %@? the file goes for good  (y/n)": "удалить «%@»? файл будет удалён безвозвратно  (y/n)",
         "deleted": "удалено",
         "could not delete: %@": "не удалось удалить: %@",
         "could not save the settings: %@": "не удалось сохранить настройки: %@",
@@ -526,12 +530,11 @@ enum Strings {
         "back to the map's settings": "назад к настройкам карты",
         "this map has changes of its own — ⏎ picks a profile and drops them":
             "у этой карты свои изменения — ⏎ выберет профиль и сбросит их",
-        "⏎ deletes %@ — any other key keeps it": "⏎ удаляет %@ — любая другая клавиша отменяет",
         "another install is putting its tools in place — try again in a moment":
             "другая установка размещает свои инструменты — повторите через минуту",
         "the cache is empty — nothing to clear": "кэш пуст — очищать нечего",
         "family id %d is not 1000 to 9999, which mkgmap's 8-digit tile ids need":
-            "номер семейства %d вне 1000–9999, а mkgmap нужны 8-значные номера плиток",
+            "номер семейства %d вне 1000–9999, а mkgmap нужны 8-значные номера тайлов",
         "Replace the drawing": "Заменить рисунок",
         "replace": "заменить",
         "%@ keeps no copy of the drawing it has now: once replaced, it is gone.":
@@ -551,7 +554,7 @@ enum Strings {
             "ночные чернила и фон не могут быть прозрачными одновременно",
         "the day ink and background cannot both be clear":
             "дневные чернила и фон не могут быть прозрачными одновременно",
-        "remove %@? press y to go ahead": "удалить %@? нажмите y, чтобы продолжить",
+        "remove %@?  (y/n)": "удалить %@?  (y/n)",
         "moved to %1$@, with %2$d profile(s) using it — the rows are back to what the style does":
             "переведён на %1$@ вместе с профилями, которые его используют (%2$d) — строки снова как в стиле",
         "kmap cannot open its lock files in %@, so it cannot tell whether a build writes there":
@@ -561,7 +564,7 @@ enum Strings {
         "the extracts kmap holds around this map do not cover what it draws (%@)":
             "имеющиеся у kmap выгрузки вокруг этой карты не покрывают всё, что она рисует (%@)",
         "%@ of elevation tiles will be deleted. A build fetches them again, which can take hours.":
-            "Будут удалены плитки рельефа (%@). Сборка загрузит их снова, это может занять часы.",
+            "Будут удалены тайлы рельефа (%@). Сборка загрузит их снова, это может занять часы.",
         "%@ of downloaded extracts will be deleted. A build downloads them again.":
             "Будут удалены загруженные выгрузки (%@). Сборка загрузит их снова.",
         "mkgmap knows no code page %d — pick another for this map or its profile":
@@ -709,7 +712,7 @@ enum Strings {
         "files written": "записанные файлы",
         "clearing…": "очистка…",
         "no file manager to show %@ in": "нет файлового менеджера, чтобы показать %@",
-        "the file holds no map tiles — is it a Garmin .img?": "в файле нет плиток карты — это .img от Garmin?",
+        "the file holds no map tiles — is it a Garmin .img?": "в файле нет тайлов карты — это .img от Garmin?",
         "no such map: %@": "нет такой карты: %@",
         "no such extract: %@": "нет такой выгрузки: %@",
         "%@ cannot be read: %@": "%@ не удалось прочитать: %@",
@@ -748,11 +751,11 @@ enum Strings {
         "no TYP inside": "внутри нет TYP",
         "wrote %@ (%@)": "записано %@ (%@)",
         "%d tile(s) cover their own box, %d sample(s) checked":
-            "%d плиток покрывают свою рамку, проверено %d точек",
+            "%d тайлов покрывают свою рамку, проверено %d точек",
         "%d of %d sample(s) fall in no tile — blank ground at %@":
-            "%d из %d точек не попали ни в одну плитку — пустой участок в %@",
-        "%d of %d sample(s) fall in no tile": "%d из %d точек не попали ни в одну плитку",
-        "no map tiles found": "плиток карты не найдено",
+            "%d из %d точек не попали ни в один тайл — пустой участок в %@",
+        "%d of %d sample(s) fall in no tile": "%d из %d точек не попали ни в один тайл",
+        "no map tiles found": "тайлов карты не найдено",
         "  ... and %d more": "  ... и ещё %d",
         "mkgmap is needed to read the rules the catalogue is built from — run `kmap install mkgmap`":
             "чтобы прочитать правила, из которых собирается каталог, нужен mkgmap — выполните `kmap install mkgmap`",
@@ -771,30 +774,29 @@ enum Strings {
         "installing %@": "установка %@",
         "joins ends within %d m that block a route": "сшивает концы ближе %d м там, где без этого нет маршрута",
         "keep": "оставить",
-        "keep intermediate tiles and contours after a build": "хранить промежуточные плитки и горизонтали после сборки",
+        "keep intermediate tiles and contours after a build": "не удалять промежуточные тайлы и горизонтали",
         "keep it": "оставить",
         "kept in ~/.pyhgtmap/config.yaml, readable only by you":
             "лежит в ~/.pyhgtmap/config.yaml, читается только вами",
         "kept until you change it · applies to the map and to the custom POI file":
             "хранится, пока не поменяете · действует и на карту, и на файл своих POI",
         "labels: %@": "подписи: %@",
-        "leave as is": "оставить как есть",
         "leave empty and kmap finds it on its own": "оставьте пустым — kmap найдёт его сам",
         "experimental — hides the seams between tiles and decides what covers what":
-            "экспериментальный — убирает швы между плитками и задаёт, что чем перекрывается",
+            "экспериментальный — убирает швы между тайлами и задаёт, что чем перекрывается",
         "nothing was imported": "ничего не импортировано",
         "only a style in your library can be copied": "копировать можно только стиль из своей библиотеки",
         "only a style in your library can be restored": "восстановить можно только стиль из своей библиотеки",
-        "remove": "снять",
-        "%@ cannot be removed": "%@ снять нельзя",
-        "%@ removed": "%@ снят",
+        "remove": "удалить",
+        "%@ cannot be removed": "%@ нельзя удалить",
+        "%@ removed": "%@: удалено",
         "restore": "вернуть",
         "restore the original": "вернуть оригинал",
         "take an icon from a file": "взять иконку из файла",
         "the patched mkgmap is not there": "mkgmap с патчем не установлен",
-        "removing the patched mkgmap": "снятие патча mkgmap",
+        "removing the patched mkgmap": "удаление патча mkgmap",
         "removed — builds will use the stock mkgmap":
-            "снят — сборки пойдут на обычном mkgmap",
+            "удалён — сборка будет использовать обычный mkgmap",
         "library": "библиотека",
         "lifted out of %@": "извлечён из %@",
         "lightness": "светлота",
@@ -841,7 +843,7 @@ enum Strings {
         "night: the same drawing, its own colours": "ночь: тот же рисунок, свои цвета",
         "night: drawn apart from the day, kept as it is": "ночь: нарисована отдельно от дня, оставлена без изменений",
         "no .hgt elevation tiles were downloaded, so the DEM layer cannot be built":
-            "плитки высот .hgt не скачаны, поэтому слой DEM не построить",
+            "тайлы высот .hgt не скачаны, поэтому слой DEM не построить",
         "no DEM": "без DEM",
         "no TYP": "без TYP",
         "no TYP — the device picks the colours": "без TYP — цвета выбирает прибор",
@@ -975,10 +977,10 @@ enum Strings {
         "size": "размер",
         "sliders": "ползунки",
         "upper limit on one map tile; the default suits most machines":
-            "предел размера одной плитки; по умолчанию подходит почти всем",
+            "предел размера одного тайла; по умолчанию подходит почти всем",
         "solid colours, no pattern": "сплошные цвета, без узора",
         "splitter did not produce what was expected: %@": "splitter выдал неожиданный результат: %@",
-        "splitter produced no tiles": "splitter не выдал ни одной плитки",
+        "splitter produced no tiles": "splitter не выдал ни одного тайла",
         "start a pattern from this type's own colour": "начать узор с собственного цвета этого типа",
         "start one": "начать",
         "started a pattern from this type's own colour — save to keep it":
@@ -1025,7 +1027,7 @@ enum Strings {
             "у этого стиля нет сохранённого оригинала — возвращаться не к чему",
         "this style is read-only — take an editable copy first":
             "стиль только для чтения — сначала сделайте редактируемую копию",
-        "tiles from %d": "плитки с %d",
+        "tiles from %d": "тайлы с %d",
         "to download": "скачать",
         "toggle": "переключить",
         "toolchain": "инструменты",
@@ -1045,7 +1047,7 @@ enum Strings {
         "which rule": "какое правило",
         "width %d": "ширина %d",
         "with the DEM layer": "со слоем DEM",
-        "without it tiles meet on a line and it shows": "без него плитки сходятся по линии, и это видно",
+        "without it tiles meet on a line and it shows": "без него тайлы сходятся по линии, и это видно",
         "without it, coastlines are derived from the extract and can flood inland at low zoom":
             "без него береговые линии выводятся из выгрузки и на дальнем зуме могут залить сушу",
         "without it, the city and region on an address are a best guess":
@@ -1106,6 +1108,7 @@ enum Strings {
         "Polygons are painted level by level: level 1 first, every later level on top of it. Within a level the order does not matter.":
             "Полигоны рисуются по уровням: сначала уровень 1, каждый следующий — поверх. Внутри уровня порядок не важен.",
         "starting": "запуск",
+        "%@: writing": "%@: запись",
         "reading the extract": "чтение выгрузки",
         "not requested": "не запрошено",
         "preparing": "подготовка",
@@ -1208,7 +1211,7 @@ enum Strings {
         "%@ is still installing": "%@ ещё устанавливается",
         "%@ is waiting to install": "%@ ожидает установки",
         "still installing: ^C stops everything": "установка идёт: ^C останавливает всё",
-        "needs root, press Enter on its row: %@": "устанавливается от root, Enter на его строке: %@"
+        "needs root, press Enter on its row: %@": "устанавливается от root, Enter на строке пакета: %@"
     ]
 
     /// Russian plural forms, by CLDR category: "one", "few", "many".
@@ -1259,9 +1262,9 @@ enum Strings {
             "many": "%d архивов зон"
         ],
         "measured on %d tile(s)": [
-            "one": "измерено на %d плитке",
-            "few": "измерено на %d плитках",
-            "many": "измерено на %d плитках"
+            "one": "измерено на %d тайле",
+            "few": "измерено на %d тайлах",
+            "many": "измерено на %d тайлах"
         ],
         "%d entries": [
             "one": "%d запись",
@@ -1403,14 +1406,29 @@ enum Strings {
             "many": "%d вложенных регионов"
         ],
         "%d tile(s)": [
-            "one": "%d плитка",
-            "few": "%d плитки",
-            "many": "%d плиток"
+            "one": "%d тайл",
+            "few": "%d тайла",
+            "many": "%d тайлов"
+        ],
+        "%d elevation tile(s)": [
+            "one": "%d тайл высот",
+            "few": "%d тайла высот",
+            "many": "%d тайлов высот"
+        ],
+        "%d contour file(s)": [
+            "one": "%d файл горизонталей",
+            "few": "%d файла горизонталей",
+            "many": "%d файлов горизонталей"
+        ],
+        "%d file(s) built": [
+            "one": "собран %d файл",
+            "few": "собрано %d файла",
+            "many": "собрано %d файлов"
         ],
         "%d × 1° tile(s)": [
-            "one": "%d плитка 1°",
-            "few": "%d плитки 1°",
-            "many": "%d плиток 1°"
+            "one": "%d тайл 1°",
+            "few": "%d тайла 1°",
+            "many": "%d тайлов 1°"
         ],
         "cleared %d extract(s), %@": [
             "one": "очищена %d выгрузка, %@",
@@ -1418,9 +1436,9 @@ enum Strings {
             "many": "очищено %d выгрузок, %@"
         ],
         "cleared %d tile(s), %@": [
-            "one": "очищена %d плитка, %@",
-            "few": "очищено %d плитки, %@",
-            "many": "очищено %d плиток, %@"
+            "one": "очищен %d тайл, %@",
+            "few": "очищено %d тайла, %@",
+            "many": "очищено %d тайлов, %@"
         ],
         "decompiled %d element(s)": [
             "one": "декомпилирован %d элемент",
@@ -1600,6 +1618,18 @@ enum Strings {
         "%d tile(s)": [
             "one": "%d tile",
             "other": "%d tiles"
+        ],
+        "%d elevation tile(s)": [
+            "one": "%d elevation tile",
+            "other": "%d elevation tiles"
+        ],
+        "%d contour file(s)": [
+            "one": "%d contour file",
+            "other": "%d contour files"
+        ],
+        "%d file(s) built": [
+            "one": "%d file built",
+            "other": "%d files built"
         ],
         "%d family(ies) moved": [
             "one": "%d family moved",

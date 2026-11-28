@@ -15,7 +15,7 @@ extension App {
         surface.fill(Rect(x: 0, y: 0, w: w, h: 1), bar)
 
         var x = surface.text(App.contentInset, 0, "kmap", bar.with(fg: theme.accent, bold: true))
-        x = surface.text(x + 1, 0, String(Glyph.dot), bar.with(fg: theme.faint))
+        x = surface.text(x + 1, 0, String(Glyph.dot), bar.with(fg: theme.faint(on: theme.headerBg)))
         // Stops short of the clock: a long map name ends in an ellipsis, not under it.
         let clock = Fmt.clock()
         let title = truncate(screen.title, to: max(0, w - 4 - clock.count - (x + 1)))
@@ -35,7 +35,7 @@ extension App {
             } else if piece.text.hasSuffix(t("GB")), load.memoryFraction > App.memoryWarningFraction {
                 style = bar.with(fg: theme.warn, bold: true)
             } else {
-                style = bar.with(fg: theme.faint)
+                style = bar.with(fg: theme.faint(on: theme.headerBg))
             }
             surface.textRight(piece.endsAt, 0, piece.text, style)
         }

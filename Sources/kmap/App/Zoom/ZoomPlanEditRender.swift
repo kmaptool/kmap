@@ -6,6 +6,9 @@ extension ZoomPlanEditScreen {
     private static let wasRung = "░░░"
     private static let noRung = " · "
 
+    /// The names and 1 cell of gap; the ladder's value starts at the grid.
+    private static let nameWidth = Layout.fieldLabel + 1
+
     /// Where the columns of the grid sit.
     struct Grid {
         /// The least column width: a scale label still fits.
@@ -47,16 +50,15 @@ extension ZoomPlanEditScreen {
             label: t("Zoom levels"),
             value: levels.name,
             theme: theme,
-            labelWidth: Layout.fieldLabel,
+            labelWidth: Self.nameWidth,
             selected: list.selected == 0
         )
         y += 2
 
         let rungs = self.rungs
-        let gridX = formRect.x + 2 + Layout.fieldLabel
+        let gridX = formRect.x + Widgets.markerWidth + Self.nameWidth
         let grid = Grid(x: gridX, width: formRect.maxX - gridX, count: rungs.bits.count)
-        renderHeader(s, grid: grid, rungs: rungs, y: y, theme: theme)
-        y += 1
+        y += renderHeader(s, grid: grid, rungs: rungs, y: y, theme: theme)
 
         // The families, a window that keeps the cursor's row on screen; rows[0] is the ladder.
         let families = rows.count - 1
@@ -66,6 +68,7 @@ extension ZoomPlanEditScreen {
         if cursor >= familyScroll + visible { familyScroll = cursor - visible + 1 }
         familyScroll = max(0, min(familyScroll, families - visible))
         let top = y
+        let rowsRect = Widgets.rowsBeside(scrollBarOf: formRect, count: families, visible: visible)
         for i in (familyScroll + 1)..<max(familyScroll + 1, min(rows.count, familyScroll + 1 + visible)) {
             guard case .family(let family) = rows[i] else { continue }
             fieldRows[rows[i].key] = y
@@ -73,7 +76,7 @@ extension ZoomPlanEditScreen {
                 family,
                 selected: i == list.selected,
                 into: s,
-                rect: formRect,
+                rect: rowsRect,
                 y: y,
                 grid: grid,
                 rungs: rungs,
@@ -146,17 +149,21 @@ extension ZoomPlanEditScreen {
         renderBar(s, family: family, grid: grid, rungs: rungs, y: y, theme: theme, bg: bg, cursorHere: selected)
     }
 
-    /// Each rung's map scale, or its index where there is no scale for it.
-    private func renderHeader(_ s: Surface, grid: Grid, rungs: ZoomRungs, y: Int, theme: Theme) {
-        for (rung, bits) in rungs.bits.enumerated() {
-            let head = ZoomRungs.shortScale(bits: bits) ?? "\(rung)"
+    /// Each rung's scale, or its index. Wider than a column, every other one goes 1 row
+    /// lower.
+    /// - Returns: the rows taken.
+    private func renderHeader(_ s: Surface, grid: Grid, rungs: ZoomRungs, y: Int, theme: Theme) -> Int {
+        let heads = rungs.bits.enumerated().map { ZoomRungs.shortScale(bits: $0.element) ?? "\($0.offset)" }
+        let staggered = heads.contains { Text.cellWidth($0) + 1 > grid.step }
+        for (rung, head) in heads.enumerated() {
             s.text(
                 grid.column(rung),
-                y,
+                y + (staggered ? rung % 2 : 0),
                 head,
                 Style(fg: rung == column ? theme.accent : theme.faint, bg: theme.appBg, bold: rung == column)
             )
         }
+        return staggered ? 2 : 1
     }
 
     /// The rungs a family occupies, the style's own spread shaded behind where the plan
@@ -173,7 +180,7 @@ extension ZoomPlanEditScreen {
     ) {
         guard let survey, let spread = survey.spread(family) else {
             for rung in rungs.bits.indices {
-                s.text(grid.column(rung), y, Self.noRung, Style(fg: theme.rule, bg: bg))
+                s.text(grid.column(rung), y, Self.noRung, Style(fg: theme.rule(on: bg), bg: bg))
             }
             return
         }
@@ -188,10 +195,10 @@ extension ZoomPlanEditScreen {
                 colour = changed ? theme.ok : theme.text
             } else if rung >= spread.finest && rung <= spread.coarsest {
                 glyph = Self.wasRung
-                colour = theme.faint
+                colour = theme.faint(on: bg)
             } else {
                 glyph = Self.noRung
-                colour = theme.rule
+                colour = theme.rule(on: bg)
             }
             let onCursor = cursorHere && rung == column
             s.text(

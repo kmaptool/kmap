@@ -41,8 +41,15 @@ struct BBox: Codable, Equatable {
 
     var display: String {
         guard isValid else { return "—" }
-        return "\(Fmt.coord(minLat, lat: true)) \(Fmt.coord(minLon, lat: false))  →  "
-            + "\(Fmt.coord(maxLat, lat: true)) \(Fmt.coord(maxLon, lat: false))"
+        return "\(corners.southWest)  →  \(corners.northEast)"
+    }
+
+    /// Each corner as latitude and longitude.
+    var corners: (southWest: String, northEast: String) {
+        (
+            "\(Fmt.coord(minLat, lat: true)) \(Fmt.coord(minLon, lat: false))",
+            "\(Fmt.coord(maxLat, lat: true)) \(Fmt.coord(maxLon, lat: false))"
+        )
     }
 
     func contains(lat: Double, lon: Double) -> Bool {

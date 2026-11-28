@@ -90,13 +90,8 @@ final class StyleListScreen: Screen {
         if let style = confirming { return handleConfirm(key, style: style, ctx: ctx) }
 
         let visible = filtered
+        if list.navigate(key, count: visible.count) { return .none }
         switch key {
-        case .up: list.move(-1, count: visible.count)
-        case .down: list.move(1, count: visible.count)
-        case .pageUp: list.page(-1, count: visible.count)
-        case .pageDown: list.page(1, count: visible.count)
-        case .home: list.jump(to: 0, count: visible.count)
-        case .end: list.jump(to: visible.count - 1, count: visible.count)
         case .enter:
             guard let style = visible[safe: list.selected] else { return .none }
             scanned = false

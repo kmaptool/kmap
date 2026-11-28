@@ -174,8 +174,8 @@ extension Toolchain {
         guard FileTools.isExecutable(binary.path) else { return nil }
         let output = (ProcessProbe.capture(binary.path, ["--version"]) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let firstLine = output.split(separator: "\n").first.map(String.init)
-        return (binary, firstLine ?? "installed")
+        // Empty where it says nothing: the screen words that in its own language.
+        return (binary, output.split(separator: "\n").first.map(String.init) ?? "")
     }
 
     /// The first executable python3 among `ToolLocations.python()`, which searches PATH

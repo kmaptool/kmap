@@ -93,13 +93,8 @@ final class TypeBrowserScreen: Screen {
         if search.open { return search.take(key, list: &list) }
 
         let count = visible.count
+        if list.navigate(key, count: count) { return .none }
         switch key {
-        case .up: list.move(-1, count: count)
-        case .down: list.move(1, count: count)
-        case .pageUp: list.page(-1, count: count)
-        case .pageDown: list.page(1, count: count)
-        case .home: list.jump(to: 0, count: count)
-        case .end: list.jump(to: count - 1, count: count)
         case .left: step(-1)
         case .right, .tab: step(1)
         case .enter:

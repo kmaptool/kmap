@@ -83,6 +83,21 @@ final class ProfileEditScreenTests: XCTestCase {
         XCTAssertEqual(ctx.settings.profile(alps.id)?.choices.styleID, "typ:gone-away")
     }
 
+    /// ^C leaves the profile saved, even with a drop-down list open.
+    func testQuittingFromAnOpenListSavesTheProfile() async throws {
+        let alps = profile(BuildChoices())
+        let screen = ProfileEditScreen(profile: alps, settings: ctx.settings, hasSeamPatch: false)
+        screen.tick(ctx)
+        for _ in 0..<9 { _ = screen.handle(.down, ctx: ctx) }
+        _ = screen.handle(.right, ctx: ctx)
+        _ = screen.handle(.up, ctx: ctx)
+        _ = screen.handle(.up, ctx: ctx)
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertEqual(screen.footerHints.map(\.key), Widgets.optionListHints.map(\.key), "a list is open")
+        if case .quit = screen.handle(.ctrl("c"), ctx: ctx) {} else { XCTFail("^C quits") }
+        XCTAssertEqual(ctx.settings.profile(alps.id)?.choices.routable, false, "the change was saved")
+    }
+
     /// A save the file refuses keeps the screen; only the same key, straight away, leaves.
     func testARefusedSaveLeavesOnlyOnTheSameKeyAgain() async throws {
         let alps = profile(BuildChoices())

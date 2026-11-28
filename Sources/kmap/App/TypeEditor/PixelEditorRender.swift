@@ -196,18 +196,18 @@ extension PixelEditorScreen {
                 rowY,
                 isSelected ? "\(Glyph.arrowRight) " : "  ",
                 Style(
-                    fg: focus == .palette ? theme.accent : theme.faint,
+                    fg: focus == .palette ? theme.accent : theme.faint(on: bg),
                     bg: bg,
                     bold: focus == .palette && isSelected
                 )
             )
-            cx = Widgets.swatch(s, x: cx, y: rowY, colour: entry.colour, width: 3, theme: theme)
+            cx = Widgets.swatch(s, x: cx, y: rowY, colour: entry.colour, width: 3, theme: theme, ground: bg)
             cx += 1
             s.text(
                 cx,
                 rowY,
                 entry.colour ?? t("none"),
-                Style(fg: entry.colour == nil ? theme.faint : theme.text, bg: bg)
+                Style(fg: entry.colour == nil ? theme.faint(on: bg) : theme.text, bg: bg)
             )
         }
     }

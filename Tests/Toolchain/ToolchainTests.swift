@@ -222,7 +222,6 @@ final class ToolchainTests: XCTestCase {
         }
         if let pyhgtmap = tools.findPyhgtmap() {
             XCTAssertTrue(FileTools.isExecutable(pyhgtmap.url.path))
-            XCTAssertFalse(pyhgtmap.version.isEmpty)
         }
     }
 

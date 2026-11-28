@@ -21,7 +21,6 @@ final class BuildScreen: Screen {
         return [Hint(key: "^C", label: t("cancel build")), Hint(key: "↑↓", label: t("scroll log")), detail]
     }
 
-    private static let titleColumns = 24
     private static let detailColumn = 26
     private static let leastWidthForBars = 60
     private static let barWidth = 10...24
@@ -55,6 +54,8 @@ final class BuildScreen: Screen {
         case .down, .char("j"): logScroll = max(0, logScroll - 1)
         case .pageUp: logScroll += ListState.pageStep
         case .pageDown: logScroll = max(0, logScroll - ListState.pageStep)
+        // Clamped when drawn.
+        case .home: logScroll = pipeline.log.snapshot().count
         case .end: logScroll = 0
         case .char("v"): showingDetail.toggle()
         case .enter:
@@ -136,6 +137,8 @@ final class BuildScreen: Screen {
         theme: Theme,
         y: inout Int
     ) {
+        let titlesEnd = snapshot.stages.map { ($0.id.runsBeside ? 2 : 0) + 2 + Text.cellWidth($0.id.title) }.max() ?? 0
+        let detailX = rect.x + max(Self.detailColumn, titlesEnd + 2)
         for stage in snapshot.stages {
             guard y < rect.maxY - 4 else { break }
             // A held stage reads as not started, like the ones after it.
@@ -154,14 +157,13 @@ final class BuildScreen: Screen {
                 y,
                 stage.id.title,
                 Style(fg: quiet ? theme.faint : theme.text, bg: theme.appBg, bold: active),
-                limit: max(0, Self.titleColumns - indent)
+                limit: max(0, detailX - 2 - (rect.x + indent + 2))
             )
 
-            let detailX = rect.x + Self.detailColumn
             if active, let fraction = stage.fraction, rect.w > Self.leastWidthForBars {
                 let barWidth = min(
                     Self.barWidth.upperBound,
-                    max(Self.barWidth.lowerBound, rect.w - detailX - Self.roomAfterBar)
+                    max(Self.barWidth.lowerBound, rect.maxX - detailX - Self.roomAfterBar)
                 )
                 Widgets.progressBar(s, x: detailX, y: y, width: barWidth, fraction: fraction, theme: theme)
                 s.text(

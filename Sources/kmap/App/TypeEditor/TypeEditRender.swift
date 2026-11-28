@@ -284,7 +284,7 @@ extension TypeEditScreen {
             let hint = "⏎ " + hint
             let room = rect.maxX - x - hint.count - 2
             s.text(x, y, truncate(text, to: max(0, room > 8 ? room : rect.maxX - x)), style)
-            if room > 8 { s.textRight(rect.maxX, y, hint, Style(fg: theme.faint, bg: bg)) }
+            if room > 8 { s.textRight(rect.maxX, y, hint, Style(fg: theme.faint(on: bg), bg: bg)) }
         }
 
         switch field {
@@ -344,7 +344,7 @@ extension TypeEditScreen {
             let current = section.fontStyle ?? ""
             value(
                 current.isEmpty ? t("whatever the device uses") : current,
-                Style(fg: current.isEmpty ? theme.faint : theme.text, bg: bg),
+                Style(fg: current.isEmpty ? theme.faint(on: bg) : theme.text, bg: bg),
                 hint: t("next")
             )
 
@@ -434,7 +434,7 @@ extension TypeEditScreen {
                 x + 1,
                 y,
                 truncate(focused ? "— ⏎ " + t("add one") : "—", to: max(0, maxX - x - 1)),
-                Style(fg: focused ? theme.accent : theme.faint, bg: bg)
+                Style(fg: focused ? theme.accent : theme.faint(on: bg), bg: bg)
             )
             return x + width
         }
@@ -445,14 +445,14 @@ extension TypeEditScreen {
             Style(fg: theme.accent, bg: bg, bold: focused)
         )
         let shown = draft ?? slot.colour
-        cursor = Widgets.swatch(s, x: cursor, y: y, colour: shown, width: 3, theme: theme)
+        cursor = Widgets.swatch(s, x: cursor, y: y, colour: shown, width: 3, theme: theme, ground: bg)
         cursor += 1
         let end = s.text(
             cursor,
             y,
             truncate(shown ?? t("none"), to: max(0, maxX - cursor - (draft == nil ? 0 : 1))),
             Style(
-                fg: shown == nil ? theme.faint : theme.strong,
+                fg: shown == nil ? theme.faint(on: bg) : theme.strong,
                 bg: bg,
                 bold: draft != nil
             )

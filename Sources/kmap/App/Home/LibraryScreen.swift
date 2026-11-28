@@ -5,6 +5,9 @@ final class LibraryScreen: Screen {
     var page: Page { Page(t("library"), keys: keys) }
 
     private var keys: [Hint] {
+        if pendingDelete != nil {
+            return [Hint(key: "y", label: t("delete")), Hint(key: "n", label: t("keep it"))]
+        }
         var hints = [Hint(key: "↑↓", label: t("move"))]
         if Platform.canReveal { hints.append(Hint(key: "o", label: Platform.revealLabel())) }
         hints += [
@@ -36,7 +39,7 @@ final class LibraryScreen: Screen {
             .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
         files = found.map(\.url)
         details = Dictionary(
-            found.map { ($0.url, (FileTools.size(of: $0.url), $0.modified.map { Fmt.timestamp($0) } ?? "")) },
+            found.map { ($0.url, (FileTools.treeSize(of: $0.url), $0.modified.map { Fmt.timestamp($0) } ?? "")) },
             uniquingKeysWith: { first, _ in first }
         )
     }
@@ -49,17 +52,23 @@ final class LibraryScreen: Screen {
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
-        // Any key but Enter drops the delete question, and its words with it.
-        if pendingDelete != nil, key.command != .enter {
-            pendingDelete = nil
-            message = nil
+        if let target = pendingDelete {
+            switch YesNo.answer(key) {
+            case .yes:
+                pendingDelete = nil
+                delete(target, ctx)
+            case .no:
+                pendingDelete = nil
+                message = nil
+            case .quit: return .quit
+            case nil: break
+            }
+            return .none
         }
+        if list.navigate(key, count: files.count) { return .none }
         switch key.command {
-        case .up, .char("k"): list.move(-1, count: files.count); pendingDelete = nil
-        case .down, .char("j"): list.move(1, count: files.count); pendingDelete = nil
-        case .char("r"): pendingDelete = nil; rescan(ctx); message = tn("%d map(s)", files.count)
+        case .char("r"): rescan(ctx); message = tn("%d map(s)", files.count)
         case .char("o"):
-            pendingDelete = nil
             guard let file = files[safe: list.selected] else { return .none }
             message =
                 Reveal.show(file)
@@ -67,44 +76,38 @@ final class LibraryScreen: Screen {
         case .char("d"):
             guard let file = files[safe: list.selected] else { return .none }
             pendingDelete = file
-            // The key first: a long name would push it past the edge.
-            message = t("⏎ deletes %@ — any other key keeps it", file.lastPathComponent)
-        case .enter:
-            if let target = pendingDelete {
-                pendingDelete = nil
-                // Not under a build writing into the same folder.
-                let folder = target.deletingLastPathComponent()
-                Paths.ensure(Paths.locks)
-                // Held, not gone ahead without it: this removes a map.
-                guard let held = HeldLock(trying: BuildPipeline.lock(BuildPipeline.outputLockPrefix, for: folder))
-                else {
-                    message = t(
-                        "another build is writing into %@ — wait for it to end, or stop it",
-                        Paths.display(folder)
-                    )
-                    return .none
-                }
-                guard held.isHeld else {
-                    message = t(
-                        "kmap cannot open its lock files in %@, so it cannot tell whether a build writes there",
-                        Paths.display(Paths.locks)
-                    )
-                    return .none
-                }
-                defer { withExtendedLifetime(held) {} }
-                do {
-                    try FileTools.remove(target)
-                    message = t("deleted")
-                } catch {
-                    message = t("could not delete: %@", error.localizedDescription)
-                }
-                rescan(ctx)
-            }
+            message = t("delete %@? it cannot be undone  (y/n)", file.lastPathComponent)
         case .esc: return .pop
         case .ctrl("c"): return .quit
-        default: pendingDelete = nil
+        default: break
         }
         return .none
+    }
+
+    private func delete(_ target: URL, _ ctx: AppContext) {
+        // Not under a build writing into the same folder.
+        let folder = target.deletingLastPathComponent()
+        Paths.ensure(Paths.locks)
+        // Held, not gone ahead without it: this removes a map.
+        guard let held = HeldLock(trying: BuildPipeline.lock(BuildPipeline.outputLockPrefix, for: folder)) else {
+            message = t("another build is writing into %@ — wait for it to end, or stop it", Paths.display(folder))
+            return
+        }
+        guard held.isHeld else {
+            message = t(
+                "kmap cannot open its lock files in %@, so it cannot tell whether a build writes there",
+                Paths.display(Paths.locks)
+            )
+            return
+        }
+        defer { withExtendedLifetime(held) {} }
+        do {
+            try FileTools.remove(target)
+            message = t("deleted")
+        } catch {
+            message = t("could not delete: %@", error.localizedDescription)
+        }
+        rescan(ctx)
     }
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {

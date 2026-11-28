@@ -104,7 +104,7 @@ extension ImportTypScreen {
             selected: selected,
             dimmed: alreadyHeld,
             leading: candidate.isEmbedded ? "img " : "typ ",
-            leadingColor: candidate.isEmbedded ? theme.accentDim : theme.faint
+            leadingColor: candidate.isEmbedded ? theme.accentDim : nil
         )
     }
 }

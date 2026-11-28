@@ -48,4 +48,41 @@ final class LibraryScanTests: XCTestCase {
         XCTAssertFalse(text.contains("build-info.txt"), "the manifest is not a map")
         XCTAssertFalse(text.contains("Product1"), "a folder is one map, not its parts")
     }
+
+    /// A BaseCamp map is a folder, and its size is what the folder holds.
+    func testABaseCampFolderWeighsWhatItHolds() async throws {
+        let bundle = root.appendingPathComponent("2026-09-28_monaco/kmap-monaco-2026-09-28.gmap", isDirectory: true)
+        let product = bundle.appendingPathComponent("Product1", isDirectory: true)
+        try FileManager.default.createDirectory(at: product, withIntermediateDirectories: true)
+        try FileTools.write(Data(repeating: 1, count: 3_000_000), to: product.appendingPathComponent("tiles.img"))
+        try FileTools.write(Data(repeating: 1, count: 2_000_000), to: bundle.appendingPathComponent("Info.xml"))
+        XCTAssertTrue(drawn(LibraryScreen()).contains(Fmt.bytes(5_000_000)))
+    }
+
+    /// Deleting a map asks y or n, as everywhere else; another key leaves the question.
+    func testDeletingAMapAsksYesOrNo() async throws {
+        let map = root.appendingPathComponent("kmap-monaco.img")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileTools.write(Data("img".utf8), to: map)
+        let screen = LibraryScreen()
+        _ = drawn(screen)
+        _ = screen.handle(.char("d"), ctx: ctx)
+        XCTAssertEqual(screen.footerHints.map(\.key), ["y", "n"])
+        _ = screen.handle(.enter, ctx: ctx)
+        _ = screen.handle(.down, ctx: ctx)
+        XCTAssertTrue(FileTools.exists(map), "only y deletes")
+        XCTAssertEqual(screen.footerHints.map(\.key), ["y", "n"], "other keys leave the question open")
+        _ = screen.handle(.char("n"), ctx: ctx)
+        XCTAssertTrue(FileTools.exists(map))
+        XCTAssertNotEqual(screen.footerHints.map(\.key), ["y", "n"], "n closes the question")
+        _ = screen.handle(.char("d"), ctx: ctx)
+        if case .none = screen.handle(.esc, ctx: ctx) {} else { XCTFail("Esc answers no, not back") }
+        XCTAssertNotEqual(screen.footerHints.map(\.key), ["y", "n"])
+        XCTAssertTrue(FileTools.exists(map))
+        _ = screen.handle(.char("d"), ctx: ctx)
+        if case .quit = screen.handle(.ctrl("c"), ctx: ctx) {} else { XCTFail("^C quits from the question") }
+        XCTAssertTrue(FileTools.exists(map))
+        _ = screen.handle(.char("н"), ctx: ctx)
+        XCTAssertFalse(FileTools.exists(map), "y on a Russian layout")
+    }
 }

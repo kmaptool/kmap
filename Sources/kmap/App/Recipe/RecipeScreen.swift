@@ -7,7 +7,7 @@ final class RecipeScreen: Screen {
 
     private var keys: [Hint] {
         var hints = form.keys
-        if !form.isPicking { hints.append(Hint(key: "esc", label: t("back"))) }
+        if !form.isPicking && !form.isEditingText { hints.append(Hint(key: "esc", label: t("back"))) }
         return hints
     }
 
@@ -79,15 +79,13 @@ final class RecipeScreen: Screen {
     // MARK: Input
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
-        // Esc and ^C are the screen's, unless the form is editing text or holds a list open.
-        if !form.isPicking && !form.isEditingText {
-            switch key {
-            case .esc:
-                cost.stop()
-                return .pop
-            case .ctrl("c"): return .quit
-            default: break
-            }
+        // ^C acts in every state, Esc only with nothing open.
+        switch key {
+        case .ctrl("c"): return .quit
+        case .esc where !form.isPicking && !form.isEditingText:
+            cost.stop()
+            return .pop
+        default: break
         }
         switch form.handle(key, ctx: ctx) {
         case .none: return .none

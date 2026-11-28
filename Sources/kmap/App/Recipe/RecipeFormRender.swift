@@ -13,6 +13,7 @@ extension RecipeForm {
         let rect = message == nil ? whole : Rect(x: whole.x, y: whole.y, w: whole.w, h: max(1, whole.h - 1))
         list.clamp(count: fields.count, visible: fields.count)
         let rows = scrollToSelected(fields, visible: rect.h)
+        let rowsRect = Widgets.rowsBeside(scrollBarOf: rect, count: rows, visible: rect.h)
         fieldRows.removeAll(keepingCapacity: true)
 
         var y = rect.y - scroll
@@ -22,7 +23,7 @@ extension RecipeForm {
             if field == .build || field == .save {
                 y += 1
                 if y >= rect.y && y < rect.maxY {
-                    drawButton(field, into: s, rect: rect, y: y, selected: selected, theme: theme)
+                    drawButton(field, into: s, rect: rowsRect, y: y, selected: selected, theme: theme)
                     fieldRows[field] = y
                 }
                 y += 1
@@ -32,7 +33,7 @@ extension RecipeForm {
             guard y >= rect.y && y < rect.maxY else { y += 1; continue }
             Widgets.field(
                 s,
-                rect: rect,
+                rect: rowsRect,
                 y: y,
                 label: field.label,
                 value: value(for: field),

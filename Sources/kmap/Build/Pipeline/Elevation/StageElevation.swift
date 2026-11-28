@@ -63,7 +63,7 @@ extension BuildPipeline {
             }
             // Nothing converted and no summits: skipped.
             let worked = state.withLock { $0.conversion.cells > 0 } || (recipe.demLayer && recipe.fixSummits)
-            set(.elevationBuild, worked ? .done : .skipped, "\(count) elevation tile(s)")
+            set(.elevationBuild, worked ? .done : .skipped, tn("%d elevation tile(s)", count))
             return []
         }
 
@@ -127,7 +127,7 @@ extension BuildPipeline {
         set(
             .elevationBuild,
             .done,
-            recipe.contours ? "\(produced.count) contour file(s)" : "\(mapHGTCount()) elevation tile(s)"
+            recipe.contours ? tn("%d contour file(s)", produced.count) : tn("%d elevation tile(s)", mapHGTCount())
         )
         return produced
     }
@@ -176,7 +176,7 @@ extension BuildPipeline {
                 let done = completed.value
                 board.detail(
                     .elevationBuild,
-                    "tracing \(done)/\(total) cell(s)",
+                    t("cells traced: %d/%d", done, total),
                     fraction: course.position(.trace, at: Double(done) / Double(max(1, total)))
                 )
                 try? await Task.sleep(nanoseconds: Self.watchTick)
@@ -238,7 +238,7 @@ extension BuildPipeline {
     /// first arrival should stop that stage's clock.
     func elevationDownloadsFinished() {
         guard status(of: .elevation) == .running else { return }
-        let tiles = "\(mapHGTCount()) elevation tile(s)"
+        let tiles = tn("%d elevation tile(s)", mapHGTCount())
         if state.withLock({ $0.elevationFetched }) {
             set(.elevation, .done, tiles)
         } else {

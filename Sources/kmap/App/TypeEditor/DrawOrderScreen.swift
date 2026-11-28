@@ -4,7 +4,8 @@ import Foundation
 /// move a polygon a level at a time, Enter takes a level by number. Polygons missing
 /// from the table are listed first: they are not drawn at all.
 final class DrawOrderScreen: Screen {
-    var page: Page { Page(t("draw order"), subject: document.style.name, keys: keys) }
+    /// Named as its siblings are: the style, then the part of it.
+    var page: Page { Page(document.style.name, subject: t("draw order"), keys: keys) }
 
     private var keys: [Hint] {
         if typing {

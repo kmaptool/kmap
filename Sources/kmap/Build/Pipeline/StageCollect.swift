@@ -110,7 +110,7 @@ extension BuildPipeline {
 
         publish(written)
         cleanUp()
-        set(.collect, .done, "\(written.count) file(s)")
+        set(.collect, .done, tn("%d file(s)", written.count))
     }
 
     /// Puts the finished outputs, files or folders, in their places, all or none: a set
@@ -161,7 +161,7 @@ extension BuildPipeline {
         }
         return outputs.map { output in
             let destination = output.destination
-            let size = FileTools.isDirectory(destination) ? directorySize(destination) : FileTools.size(of: destination)
+            let size = FileTools.treeSize(of: destination)
             log.ok("→ \(Paths.display(destination))  \(Fmt.bytes(size))")
             return Output(name: destination.lastPathComponent, url: destination, size: size)
         }
@@ -291,20 +291,8 @@ extension BuildPipeline {
             log.append("work files kept in \(Paths.display(workDirectory))")
             return
         }
-        let freed = directorySize(workDirectory)
+        let freed = FileTools.treeSize(of: workDirectory)
         FileTools.removeIfPresent(workDirectory)
         log.ok("cleaned up work files\(freed > 0 ? " · freed \(Fmt.bytes(freed))" : "")")
-    }
-
-    func directorySize(_ url: URL) -> Int64 {
-        guard
-            let walker = FileManager.default.enumerator(
-                at: url,
-                includingPropertiesForKeys: [.fileSizeKey]
-            )
-        else { return 0 }
-        var total: Int64 = 0
-        for case let item as URL in walker { total += FileTools.size(of: item) }
-        return total
     }
 }

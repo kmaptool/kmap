@@ -228,7 +228,7 @@ needed, pyhgtmap:
 
 | 🖥 Interface | ⌨️ Command line |
 |---|---|
-| The **Toolchain** screen shows what is missing and installs it by one click | `kmap install` |
+| The **Toolchain** screen shows what is missing and installs it with one key | `kmap install` |
 | The same screen shows the state of every tool | `kmap doctor` |
 
 ### From source
@@ -562,14 +562,14 @@ is decided per build, by `--labels` and the code page.
 
 | Where | Keys |
 |---------|------|
-| Everywhere | <kbd>↑</kbd><kbd>↓</kbd> / <kbd>j</kbd><kbd>k</kbd> move · <kbd>⏎</kbd> select · <kbd>esc</kbd> back · <kbd>^C</kbd> quit |
+| Everywhere | <kbd>↑</kbd><kbd>↓</kbd> / <kbd>j</kbd><kbd>k</kbd> move · <kbd>PgUp</kbd><kbd>PgDn</kbd> 10 rows · <kbd>Home</kbd><kbd>End</kbd> first, last · <kbd>⏎</kbd> select · <kbd>esc</kbd> back · <kbd>^C</kbd> stop or quit |
 | Regions | <kbd>→</kbd> open · <kbd>←</kbd> back · <kbd>/</kbd> search · <kbd>space</kbd> mark for one combined map |
 | Build form | <kbd>←</kbd><kbd>→</kbd> change a value · <kbd>⏎</kbd> open a list · <kbd>⏎</kbd> on Build to start |
 | Styles | <kbd>n</kbd> new · <kbd>i</kbd> import · <kbd>c</kbd> copy · <kbd>r</kbd> rename · <kbd>d</kbd> delete · <kbd>m</kbd> make default |
-| Library | <kbd>o</kbd> show the file in Finder / Explorer |
+| Library | <kbd>o</kbd> show the file in Finder / Explorer, open its folder on Linux |
 
-Keys are read by their position on the keyboard, so they keep working in a non-Latin
-layout.
+Keys are read by their position on the keyboard, so they keep working in the Russian
+layout. In a list that filters as you type, letters are filter text, not commands.
 
 ## System requirements
 

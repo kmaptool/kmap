@@ -24,6 +24,22 @@ enum FileTools {
         return number.int64Value
     }
 
+    /// The bytes a file holds, or every file under a folder: a BaseCamp map is a folder.
+    static func treeSize(of url: URL) -> Int64 {
+        guard isDirectory(url) else { return size(of: url) }
+        guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { return 0 }
+        var total: Int64 = 0
+        // 1 call per item, a link counted as itself.
+        for case let item as URL in walker {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: item.path),
+                attrs[.type] as? FileAttributeType != .typeDirectory,
+                let bytes = attrs[.size] as? NSNumber
+            else { continue }
+            total += bytes.int64Value
+        }
+        return total
+    }
+
     static func modified(of url: URL) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }

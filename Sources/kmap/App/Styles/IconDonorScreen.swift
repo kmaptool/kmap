@@ -94,11 +94,10 @@ final class IconDonorScreen: Screen {
     }
 
     private func handleStyle(_ key: KeyEvent) -> Route {
+        if list.navigate(key, count: sourceRowCount) { return .none }
         switch key {
         case .tab, .backTab:
             toFile()
-        case .up: list.move(-1, count: sourceRowCount)
-        case .down: list.move(1, count: sourceRowCount)
         case .enter:
             guard list.selected > 0 else {
                 toFile()

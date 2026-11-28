@@ -60,4 +60,17 @@ final class FormScrollTests: XCTestCase {
         XCTAssertTrue(whole.contains(form.fields[0].label))
         XCTAssertEqual(form.scroll, 0)
     }
+
+    /// A scrolling form leaves a blank column before its bar: a value never runs under it.
+    func testNoValueRunsUnderTheScrollBar() async {
+        let form = form()
+        let surface = Surface()
+        surface.resize(80, 20)
+        surface.clear(ctx.theme.base)
+        let rect = Rect(x: 2, y: 2, w: Layout.formWidth, h: 16)
+        form.render(into: surface, rect: rect, ctx: ctx)
+        for y in rect.y..<rect.maxY {
+            XCTAssertEqual(surface.cell(rect.maxX - 2, y)?.ch, " ", "row \(y) touches the bar")
+        }
+    }
 }

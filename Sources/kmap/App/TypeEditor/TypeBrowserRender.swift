@@ -127,9 +127,9 @@ extension TypeBrowserScreen {
                 x,
                 y,
                 range.padding(toLength: Self.foldRangeColumn, withPad: " ", startingAt: 0),
-                Style(fg: theme.faint, bg: bg)
+                Style(fg: theme.faint(on: bg), bg: bg)
             )
-            s.text(x, y, tn("%d free code(s) — ⏎ unfolds them", fold.count), Style(fg: theme.faint, bg: bg))
+            s.text(x, y, tn("%d free code(s) — ⏎ unfolds them", fold.count), Style(fg: theme.faint(on: bg), bg: bg))
             return
         }
 
@@ -143,7 +143,7 @@ extension TypeBrowserScreen {
             x,
             y,
             row.hex.padding(toLength: Self.hexColumn, withPad: " ", startingAt: 0),
-            Style(fg: row.isStyled ? theme.text : theme.faint, bg: bg)
+            Style(fg: row.isStyled ? theme.text : theme.faint(on: bg), bg: bg)
         )
 
         let nameWidth = min(Self.nameColumn.upperBound, max(Self.nameColumn.lowerBound, rect.w / 3))
@@ -159,7 +159,7 @@ extension TypeBrowserScreen {
         )
         x += 1
 
-        let (note, noteColour) = state(of: row, theme: theme)
+        let (note, noteColour) = state(of: row, theme: theme, on: bg)
         let noteWidth = note.isEmpty ? 0 : note.count + 2
         let tagRoom = max(0, rect.maxX - x - noteWidth)
         if tagRoom > Self.leastTagRoom {
@@ -167,7 +167,7 @@ extension TypeBrowserScreen {
                 x,
                 y,
                 truncate(row.tagColumn(preferringRussian: russian), to: tagRoom),
-                Style(fg: theme.faint, bg: bg)
+                Style(fg: theme.faint(on: bg), bg: bg)
             )
         }
         if !note.isEmpty {
@@ -210,14 +210,15 @@ extension TypeBrowserScreen {
     }
 
     /// What is worth saying about the code at a glance: the only coloured part of the row.
-    private func state(of row: StyleTypeRow, theme: Theme) -> (String, Color) {
-        if !row.isStyled && !row.isEmitted { return (t("free"), theme.faint) }
+    private func state(of row: StyleTypeRow, theme: Theme, on ground: Color) -> (String, Color) {
+        let faint = theme.faint(on: ground)
+        if !row.isStyled && !row.isEmitted { return (t("free"), faint) }
         if !row.isStyled {
             return document.isDeliberatelyUnstyled(kind, row.code)
-                ? (t("device default, on purpose"), theme.faint)
+                ? (t("device default, on purpose"), faint)
                 : (t("device default"), theme.warn)
         }
-        if !row.isEmitted { return (t("never emitted"), theme.faint) }
+        if !row.isEmitted { return (t("never emitted"), faint) }
         if row.meaningCount > 1 { return (tn("%d meanings", row.meaningCount), theme.dim) }
         return ("", theme.dim)
     }

@@ -272,14 +272,17 @@ final class ToolchainScreenInstallTests: XCTestCase {
         XCTAssertEqual(ctx.tools[safe: screen.list.selected]?.id, "sea")
     }
 
-    /// A removal is asked about, and any key but y drops the question for good.
-    func testARemovalIsAskedAndAnyOtherKeyDropsIt() async throws {
+    /// A removal asks y or n: other keys leave the question open, n or Esc drops it.
+    func testARemovalIsAskedYesOrNo() async throws {
         var bounds = tool("bounds", ready: true)
         bounds.removable = true
         ctx.useForTesting(tools: ctx.tools.map { $0.id == "bounds" ? bounds : $0 })
         _ = try press(.char("x"), on: "bounds")
-        XCTAssertEqual(screen.messageForTesting, t("remove %@? press y to go ahead", "bounds"))
-        _ = screen.handle(.left, ctx: ctx)
+        XCTAssertEqual(screen.messageForTesting, t("remove %@?  (y/n)", "bounds"))
+        XCTAssertEqual(screen.footerHints.map(\.key), ["y", "n"])
+        _ = screen.handle(.down, ctx: ctx)
+        XCTAssertEqual(screen.messageForTesting, t("remove %@?  (y/n)", "bounds"), "still asking")
+        if case .none = screen.handle(.esc, ctx: ctx) {} else { XCTFail("Esc answers no, not back") }
         XCTAssertNil(screen.messageForTesting)
         _ = screen.handle(.char("y"), ctx: ctx)
         XCTAssertNil(screen.messageForTesting, "y answers nothing once the question is gone")

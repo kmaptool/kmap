@@ -16,13 +16,8 @@ struct TypedFilter {
 
     /// Cursor keys, typing and deleting. False for a key the list has no use for.
     mutating func take(_ key: KeyEvent, count: Int) -> Bool {
+        if list.navigate(key, count: count, letters: false) { return true }
         switch key {
-        case .up: list.move(-1, count: count)
-        case .down: list.move(1, count: count)
-        case .pageUp: list.page(-1, count: count)
-        case .pageDown: list.page(1, count: count)
-        case .home: list.jump(to: 0, count: count)
-        case .end: list.jump(to: count - 1, count: count)
         case .backspace:
             guard !query.isEmpty else { return true }
             query.removeLast()

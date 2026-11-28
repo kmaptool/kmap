@@ -203,7 +203,7 @@ extension ReassignScreen {
             x,
             y,
             row.hex.padding(toLength: Self.hexColumn, withPad: " ", startingAt: 0),
-            Style(fg: row.isStyled ? theme.text : theme.faint, bg: bg)
+            Style(fg: row.isStyled ? theme.text : theme.faint(on: bg), bg: bg)
         )
         x = s.text(
             x,
@@ -217,7 +217,7 @@ extension ReassignScreen {
         )
         let note = row.isStyled ? "" : t("device default")
         let room = max(0, rect.maxX - 1 - x - note.count - 2)
-        s.text(x, y, truncate(row.tags.joined(separator: ", "), to: room), Style(fg: theme.faint, bg: bg))
+        s.text(x, y, truncate(row.tags.joined(separator: ", "), to: room), Style(fg: theme.faint(on: bg), bg: bg))
         if !note.isEmpty {
             s.textRight(rect.maxX - 1, y, note, Style(fg: theme.warn, bg: bg))
         }
