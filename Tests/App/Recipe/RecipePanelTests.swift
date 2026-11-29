@@ -47,6 +47,26 @@ final class RecipePanelTests: XCTestCase {
         XCTAssertTrue(text.contains("Large Inland Region"))
     }
 
+    /// A profile naming a source kmap does not have says so where the cost would be.
+    @MainActor
+    func testASourceKmapDoesNotHaveIsSaidInsteadOfTheCost() async {
+        var choices = BuildChoices()
+        choices.contours = true
+        choices.demSources = "srtm1,view3"
+        let profile = ctx.settings.addProfile(named: "old sources", choices: choices)
+        let before = ctx.settings.settings.lastProfileID
+        defer {
+            ctx.settings.update {
+                $0.profiles.removeAll { $0.id == profile.id }
+                $0.lastProfileID = before
+            }
+        }
+        ctx.settings.useProfile(profile.id)
+        let text = drawn(screen())
+        XCTAssertTrue(text.contains("no elevation source called srtm1"), text)
+        XCTAssertFalse(text.contains("working out what this costs"), text)
+    }
+
     /// The explanation on the panel belongs to the row under the cursor, and goes away
     /// when the cursor leaves it.
     @MainActor

@@ -126,34 +126,4 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(settings.workURL.path.hasPrefix("~"))
         XCTAssertTrue(settings.workURL.path.hasSuffix("/scratch"))
     }
-
-    // MARK: Which elevation source needs a login
-
-    func testOnlyTheSourcesBehindARegistrationAskForOne() {
-        XCTAssertNil(ElevationLogins.required(for: "view1,view3"))
-        XCTAssertNil(ElevationLogins.required(for: "copernicus"))
-        XCTAssertNil(ElevationLogins.required(for: ""))
-        XCTAssertEqual(ElevationLogins.required(for: "srtm1,view3"), .srtm)
-        XCTAssertEqual(ElevationLogins.required(for: "srtm3"), .srtm)
-        XCTAssertEqual(ElevationLogins.required(for: "alos1"), .alos)
-        // Both named: the one asked for first is the one the fetch needs first.
-        XCTAssertEqual(ElevationLogins.required(for: "srtm1,alos1"), .srtm)
-    }
-
-    func testTheLoginFileIsPyhgtmapsAndNotKmapsOwn() {
-        // Credentials stay in pyhgtmap's own file; a copy in settings.json would be a
-        // second place to leak them from.
-        XCTAssertTrue(
-            ElevationLogins.configFile.path.hasSuffix("/.pyhgtmap/config.yaml"),
-            ElevationLogins.configFile.path
-        )
-        let encoded = try? JSONEncoder().encode(Settings.default)
-        let text = String(data: encoded ?? Data(), encoding: .utf8) ?? ""
-        for word in ["password", "srtmUser", "srtm-user", "alosPassword"] {
-            XCTAssertFalse(
-                text.lowercased().contains(word.lowercased()),
-                "settings.json has grown a \(word) field"
-            )
-        }
-    }
 }

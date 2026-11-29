@@ -14,7 +14,7 @@
 # So `conv:m=>ft` is what makes a metric map come out metric.  mkgmap's own
 # default file has this right; this copy exists only to change the resolutions.
 #
-# Resolutions are tuned for a fine source interval, where pyhgtmap tags:
+# Resolutions are tuned for a fine source interval, where the contours are tagged:
 #   contour_ext=elevation_minor   every  1x the chosen interval
 #   contour_ext=elevation_medium  every  5x
 #   contour_ext=elevation_major   every 10x

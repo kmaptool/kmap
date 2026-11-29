@@ -61,6 +61,8 @@ extension BuildPipeline {
         guard BuildRecipe.familyIDRange.contains(recipe.familyID) else {
             throw BuildError.familyIDOutOfRange(recipe.familyID)
         }
+        let unknown = recipe.unknownElevationSources
+        guard unknown.isEmpty else { throw BuildError.unknownElevationSource(unknown.joined(separator: ", ")) }
         keepFamilyID()
     }
 
@@ -85,15 +87,6 @@ extension BuildPipeline {
             } else {
                 log.warn("building without the patch, as with the stock mkgmap")
             }
-        }
-        // Only sources that need an account go through pyhgtmap.
-        if recipe.needsElevationData, !credentialedSources.isEmpty,
-            toolchain.findPyhgtmap() == nil
-        {
-            throw BuildError.missingTool(
-                "pyhgtmap — needed for \(credentialedSources.joined(separator: ", "))."
-                    + " Install it from the Toolchain screen, or pick copernicus, fabdem, gedtm or view1/view3"
-            )
         }
     }
 

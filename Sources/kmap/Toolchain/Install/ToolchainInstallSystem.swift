@@ -5,7 +5,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// What the machine's own package manager and pip install for kmap.
+/// What the machine's own package manager installs for kmap.
 extension Toolchain {
     /// Asks the machine's own package manager for something kmap does not ship.
     ///
@@ -89,63 +89,5 @@ extension Toolchain {
         }
         invalidate()
         log.ok(t("%@ installed", what.spokenName))
-    }
-
-    /// The pyhgtmap release kmap installs: a newer one is taken only by a newer kmap.
-    static let pyhgtmapVersion = "4.1"
-
-    func installPyhgtmap(
-        log: Log,
-        runner: ProcessRunner,
-        progress: InstallProgress? = nil
-    ) async throws {
-        // pyhgtmap lives in a virtualenv, which needs a python3 to build it from.
-        if findPython3() == nil, Toolchain.canInstall(.python) {
-            try await installSystemPackage(
-                .python,
-                log: log,
-                runner: runner,
-                progress: progress
-            )
-        }
-        guard let python = findPython3() else {
-            throw InstallError.unsupported(
-                "python3 not found — install with: "
-                    + Platform.installHint(.python)
-            )
-        }
-        Paths.ensure(Paths.tools)
-
-        if !FileTools.exists(ToolLocations.inVirtualEnvironment("pip", of: Paths.venv)) {
-            progress?.step(t("creating a private Python environment"))
-            log.step("creating a private Python environment")
-            try await runner.run(python, ["-m", "venv", Paths.venv.path]) { log.append($0) }
-        }
-
-        progress?.step(t("installing pyhgtmap"))
-        log.step("installing pyhgtmap (this pulls in a few geo libraries — give it a minute)")
-        let pip = ToolLocations.inVirtualEnvironment("pip", of: Paths.venv).nativePath
-        try await runner.run(
-            pip,
-            [
-                "install", "--upgrade", "--disable-pip-version-check",
-                "pyhgtmap==\(Toolchain.pyhgtmapVersion)"
-            ]
-        ) { line in
-            // pip is chatty; keep the useful lines.
-            if line.hasPrefix("Collecting") || line.hasPrefix("Successfully")
-                || line.hasPrefix("Installing") || line.contains("error")
-            {
-                log.output(line)
-            }
-        }
-
-        // The file itself, not `findPyhgtmap()`, whose answer was cached before this
-        // install ran.
-        guard FileTools.isExecutable(pyhgtmapBinary.nativePath) else {
-            throw InstallError.failed("pyhgtmap did not appear in \(Paths.display(Paths.venv))")
-        }
-
-        log.ok("pyhgtmap ready")
     }
 }

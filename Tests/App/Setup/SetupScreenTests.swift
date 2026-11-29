@@ -24,10 +24,9 @@ final class SetupScreenTests: XCTestCase {
     func testOnlyWhatABuildCannotStartWithoutIsAskedFor() async {
         let tools = [
             tool("java", ready: false), tool("mkgmap", ready: false),
-            tool("pyhgtmap", ready: false), tool("sea", ready: false),
-            tool("bounds", ready: false)
+            tool("sea", ready: false), tool("bounds", ready: false)
         ]
-        // pyhgtmap and the data packs are not what stops a map being built.
+        // The data packs are not what stops a map being built.
         XCTAssertEqual(Toolchain.missingRequirements(in: tools).map(\.id), ["java", "mkgmap"])
     }
 

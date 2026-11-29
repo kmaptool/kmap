@@ -116,7 +116,6 @@ Priority: optional
 Architecture: $ARCH
 Depends: $DEPENDS
 Recommends: default-jre, unzip
-Suggests: python3-venv
 Maintainer: kmap
 Description: OpenStreetMap to Garmin, in the terminal
  Builds Garmin maps from OpenStreetMap extracts: contour lines, a DEM elevation

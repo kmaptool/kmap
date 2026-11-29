@@ -32,19 +32,6 @@ extension CLI {
         flags.names.subtracting(profileOptions).subtracting(perRunOptions).sorted()
     }
 
-    /// The elevation source ids a list may name: the direct sources, the 2 Viewfinder
-    /// resolutions, and pyhgtmap's own behind a login. Returns the rest.
-    static func unknownSources(in csv: String) -> [String] {
-        let known = Set(
-            DEMSources.all.map(\.sourceID) + ["view1", "view3"]
-                + ElevationLogins.Service.allCases.flatMap(\.sourceIDs)
-        )
-        return csv.split(separator: ",").map {
-            CopernicusDEM.canonicalSourceID($0.trimmingCharacters(in: .whitespaces))
-        }
-        .filter { !$0.isEmpty && !known.contains($0) }
-    }
-
     /// Applies `flags` to `choices`, collecting every refusal so one run reports
     /// everything wrong with it. Nothing is applied where anything was refused.
     static func apply(_ flags: Flags, to choices: inout BuildChoices, store: SettingsStore) -> [String] {
@@ -114,13 +101,13 @@ extension CLI {
             if let style = asked.style(in: catalog) { choices.styleID = style.id }
         }
         if let sources = flags.value("sources") {
-            let unknown = unknownSources(in: sources)
+            let unknown = DEMSources.unknownIDs(in: sources)
             if !unknown.isEmpty || CopernicusDEM.canonicalSourceList(sources).isEmpty {
                 asked.refused.append(
                     "--sources: "
                         + (unknown.isEmpty
                             ? "the list is empty" : "no source called \(unknown.joined(separator: ", "))")
-                        + " — copernicus1, copernicus3, fabdem1, gedtm1, view1, view3, srtm1, srtm3 or alos1"
+                        + " — " + DEMSources.knownIDsSaid
                 )
             }
             choices.demSources = CopernicusDEM.canonicalSourceList(sources)

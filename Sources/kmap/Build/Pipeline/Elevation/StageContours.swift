@@ -77,20 +77,6 @@ extension BuildPipeline {
         return cells
     }
 
-    /// Warns when a chosen elevation source needs a login that is missing or was refused.
-    /// The build then falls back to the other sources listed.
-    func warnIfCredentialsMissing() {
-        let wanted = ElevationLogins.needed(for: recipe.demSources)
-        guard wanted.contains(where: { !ElevationLogins.usable($0) }) else { return }
-
-        log.warn(
-            "\(recipe.demSources) needs a login: srtm goes through USGS EarthExplorer"
-                + " (https://ers.cr.usgs.gov/register, not NASA Earthdata), alos through"
-                + " JAXA. Set it in Settings, or the build falls back to whatever else you"
-                + " listed."
-        )
-    }
-
     /// The outline of every chosen region as one mask, or nil if any outline is missing:
     /// clipping to a partial union would cut contours over real data.
     func regionMask() async -> GroundMask? {
@@ -225,15 +211,13 @@ extension BuildPipeline {
     }
 
     /// Cache directories (lowercased) of sources this map may not use: those whose credit
-    /// lines it does not carry. FABDEM's include Copernicus's. ALOS asks for credit too,
-    /// and the map names it only when it is chosen.
+    /// lines it does not carry. FABDEM's include Copernicus's.
     static func uncreditedDirectories(chosen: [String]) -> Set<String> {
         let carried = Set(DEMSources.all.filter { chosen.contains($0.sourceID) }.flatMap(\.credits))
-        let alos = ["alos1", "alos3"].filter { !chosen.contains($0) }
         return Set(
             DEMSources.all.filter { !Set($0.credits).isSubset(of: carried) }
                 .map { $0.directoryName.lowercased() }
-        ).union(alos)
+        )
     }
 
     /// The map's own cells some usable directory of the cache holds. The cache is shared,
@@ -275,7 +259,7 @@ extension BuildPipeline {
         )
         // The cache is shared between builds and holds sources this one did not ask for,
         // so the chosen sources rank first or the DEM disagrees with the contours.
-        let uncredited = uncreditedDirectories(chosen: chosen)
+        let unread = uncreditedDirectories(chosen: chosen).union(DEMSources.unfilledFolders.map { $0.lowercased() })
         func rank(_ url: URL) -> Int {
             let name = url.lastPathComponent.lowercased()
             // The direct sources' directory names (COP1, FAB1) differ from their ids, so the
@@ -290,7 +274,7 @@ extension BuildPipeline {
             let wantsOneArc = chosen.first.map { $0.contains("1") } ?? true
             return name.contains("1") == wantsOneArc ? 100 : 200
         }
-        let cached = directories.filter { !uncredited.contains($0.lastPathComponent.lowercased()) }
+        let cached = directories.filter { !unread.contains($0.lastPathComponent.lowercased()) }
             .sorted { a, b in
                 let ra = rank(a), rb = rank(b)
                 return ra == rb ? a.path < b.path : ra < rb
@@ -378,7 +362,7 @@ extension BuildPipeline {
 
     static func isOneArcSecond(_ directory: URL) -> Bool {
         let name = directory.lastPathComponent.lowercased()
-        return ["view1", "srtm1", "alos1"].contains(name)
+        return name == ViewfinderDEM.directoryName(1).lowercased()
             || DEMSources.all.contains { $0.nodes == 3601 && name == $0.directoryName.lowercased() }
     }
 }

@@ -13,7 +13,7 @@ extension CLI {
         }
         let sources = flags.value("sources") ?? BuildRecipe.recommendedDEMSources
         // As a build refuses them: an estimate for a list it would not build is no answer.
-        let unknown = unknownSources(in: sources)
+        let unknown = DEMSources.unknownIDs(in: sources)
         guard unknown.isEmpty, !CopernicusDEM.canonicalSourceList(sources).isEmpty else {
             return CLIOutput.refuse(
                 "--sources: "

@@ -19,7 +19,7 @@ stb_image (public domain) and libdeflate 1.26 (MIT). `Assets/sport-ru.txt` holds
 Russian names of sport values from the iD editor's preset schema (ISC), quoted below. Each folder's
 own README or PROVENANCE.md has the details.
 
-mkgmap (GPL v2), pyhgtmap (GPL v2) and Java (Eclipse Temurin from Adoptium) are not
+mkgmap (GPL v2) and Java (Eclipse Temurin from Adoptium) are not
 shipped: kmap downloads them onto the user's machine on request. kmap also patches mkgmap
 from source on that machine; the patched jar is GPL v2, lives in `~/.kmap` and is never
 redistributed. The Java of those edits, in `Sources/kmap/Toolchain/Mkgmap/MkgmapPatchEdits.swift`,
@@ -27,7 +27,7 @@ quotes mkgmap's source and carries parts of it over, so it is GPL as mkgmap is (
 and version 3 or later where the file it edits says so), not MIT. The tile splitter is kmap's own. Map data is OpenStreetMap (ODbL, via
 Geofabrik) and so is everything built from it; coastline and boundary packs come from
 thkukuk.de; elevation comes from Copernicus DEM (Copernicus DEM licence), FABDEM (CC BY-NC-SA 4.0,
-non-commercial), GEDTM30 (CC BY 4.0), Viewfinder Panoramas, SRTM or ALOS, each under its
+non-commercial), GEDTM30 (CC BY 4.0) or Viewfinder Panoramas, each under its
 provider's own terms. kmap downloads them on the user's machine and ships none of them.
 
 ## iD tagging schema

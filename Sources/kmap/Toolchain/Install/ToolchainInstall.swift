@@ -7,7 +7,7 @@ import FoundationNetworking
 
 /// Getting the missing pieces, and putting them back.
 ///
-/// Installs the programs kmap needs but does not ship: a JVM, mkgmap, splitter, pyhgtmap.
+/// Installs the programs kmap needs but does not ship: a JVM and mkgmap.
 /// Everything lands under the kmap directory; nothing is written outside it except through
 /// the machine's package manager.
 extension Toolchain {
@@ -61,7 +61,6 @@ extension Toolchain {
         let need: PackageManager.Need
         switch id {
         case "java": need = .java
-        case "python": need = .python
         case "unzip": need = .unzip
         default: return nil
         }
@@ -72,13 +71,12 @@ extension Toolchain {
     }
 
     /// What an install fetches on its own when it is not there: the patch is compiled
-    /// against mkgmap with a JDK, mkgmap arrives as a zip, pyhgtmap is a Python package.
+    /// against mkgmap with a JDK, mkgmap arrives as a zip.
     /// Two installs that overlap this way would fetch the same thing into the same place.
     static func prerequisites(of id: String) -> [String] {
         switch id {
         case "mkgmap-patch": return ["java", "mkgmap"]
         case "mkgmap": return ["unzip"]
-        case "pyhgtmap": return ["python"]
         default: return []
         }
     }
@@ -204,9 +202,6 @@ extension Toolchain {
         case "mkgmap-patch":
             try await patchMkgmap(log: log, runner: runner, progress: progress)
 
-        case "pyhgtmap":
-            try await installPyhgtmap(log: log, runner: runner, progress: progress)
-
         case "sea":
             try await installDataPack(
                 .sea,
@@ -236,14 +231,6 @@ extension Toolchain {
             } else {
                 try await installOwnJava(log: log, runner: runner, progress: progress)
             }
-
-        case "python":
-            try await installSystemPackage(
-                .python,
-                log: log,
-                runner: runner,
-                progress: progress
-            )
 
         case "unzip":
             try await installSystemPackage(

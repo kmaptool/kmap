@@ -83,7 +83,7 @@ enum ElevationCost {
         // Cells an earlier source already holds or will fetch; nothing later pays for them.
         var covered = Set<String>()
         for id in CopernicusDEM.canonicalSourceList(sources).split(separator: ",") {
-            out.append(await estimate(source: String(id), cells: wanted, covered: &covered))
+            if let line = await estimate(source: String(id), cells: wanted, covered: &covered) { out.append(line) }
         }
         return out
     }
@@ -92,32 +92,18 @@ enum ElevationCost {
         source: String,
         cells: [(lat: Int, lon: Int)],
         covered: inout Set<String>
-    ) async -> Estimate {
+    ) async -> Estimate? {
         if let tiled = DEMSources.tiled(source) {
             return await perCell(tiled, cells: cells, covered: &covered)
         }
         if let gedtm = DEMSources.named(source) as? GEDTM30 {
             return await gedtmCost(gedtm, cells: cells, covered: &covered)
         }
-        if source.hasPrefix("view"), let resolution = Int(source.dropFirst(4)) {
+        if source.hasPrefix("view"), let resolution = Int(source.dropFirst(4)), resolution == 1 || resolution == 3 {
             return await viewfinder(resolution, source: source, cells: cells, covered: &covered)
         }
-        return behindLogin(source, cells: cells, covered: &covered)
-    }
-
-    /// SRTM and ALOS: what pyhgtmap converted already counts, the rest has no figure.
-    private static func behindLogin(
-        _ source: String,
-        cells: [(lat: Int, lon: Int)],
-        covered: inout Set<String>
-    ) -> Estimate {
-        let directory = Paths.hgtCache.appendingPathComponent(source.uppercased(), isDirectory: true)
-        let cached = cells.filter { FileTools.exists(directory.appendingPathComponent(name(of: $0) + ".hgt")) }
-        covered.formUnion(cached.map(name(of:)))
-        let toFetch = uncovered(cells, covered)
-        let line = Line(source: source, cells: cells.count, cached: cached.count, wanted: toFetch.count)
-        guard !toFetch.isEmpty else { return line.free() }
-        return line.unknown(note: t("behind a login, so its size is only known once it starts"))
+        // No source of that name: the build refuses the list.
+        return nil
     }
 
     /// What every line of a source says alike; the rest is how the count came out.

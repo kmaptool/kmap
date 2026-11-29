@@ -28,7 +28,6 @@ extension PackageManager.Need {
     var spokenName: String {
         switch self {
         case .java: return "a Java runtime"
-        case .python: return "python3"
         case .unzip: return "unzip"
         }
     }
@@ -38,7 +37,6 @@ extension PackageManager.Need {
     var homepage: String? {
         switch self {
         case .java: return "adoptium.net"
-        case .python: return "python.org/downloads"
         // Every supported machine can already open a zip.
         case .unzip: return nil
         }

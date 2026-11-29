@@ -47,11 +47,6 @@ extension Toolchain {
         }
     }
 
-    /// Uncached answer, for callers outside a probe.
-    static func canInstall(_ what: PackageManager.Need) -> Bool {
-        Installability.detect().canInstall(what)
-    }
-
     // MARK: Aggregate status
 
     func status() -> [ToolStatus] {
@@ -106,7 +101,6 @@ extension Toolchain {
                 missingNote: t("without it, the city and region on an address are a best guess")
             )
         )
-        out.append(pyhgtmapStatus(installs: installs))
         if let archiver = archiverStatus(installs: installs) { out.append(archiver) }
         return out
     }
@@ -199,31 +193,6 @@ extension Toolchain {
         )
     }
 
-    /// Contour tracing and GeoTIFF reading are kmap's own, so pyhgtmap is needed only
-    /// for the 2 sources that require an account, and only to download.
-    private func pyhgtmapStatus(installs: Installability) -> ToolStatus {
-        let python = findPython3()
-        let pyhgtmap = findPyhgtmap()
-        return ToolStatus(
-            id: "pyhgtmap",
-            name: "pyhgtmap",
-            detail: t(
-                "adds the srtm1 and alos1 elevation sources, which need an"
-                    + " account"
-            ),
-            state: pyhgtmap == nil ? .missing : .ready,
-            path: pyhgtmap.map { Paths.display($0.url) },
-            version: pyhgtmap.map { $0.version.isEmpty ? t("installed") : $0.version },
-            note: python == nil
-                ? t("needs python3 — %@", installs.note(.python))
-                : (pyhgtmap == nil
-                    ? t("not needed for copernicus, fabdem, gedtm, view1 or view3") : nil),
-            // Where python3 is missing but installable, kmap installs it first.
-            installable: python != nil || installs.canInstall(.python),
-            isOptional: true
-        )
-    }
-
     /// The platform's archiver, listed only while it is missing.
     private func archiverStatus(installs: Installability) -> ToolStatus? {
         guard !Archive.isAvailable else { return nil }
@@ -251,10 +220,4 @@ extension Toolchain {
     static func missingRequirements(in tools: [ToolStatus]) -> [ToolStatus] {
         ["java", "mkgmap"].compactMap { id in tools.first { $0.id == id && !$0.isReady } }
     }
-
-    /// Always true: contours are traced, fetched and converted by kmap itself.
-    var canBuildContours: Bool { true }
-
-    /// True when the elevation sources requiring an account can be fetched.
-    var canFetchCredentialedSources: Bool { findPyhgtmap() != nil }
 }

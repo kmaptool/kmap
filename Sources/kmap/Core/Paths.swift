@@ -70,7 +70,6 @@ enum Paths {
     static var hgtCache: URL { cache.appendingPathComponent("hgt", isDirectory: true) }
 
     static var tools: URL { root.appendingPathComponent("tools", isDirectory: true) }
-    static var venv: URL { tools.appendingPathComponent("venv", isDirectory: true) }
     /// Precompiled coastline polygons. Optional; without them mkgmap derives the sea
     /// from the coastline in the extract, which is unreliable at an extract's edges.
     static var seaData: URL { tools.appendingPathComponent("sea-latest.zip") }

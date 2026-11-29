@@ -2,9 +2,9 @@ import Foundation
 
 /// Writes traced contours as a PBF for mkgmap to read.
 ///
-/// The tags are the ones the style expects and pyhgtmap wrote before it: `contour` and
-/// `ele` on every line, and `contour_ext` saying whether this is one of the heavier lines
-/// drawn every fifth or tenth step.
+/// The tags are the ones the style expects: `contour` and `ele` on every line, and
+/// `contour_ext` saying whether this is one of the heavier lines drawn every 5th or 10th
+/// step.
 enum ContourOutput {
     /// Objects handed to the writer at a time. It bounds its own blocks, so these only
     /// decide how much is held in memory before a block is built -- a tile's worth of

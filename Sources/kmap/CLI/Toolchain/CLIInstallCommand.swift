@@ -19,7 +19,7 @@ extension CLI {
         tools
         \(Toolchain.installableIDs.map { "  " + $0 }.joined(separator: "\n"))
 
-          java, python and unzip are packages rather than files, so they come from this
+          java and unzip are packages rather than files, so they come from this
           machine's own package manager. Where that needs a root password kmap cannot
           type, it prints the command for you instead — and for java, where there is no
           manager to ask at all, kmap downloads a JDK into ~/.kmap/tools instead.

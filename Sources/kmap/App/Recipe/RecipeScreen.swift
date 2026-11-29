@@ -16,8 +16,6 @@ final class RecipeScreen: Screen {
     private let form: RecipeForm
     private let sizes = ExtractSizes()
     private let cost = ElevationCostProbe()
-    /// One login check per visit, not one per frame.
-    private var checkedLogins = false
 
     private var region: Region { regions[0] }
     private var recipe: BuildRecipe { form.recipe }
@@ -107,15 +105,9 @@ final class RecipeScreen: Screen {
             form.message = t("this region has no downloadable extract")
             return .none
         }
-        if recipe.needsElevationData,
-            recipe.demSources.contains("srtm") || recipe.demSources.contains("alos"),
-            ctx.toolchain.findPyhgtmap() == nil
-        {
-            form.message = t(
-                "%@ needs pyhgtmap — open Toolchain to install it, or pick"
-                    + " copernicus1/copernicus3 or view1/view3",
-                recipe.demSources
-            )
+        let unknown = recipe.unknownElevationSources
+        guard unknown.isEmpty else {
+            form.message = BuildError.unknownElevationSource(unknown.joined(separator: ", ")).localizedDescription
             return .none
         }
         // A fresh install has no Java and no mkgmap: offer to fetch them and then build.
@@ -156,20 +148,6 @@ final class RecipeScreen: Screen {
         form.profiles = ctx.settings.profiles
         for region in regions { sizes.probe(region) }
         cost.refresh(sources: recipe.needsElevationData ? recipe.demSources : "", regions: regions)
-        checkElevationLogins(ctx)
-    }
-
-    /// Verifies the stored USGS and JAXA logins once, so the source list can omit srtm
-    /// and alos where the login is known to be bad.
-    private func checkElevationLogins(_ ctx: AppContext) {
-        guard !checkedLogins, ctx.toolchain.findPyhgtmap() != nil else { return }
-        checkedLogins = true
-        for service in ElevationLogins.Service.allCases {
-            let login = ElevationLogins.load(service)
-            guard !login.user.isEmpty, !login.password.isEmpty, ElevationLogins.check(service) == nil
-            else { continue }
-            Task { _ = await ElevationLogins.verify(service) }
-        }
     }
 
     /// Opens one of the form's lists. See `RecipeForm.openPicker`.

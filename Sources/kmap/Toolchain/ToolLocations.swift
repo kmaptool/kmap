@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where each platform keeps the programs kmap does not ship: a JVM and a Python 3.
+/// Where each platform keeps a JVM, which kmap does not ship.
 ///
 /// Pure: given an environment and a directory listing, these return what to try and in what
 /// order without touching the machine, so any platform's answers can be tested from any
@@ -139,76 +139,6 @@ enum ToolLocations {
         let separators: Set<Character> = platform.usesWindowsPaths ? ["\\", "/"] : ["/"]
         guard let cut = java.lastIndex(where: { separators.contains($0) }) else { return file }
         return java[java.startIndex...cut] + file
-    }
-
-    // MARK: Python
-
-    /// Candidate `python3` binaries, most preferred first. PATH comes first, so a version
-    /// manager's copy wins over the system one.
-    static func python(
-        on platform: Platform = Platform.current,
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        which: (String, [String: String]) -> String? = {
-            Platform.which($0, environment: $1)
-        },
-        contents: (String) -> [String] = Self.contentsOfDirectory
-    ) -> [String] {
-        switch platform {
-        case .macOS, .linux, .wsl:
-            var out: [String] = []
-            if let onPath = which("python3", environment) { out.append(onPath) }
-            out += ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
-            return out
-
-        case .windows:
-            var out: [String] = []
-            // `python3` first even here: inside a virtual environment or a Cygwin or MSYS
-            // install it exists and is unambiguous.
-            for name in ["python3", "python"] {
-                if let onPath = which(name, environment) { out.append(onPath) }
-            }
-            for parent in pythonParents(environment) {
-                for folder in contents(parent).filter({ $0.lowercased().hasPrefix("python") })
-                    .sorted(by: { newer($0, than: $1) })
-                {
-                    out.append(parent + #"\"# + folder + #"\python.exe"#)
-                }
-            }
-            return out.filter { !isAppExecutionAlias($0) }
-        }
-    }
-
-    /// The folders a Windows Python installs into.
-    private static func pythonParents(_ environment: [String: String]) -> [String] {
-        var out: [String] = []
-        if let local = environment.variable("LOCALAPPDATA", on: .windows), !local.isEmpty {
-            // The installer's own default: a per-user install.
-            out.append(local + #"\Programs\Python"#)
-        }
-        out.append(environment.variable("ProgramFiles", on: .windows) ?? #"C:\Program Files"#)
-        return out
-    }
-
-    /// Whether the path is a Windows app execution alias: a zero-byte stub under
-    /// `WindowsApps` that opens the Microsoft Store instead of running. On PATH by default.
-    static func isAppExecutionAlias(_ path: String) -> Bool {
-        path.lowercased().contains(#"\windowsapps\"#)
-    }
-
-    // MARK: Inside a virtual environment
-
-    /// A program inside a Python virtual environment: `venv/bin/<name>` on the Unixes,
-    /// `venv\Scripts\<name>.exe` on Windows, as `python -m venv` writes them.
-    static func inVirtualEnvironment(
-        _ name: String,
-        of venv: URL,
-        on platform: Platform = Platform.current
-    ) -> URL {
-        guard platform.usesWindowsPaths else {
-            return venv.appendingPathComponent("bin/" + name)
-        }
-        return venv.appendingPathComponent("Scripts", isDirectory: true)
-            .appendingPathComponent(name + ".exe")
     }
 
     // MARK: Java's own notion of a path list

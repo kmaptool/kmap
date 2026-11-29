@@ -46,8 +46,8 @@ enum RegionOutline {
         return rings.contains(where: { !$0.subtract }) ? rings : nil
     }
 
-    /// The osmosis `.poly` text for a set of rings: the dialect `parse` reads, Geofabrik
-    /// publishes and pyhgtmap's `--polygon` expects. Every ring is closed on the way out.
+    /// The osmosis `.poly` text for a set of rings: the dialect `parse` reads and Geofabrik
+    /// publishes. Every ring is closed on the way out.
     static func polyText(name: String, sections: [[(lon: Double, lat: Double)]]) -> String {
         var text = "\(name)\n"
         for (index, points) in sections.enumerated() {

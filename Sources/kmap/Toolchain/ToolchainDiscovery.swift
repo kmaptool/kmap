@@ -5,7 +5,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Where Java, mkgmap, pyhgtmap and python are found, each probed once and cached.
+/// Where Java and mkgmap are found, each probed once and cached.
 extension Toolchain {
     // MARK: Discovery
 
@@ -161,26 +161,5 @@ extension Toolchain {
             if let version { return (candidate, version) }
         }
         return nil
-    }
-
-    var pyhgtmapBinary: URL { ToolLocations.inVirtualEnvironment("pyhgtmap", of: Paths.venv) }
-
-    func findPyhgtmap() -> (url: URL, version: String)? {
-        cached(\.pyhgtmapCache) { probePyhgtmap() }
-    }
-
-    private func probePyhgtmap() -> (url: URL, version: String)? {
-        let binary = pyhgtmapBinary
-        guard FileTools.isExecutable(binary.path) else { return nil }
-        let output = (ProcessProbe.capture(binary.path, ["--version"]) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        // Empty where it says nothing: the screen words that in its own language.
-        return (binary, output.split(separator: "\n").first.map(String.init) ?? "")
-    }
-
-    /// The first executable python3 among `ToolLocations.python()`, which searches PATH
-    /// first so a version manager's copy wins over the system one.
-    func findPython3() -> String? {
-        ToolLocations.python().first { FileTools.isExecutable($0) }
     }
 }

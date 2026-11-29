@@ -62,7 +62,7 @@ extension RecipeForm {
             }
         case .demSource:
             return among(
-                sourceChoices(ctx),
+                sourceChoices,
                 current: recipe.demSources,
                 label: { $0 == BuildRecipe.recommendedDEMSources ? $0 + "  " + t("(recommended)") : $0 },
                 listable: recipe.needsElevationData

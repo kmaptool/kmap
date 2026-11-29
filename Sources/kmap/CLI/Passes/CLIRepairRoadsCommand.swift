@@ -27,7 +27,7 @@ extension CLI {
         // COP1 alone.
         var ground = [CopernicusDEM.glo30.cacheDirectory]
         if let sources = flags.value("sources") {
-            let unknown = unknownSources(in: sources)
+            let unknown = DEMSources.unknownIDs(in: sources)
             let chosen = CopernicusDEM.canonicalSourceList(sources).split(separator: ",").map(String.init)
             guard unknown.isEmpty, !chosen.isEmpty else {
                 return CLIOutput.refuse(

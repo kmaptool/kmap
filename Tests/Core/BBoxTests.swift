@@ -95,15 +95,6 @@ final class BBoxTests: XCTestCase {
         XCTAssertEqual(box.distance(toLat: 13, lon: 14), 5, accuracy: 1e-9)
     }
 
-    func testTheAreaArgumentIsTheOrderPyhgtmapExpects() {
-        // minlon:minlat:maxlon:maxlat -- swapping a pair silently contours the wrong ground.
-        XCTAssertEqual(
-            BBox(minLon: 5.73, minLat: 49.45, maxLon: 6.53, maxLat: 50.18)
-                .areaArgument,
-            "5.7300:49.4500:6.5300:50.1800"
-        )
-    }
-
     func testABoxSurvivesBeingWrittenToSettingsAndReadBack() throws {
         let box = BBox(minLon: -71.2, minLat: -33.9, maxLon: -70.3, maxLat: -33.1)
         let data = try JSONEncoder().encode(box)

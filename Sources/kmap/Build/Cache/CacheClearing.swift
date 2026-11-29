@@ -10,10 +10,9 @@ enum CacheClearing {
 
     // MARK: What is kmap's
 
-    /// The elevation cache's source folders: each tiled source's, Viewfinder's, and those
-    /// pyhgtmap fills for SRTM and ALOS.
+    /// The elevation cache's source folders: each source's, Viewfinder's, and those no source fills.
     static var sourceFolders: [String] {
-        DEMSources.all.map(\.directoryName) + viewfinderFolders + ["SRTM1", "SRTM3", "ALOS1", "ALOS3"]
+        DEMSources.all.map(\.directoryName) + viewfinderFolders + DEMSources.unfilledFolders
     }
 
     private static var viewfinderFolders: [String] { [1, 3].map(ViewfinderDEM.directoryName) }

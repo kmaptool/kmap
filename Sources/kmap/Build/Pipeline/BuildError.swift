@@ -21,6 +21,7 @@ enum BuildError: Error, LocalizedError {
     case styleKeptChanging
     case styleFolderGone(String)
     case unknownCodePage(Int)
+    case unknownElevationSource(String)
     case familyIDOutOfRange(Int)
 
     var errorDescription: String? {
@@ -74,6 +75,8 @@ enum BuildError: Error, LocalizedError {
             return t("family id %d is not 1000 to 9999, which mkgmap's 8-digit tile ids need", id)
         case .unknownCodePage(let page):
             return t("mkgmap knows no code page %d — pick another for this map or its profile", page)
+        case .unknownElevationSource(let ids):
+            return t("no elevation source called %@ — pick another for this map or its profile", ids)
         case .outputInUse(let folder):
             return t("another build is writing into %@ — wait for it to end, or stop it", folder)
         case .workFolderUnwritable(let folder):

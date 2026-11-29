@@ -28,11 +28,6 @@ extension BuildPipeline {
         }
     }
 
-    /// The sources that still go through pyhgtmap: the two that need an account.
-    var credentialedSources: [String] {
-        demSourceList.filter { $0.hasPrefix("srtm") || $0.hasPrefix("alos") }
-    }
-
     /// The `.hgt` directories of the sources listed before this one. A cell one of them
     /// already converted needs no coarser copy: the DEM and the contours take the first
     /// directory holding a cell, so a copy fetched anyway would never be read. This is
@@ -46,21 +41,9 @@ extension BuildPipeline {
                 out.append(source.cacheDirectory)
             } else if id.hasPrefix("view"), let resolution = Int(id.dropFirst(4)) {
                 out.append(ViewfinderDEM.cacheDirectory(resolution))
-            } else {
-                out.append(Self.pyhgtmapDirectory(id))
             }
         }
         return out
-    }
-
-    /// pyhgtmap names its directories after the source, upper-cased.
-    static func pyhgtmapDirectory(_ id: String) -> URL {
-        Paths.hgtCache.appendingPathComponent(id.uppercased(), isDirectory: true)
-    }
-
-    /// How many files pyhgtmap holds for `sources`.
-    static func pyhgtmapFiles(_ sources: [String]) -> Int {
-        sources.reduce(0) { $0 + FileTools.allFiles(under: pyhgtmapDirectory($1)).count }
     }
 
     /// Whether a source listed before this one already holds the cell.

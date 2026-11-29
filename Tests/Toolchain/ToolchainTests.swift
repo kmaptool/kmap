@@ -220,9 +220,6 @@ final class ToolchainTests: XCTestCase {
             XCTAssertTrue(FileTools.exists(mkgmap.url), mkgmap.url.path)
             XCTAssertTrue(mkgmap.version.lowercased().contains("mkgmap"), mkgmap.version)
         }
-        if let pyhgtmap = tools.findPyhgtmap() {
-            XCTAssertTrue(FileTools.isExecutable(pyhgtmap.url.path))
-        }
     }
 
     // MARK: What can be asked for by name
@@ -242,8 +239,7 @@ final class ToolchainTests: XCTestCase {
         // `status()` depends on what this machine has, so the set of known names cannot
         // be derived from it.
         for expected in [
-            "mkgmap", "mkgmap-patch", "pyhgtmap",
-            "java", "python", "unzip", "sea", "bounds"
+            "mkgmap", "mkgmap-patch", "java", "unzip", "sea", "bounds"
         ] {
             XCTAssertTrue(Toolchain.installableIDs.contains(expected), expected)
         }
@@ -458,7 +454,6 @@ final class ToolchainTests: XCTestCase {
     func testAnInstallNamesWhatItWouldFetchOnItsOwn() {
         XCTAssertEqual(Toolchain.prerequisites(of: "mkgmap-patch"), ["java", "mkgmap"])
         XCTAssertEqual(Toolchain.prerequisites(of: "mkgmap"), ["unzip"])
-        XCTAssertEqual(Toolchain.prerequisites(of: "pyhgtmap"), ["python"])
         XCTAssertTrue(Toolchain.prerequisites(of: "sea").isEmpty)
         XCTAssertTrue(Toolchain.prerequisites(of: "no-such-tool").isEmpty)
     }

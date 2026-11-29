@@ -223,8 +223,7 @@ software." You just need to allow the app to run:
 
 ### First launch
 
-kmap downloads all the necessary tools, such as Java, the mkgmap map compiler and, if
-needed, pyhgtmap:
+kmap downloads all the necessary tools, such as Java and the mkgmap map compiler:
 
 | 🖥 Interface | ⌨️ Command line |
 |---|---|
@@ -374,7 +373,7 @@ of range, stops the build instead of silently replacing it with a default value.
 | `--interval=<metres>` | contour interval |
 | `--dem`, `--no-dem` | the DEM layer — shaded relief and the elevation profile |
 | `--summits`, `--no-summits` | lifts the DEM at each summit to its OSM height. On with `--dem` unless switched off |
-| `--sources=<list>` | elevation sources, tried in order — each fills only what the ones before it lack. Default `copernicus1,copernicus3` (global, no login); also `view1,view3` (Viewfinder), `fabdem1`, `gedtm1`, `srtm1`, `alos1` — see [Elevation sources](#elevation-sources) |
+| `--sources=<list>` | elevation sources, tried in order — each fills only what the ones before it lack. Default `copernicus1,copernicus3` (global); also `view1,view3` (Viewfinder), `fabdem1`, `gedtm1` — see [Elevation sources](#elevation-sources) |
 | `--levels=<plan>` | how many zoom levels the map has: `standard` or `smooth` |
 | `--labels=<language>` | which OSM name tag to label with: `local`, `ru` or `en` |
 | `--code-page=<n>` | which alphabet the map keeps, a number or `auto` — see *Good to know* |
@@ -508,7 +507,6 @@ download.
 | `fabdem1` | FABDEM v1.2 (University of Bristol): GLO-30 with forests and buildings removed | 60°S–80°N | CC BY-NC-SA 4.0: **non-commercial use only** |
 | `gedtm1` | GEDTM30 v1.2 (OpenGeoHub): a global bare-earth model | 65°S–85°N | CC BY 4.0 |
 | `view1`, `view3` | Viewfinder Panoramas | world, patchy at 1″ | the provider's terms |
-| `srtm1`, `alos1` | NASA SRTM, JAXA ALOS AW3D30 | SRTM 56°S–60°N, ALOS 82°S–82°N | the provider's terms |
 
 The bare-earth models (FABDEM, GEDTM30) put valleys and slopes under forest at the ground,
 not the treetops; summits come out a few metres lower than on Copernicus, which kmap's
@@ -579,7 +577,6 @@ layout. In a list that filters as you type, letters are filter text, not command
 - **macOS** 13 and later, Intel or Apple Silicon
 - **Java** is needed by the map compiler — `kmap install` fetches it for you, from the
   system's package manager or straight from Adoptium
-- Python 3 is needed only for the optional `srtm`/`alos` elevation sources
 - Internet connection for downloads; map data and elevation tiles are cached, so a rebuild
   downloads nothing unless a newer extract has appeared
 
@@ -795,8 +792,8 @@ There is one exception: the rule lines quoted in `Assets/hideable.txt` and
 `Assets/mkgmap/redirects.txt` are mkgmap's, under GPL v2. They are quoted because a
 substitution has to name the exact line it replaces.
 
-mkgmap and pyhgtmap are not bundled: they are downloaded onto your machine from their own
-repositories. The tile splitter is kmap's own. See [NOTICE.md](NOTICE.md) for more
+mkgmap is not bundled: it is downloaded onto your machine from its own
+repository. The tile splitter is kmap's own. See [NOTICE.md](NOTICE.md) for more
 details.
 
 Maps you build are covered by OpenStreetMap's terms, not kmap's: the data is

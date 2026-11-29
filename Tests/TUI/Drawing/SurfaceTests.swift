@@ -3,8 +3,8 @@ import XCTest
 @testable import kmap
 
 /// The text helpers every screen is drawn through. `stripControlSequences` matters
-/// beyond looks: mkgmap, Java and pyhgtmap all print escape sequences, and the log they
-/// land in is painted onto a terminal already in raw mode.
+/// beyond looks: mkgmap and Java print escape sequences, and the log they land in is
+/// painted onto a terminal already in raw mode.
 final class SurfaceTests: XCTestCase {
     // MARK: Wrapping
 

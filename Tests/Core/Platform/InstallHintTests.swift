@@ -20,7 +20,7 @@ final class InstallHintTests: XCTestCase {
             "sudo pacman -S --needed --noconfirm jdk-openjdk"
         )
         XCTAssertFalse(
-            Platform.installHint(.python, manager: .apt, privilege: .wouldAsk)
+            Platform.installHint(.unzip, manager: .apt, privilege: .wouldAsk)
                 .contains("brew")
         )
     }
@@ -50,9 +50,7 @@ final class InstallHintTests: XCTestCase {
 
     func testEveryNeedIsEitherInstallableOrHasAnAddress() {
         // unzip is the exception: every supported machine can already open a zip.
-        for need in [PackageManager.Need.java, .python] {
-            XCTAssertNotNil(need.homepage, "\(need)")
-        }
+        XCTAssertNotNil(PackageManager.Need.java.homepage)
         XCTAssertNil(PackageManager.Need.unzip.homepage)
     }
 }

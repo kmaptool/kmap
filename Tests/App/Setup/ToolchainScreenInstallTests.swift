@@ -35,7 +35,7 @@ final class ToolchainScreenInstallTests: XCTestCase {
         ctx.useForTesting(tools: [
             tool("mkgmap"), tool("mkgmap-patch", name: "seam patch"),
             tool("sea"), tool("bounds", ready: true),
-            tool("pyhgtmap", optional: true)
+            tool("extra", optional: true)
         ])
         ctx.useForTesting(packNews: [:])
         installs = InstallStandIn()
@@ -184,11 +184,11 @@ final class ToolchainScreenInstallTests: XCTestCase {
         XCTAssertEqual(screen.queuedForTesting, ["mkgmap-patch"], "behind mkgmap")
         await expectSettled { Set(self.installs.startedIDs) == ["mkgmap", "sea"] }
         XCTAssertEqual(installs.timesStarted("bounds"), 0, "already installed")
-        XCTAssertEqual(installs.timesStarted("pyhgtmap"), 0, "optional")
+        XCTAssertEqual(installs.timesStarted("extra"), 0, "optional")
     }
 
     func testInstallAllWithNothingMissingSaysSo() async throws {
-        ctx.useForTesting(tools: [tool("bounds", ready: true), tool("pyhgtmap", optional: true)])
+        ctx.useForTesting(tools: [tool("bounds", ready: true), tool("extra", optional: true)])
         _ = screen.handle(.char("a"), ctx: ctx)
         XCTAssertTrue(running().isEmpty)
         XCTAssertEqual(screen.messageForTesting, t("nothing left to install"))

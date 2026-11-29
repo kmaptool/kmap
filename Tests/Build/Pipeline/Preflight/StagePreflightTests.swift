@@ -23,6 +23,26 @@ final class StagePreflightTests: XCTestCase {
         }
     }
 
+    func testAnElevationSourceKmapDoesNotHaveIsRefused() throws {
+        let build = PipelineFixture.pipeline {
+            $0.demLayer = true
+            $0.demSources = "srtm1,view3"
+        }
+        XCTAssertThrowsError(try build.checkRecipe()) { error in
+            guard case BuildError.unknownElevationSource("srtm1") = error else { return XCTFail("\(error)") }
+        }
+        // Not read by a map with no relief.
+        let flat = PipelineFixture.pipeline {
+            $0.demLayer = false
+            $0.contours = false
+            $0.demSources = "srtm1,view3"
+        }
+        let key = BuildRecipe.identityKey(flat.recipe.regions)
+        let before = flat.settings.settings.familyIDs[key]
+        defer { flat.settings.update { $0.familyIDs[key] = before } }
+        try flat.checkRecipe()
+    }
+
     /// So no other map is given it.
     func testAGoodRecipeKeepsItsFamilyIDForTheMap() throws {
         let build = PipelineFixture.pipeline { $0.familyID = 6301 }

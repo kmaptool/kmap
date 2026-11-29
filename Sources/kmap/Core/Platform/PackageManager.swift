@@ -1,7 +1,7 @@
 import Foundation
 
 /// The machine's own package manager, for the dependencies kmap cannot ship: a Java
-/// runtime, Python 3 with venv, and unzip.
+/// runtime and unzip.
 ///
 /// Where kmap may run an install unattended it does; otherwise it prints the command
 /// this manager would need. See `Privilege`.
@@ -74,16 +74,6 @@ enum PackageManager: String, CaseIterable, Equatable {
         // winget names packages by publisher and product, not by binary name.
         case (.winget, .java): return ["Microsoft.OpenJDK.21"]
 
-        // On apt distributions venv is a separate package, and kmap builds one.
-        case (.homebrew, .python): return ["python"]
-        case (.apt, .python): return ["python3", "python3-venv"]
-        case (.dnf, .python), (.yum, .python): return ["python3"]
-        case (.pacman, .python): return ["python"]
-        case (.zypper, .python): return ["python3"]
-        case (.apk, .python): return ["python3"]
-        case (.xbps, .python): return ["python3"]
-        case (.winget, .python): return ["Python.Python.3.12"]
-
         // Not in winget's catalogue, and not needed: Windows ships `tar`.
         case (.winget, .unzip): return nil
 
@@ -93,7 +83,7 @@ enum PackageManager: String, CaseIterable, Equatable {
 
     /// The dependencies a package manager is asked for.
     enum Need: Equatable {
-        case java, python, unzip
+        case java, unzip
     }
 
     // MARK: Finding it

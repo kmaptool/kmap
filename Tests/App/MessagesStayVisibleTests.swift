@@ -40,7 +40,7 @@ final class MessagesStayVisibleTests: XCTestCase {
         for (width, height) in [(80, 24), (80, 26), (110, 40)] {
             let screen = SettingsScreen()
             _ = drawn(screen, width, height)
-            let fields = screen.fields(ctx)
+            let fields = SettingsScreen.Field.allCases
             for _ in 0..<(fields.firstIndex(of: .work) ?? 0) { _ = screen.handle(.down, ctx: ctx) }
             _ = screen.handle(.enter, ctx: ctx)
             for _ in 0..<300 { _ = screen.handle(.backspace, ctx: ctx) }
@@ -53,7 +53,7 @@ final class MessagesStayVisibleTests: XCTestCase {
     /// A question whose key is not on screen must not be live: it is drawn, whole.
     func testTheToolchainsQuestionIsDrawnWhole() async {
         var tools: [ToolStatus] = []
-        for id in ["java", "mkgmap", "mkgmap-patch", "sea", "bounds", "python", "pyhgtmap", "unzip"] {
+        for id in ["java", "mkgmap", "mkgmap-patch", "sea", "bounds", "unzip"] {
             var tool = ToolStatus(
                 id: id,
                 name: id,

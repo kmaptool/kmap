@@ -41,12 +41,6 @@ final class SettingsScreen: Screen {
     /// Whether to empty a cache: hours of downloads go with 1 key.
     var asking: Question<Field>?
 
-    /// The login fields serve srtm1 and alos1, which need pyhgtmap.
-    func fields(_ ctx: AppContext) -> [Field] {
-        guard ctx.toolchain.findPyhgtmap() == nil else { return Field.allCases }
-        return Field.allCases.filter { !$0.isLogin }
-    }
-
     func tick(_ ctx: AppContext) {
         ctx.refreshOverview()
     }
@@ -59,7 +53,7 @@ final class SettingsScreen: Screen {
         if let field = editing { return handleEditing(field, key, ctx) }
         if picking != nil { return handlePicking(key, ctx) }
 
-        let fields = fields(ctx)
+        let fields = Field.allCases
         if list.navigate(key, count: fields.count) { return .none }
         switch key.command {
         case .left, .char("h"): adjust(fields[safe: list.selected], by: -1, ctx)

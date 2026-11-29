@@ -22,7 +22,6 @@ final class Toolchain: @unchecked Sendable {
     var javaCache: JavaRuntime??
     var kitCache: JavaRuntime??
     var mkgmapCache: (url: URL, version: String)??
-    var pyhgtmapCache: (url: URL, version: String)??
     var statusCache: [ToolStatus]?
 
     /// Discards every cached probe. Call after an install or a requested refresh.
@@ -31,7 +30,6 @@ final class Toolchain: @unchecked Sendable {
         javaCache = nil
         kitCache = nil
         mkgmapCache = nil
-        pyhgtmapCache = nil
         statusCache = nil
         cacheLock.unlock()
         Archive.forget()
@@ -81,6 +79,6 @@ final class Toolchain: @unchecked Sendable {
     /// Every tool id `install` accepts. Listed rather than derived from `status()`, which
     /// reports only what is missing on this machine and so cannot validate a name.
     static let installableIDs =
-        ["mkgmap", "mkgmap-patch", "pyhgtmap"]
-        + DataPack.all.map(\.id) + ["java", "python", "unzip"]
+        ["mkgmap", "mkgmap-patch"]
+        + DataPack.all.map(\.id) + ["java", "unzip"]
 }

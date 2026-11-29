@@ -44,8 +44,8 @@ final class RegionOutlineTests: XCTestCase {
     }
 
     func testWhatIsWrittenIsWhatParseReadsBack() throws {
-        // The writer feeds pyhgtmap and the parser feeds the cell trim; the two dialects
-        // must agree.
+        // The writer feeds mkgmap's DEM polygon and the parser the cell trim; the 2
+        // dialects must agree.
         let sections = [
             [(lon: 10.0, lat: 49.7), (lon: 10.3, lat: 50.0), (lon: 9.7, lat: 50.0)],
             [(lon: 34.0, lat: 44.0), (lon: 35.0, lat: 44.0), (lon: 35.0, lat: 45.0)]

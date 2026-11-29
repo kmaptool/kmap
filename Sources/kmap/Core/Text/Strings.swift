@@ -58,8 +58,6 @@ enum Strings {
         "something is still missing": "чего-то всё ещё не хватает",
         "Everything is in place — press ⏎ to build.":
             "Всё на месте — нажмите ⏎, чтобы собрать.",
-        "creating a private Python environment": "создание отдельного окружения Python",
-        "installing pyhgtmap": "установка pyhgtmap",
         "building the patched mkgmap": "сборка mkgmap с патчем",
         "looking up the current Java %d build": "поиск текущей сборки Java %d",
         "%1$@ — %2$@": "%1$@ — %2$@",
@@ -88,8 +86,6 @@ enum Strings {
         "%@ is now the default": "%@ теперь по умолчанию",
         "%@ looking for more on your drives": "%@ поиск на ваших дисках продолжается",
         "%@ missing": "%@ не найден",
-        "%@ needs pyhgtmap — open Toolchain to install it, or pick copernicus1/copernicus3 or view1/view3":
-            "для %@ нужен pyhgtmap — установите его в «Инструментах» или выберите copernicus1/copernicus3 либо view1/view3",
         "%@ searching your drives…": "%@ поиск на ваших дисках…",
         "%@ will be rewritten from the binary kept when it was imported. Everything changed in it since is lost.":
             "%@ будет переписан из бинарника, сохранённого при импорте. Всё, что менялось в нём с тех пор, пропадёт.",
@@ -156,7 +152,6 @@ enum Strings {
         "once a year": "раз в год",
         "never": "никогда",
         "updates are off": "обновления выключены",
-        "installed": "установлен",
         "checking for newer data": "проверка обновлений",
         "nothing this build reads": "этой сборке нечего обновлять",
         "up to date": "обновлений нет",
@@ -207,8 +202,6 @@ enum Strings {
         "Important": "Важно",
         "Ink": "Штрих",
         "Interval": "Шаг",
-        "JAXA login": "Логин JAXA",
-        "JAXA password": "Пароль JAXA",
         "Java heap": "Память Java",
         "Java runtime": "Среда Java",
         "Keep work files": "Рабочие файлы",
@@ -240,13 +233,6 @@ enum Strings {
         "Output files": "Выходные файлы",
         "Output folder": "Папка вывода",
         "Overwrite": "Перезапись",
-        "the login works": "логин работает",
-        "refused — the source is not offered": "отклонён — источник недоступен",
-        "could not be checked": "проверить не удалось",
-        "%@ — checking the login…": "%@ — проверка логина…",
-        "%@ — the login works": "%@ — логин работает",
-        "%@ refused these credentials": "%@ отклонил эти данные",
-        "%@ did not answer — the login is left as it was": "%@ не ответил — логин оставлен как был",
         "%@ working out what this costs to fetch": "%@ оценка объёма загрузки",
         "%d already in the cache": "%d уже в кэше",
         "nothing to fetch": "загружать нечего",
@@ -265,8 +251,6 @@ enum Strings {
         "%@ to download in all": "всего к загрузке: %@",
         "coverage list unavailable — a sampled guess": "список покрытия недоступен — оценка по выборке",
         "about %@ to download": "к загрузке около %@",
-        "behind a login, so its size is only known once it starts":
-            "требует логина, размер известен только после начала загрузки",
         "the source did not answer, so this is unmeasured": "источник не ответил, размер не измерен",
         "the style folder %@ is gone": "папка стиля %@ больше не существует",
         "%@ is already gone — another kmap deleted it": "%@ уже удалён — это сделал другой экземпляр kmap",
@@ -340,8 +324,6 @@ enum Strings {
         "Toolchain": "Инструменты",
         "Smooth (8 levels)": "Плавная (8 уровней)",
         "Tourism": "Туризм",
-        "USGS login": "Логин USGS",
-        "USGS password": "Пароль USGS",
         "Unicode": "Юникод",
         "Work folder": "Рабочая папка",
         "Write output": "Запись результата",
@@ -390,8 +372,6 @@ enum Strings {
         "no name": "без названия",
         "not in the draw order — never drawn": "нет в порядке отрисовки — не рисуется вовсе",
         "type a level": "ввести уровень",
-        "adds the srtm1 and alos1 elevation sources, which need an account":
-            "добавляет источники высот srtm1 и alos1, для них нужен аккаунт",
         "administrative boundaries (~2.5 GB)": "административные границы (~2,5 ГБ)",
         "after the name in brackets — also drawn on the map": "после названия в скобках — рисуется и на карте",
         "a runtime without javac — only the seam patch needs more":
@@ -569,13 +549,12 @@ enum Strings {
             "Будут удалены загруженные выгрузки (%@). Сборка загрузит их снова.",
         "mkgmap knows no code page %d — pick another for this map or its profile":
             "mkgmap не поддерживает кодовую страницу %d — выберите другую для карты или её профиля",
-        "could not save the login: %@": "не удалось сохранить логин: %@",
+        "no elevation source called %@ — pick another for this map or its profile":
+            "источника рельефа %@ нет — выберите другой для карты или её профиля",
         "%@ is not the file kmap knows (SHA-256 %@) — refused":
             "%@ — не тот файл, который знает kmap (SHA-256 %@), отклонён",
         "the patch is built for mkgmap r%@ only, and this mkgmap is r%@":
             "патч собирается только для mkgmap r%@, а здесь r%@",
-        "pyhgtmap's file cannot hold this value: a line break, square brackets, or a quote before # or ;":
-            "файл pyhgtmap не может хранить значения: перевод строки, квадратные скобки или кавычка перед # или ;",
         "%@ is not UTF-8 text, so it is left as it is": "%@ — не текст в UTF-8, файл оставлен как есть",
         "deleted %@": "удалён %@",
         "deleted %@ — it was the default, which is now %@": "удалён %@ — он был по умолчанию, теперь это %@",
@@ -599,9 +578,6 @@ enum Strings {
             "скачанные данные высот; после очистки скачаются заново",
         "empty": "пусто",
         "english": "английские",
-        "eorc.jaxa.jp/ALOS/en/aw3d30 — unlocks alos1, also 30 m": "eorc.jaxa.jp/ALOS/en/aw3d30 — alos1, 30 м",
-        "ers.cr.usgs.gov/register — unlocks srtm1, 30 m instead of 90 m":
-            "ers.cr.usgs.gov/register — srtm1, 30 м вместо 90",
         "extract": "выгрузка",
         "failed": "не удалось",
         "family": "семейство",
@@ -738,7 +714,6 @@ enum Strings {
         "install with: %@": "установите через: %@",
         "Windows 10 version 1803 and later include tar — this one has none":
             "в Windows 10 начиная с 1803 tar входит в состав системы — на этой машине его нет",
-        "needs python3 — %@": "нужен python3 — %@",
         "unpacks everything else on this page": "распаковывает всё остальное на этой странице",
         "code page 1252 cannot hold Cyrillic — set 1251 if the names here are in it":
             "кодовая страница 1252 не поддерживает кириллицу — выберите 1251, если названия здесь на кириллице",
@@ -776,8 +751,6 @@ enum Strings {
         "keep": "оставить",
         "keep intermediate tiles and contours after a build": "не удалять промежуточные тайлы и горизонтали",
         "keep it": "оставить",
-        "kept in ~/.pyhgtmap/config.yaml, readable only by you":
-            "лежит в ~/.pyhgtmap/config.yaml, читается только вами",
         "kept until you change it · applies to the map and to the custom POI file":
             "хранится, пока не поменяете · действует и на карту, и на файл своих POI",
         "labels: %@": "подписи: %@",
@@ -872,10 +845,6 @@ enum Strings {
         "not downloadable": "не скачивается",
         "not found": "не найден",
         "not installed": "не установлен",
-        "not needed for copernicus, fabdem, gedtm, view1 or view3":
-            "для copernicus, fabdem, gedtm, view1 и view3 не нужен",
-        "not set": "не задан",
-        "not set — 3 arc-second data only": "не задан — только данные в 3 угловые секунды",
         "not styled by this TYP — the device draws its own": "этот TYP его не оформляет — прибор рисует своё",
         "note": "заметка",
         "nothing": "ничего",
@@ -954,7 +923,6 @@ enum Strings {
         "revealed %@": "показан %@",
         "runs mkgmap": "запускает mkgmap",
         "russian": "русские",
-        "same file, same permissions": "тот же файл, те же права",
         "saturation": "насыщенность",
         "save": "сохранить",
         "save & back": "сохранить и назад",

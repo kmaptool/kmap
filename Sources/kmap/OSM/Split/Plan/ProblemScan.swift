@@ -124,7 +124,7 @@ extension TileSplitter {
             }
         }
 
-        /// Whether the way is a contour, by the `contour=elevation` tag pyhgtmap writes.
+        /// Whether the way is a contour, by its `contour=elevation` tag.
         /// The split runs before the style, so there is no map type to test.
         private static func isContour(
             _ keys: ArraySlice<Int32>,

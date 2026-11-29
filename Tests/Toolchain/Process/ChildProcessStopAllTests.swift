@@ -55,8 +55,8 @@ final class ChildProcessStopAllTests: XCTestCase {
         return false
     }
 
-    /// What a tool forks is in its group, and goes with it: pyhgtmap's workers would
-    /// otherwise outlive kmap.
+    /// What a tool forks is in its group, and goes with it: its workers would otherwise
+    /// outlive kmap.
     func testWhatAToolForkedIsStoppedWithIt() throws {
         let file = scratchFile()
         let tool = Process()

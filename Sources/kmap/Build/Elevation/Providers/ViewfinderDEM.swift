@@ -1,9 +1,9 @@
 import Foundation
 
-/// Viewfinder Panoramas elevation tiles, fetched without pyhgtmap. Tiles come in zone-wide
-/// zip archives, and which zone holds which degree is stated only by the image map on the
-/// coverage page, so a fetch downloads a claiming archive, unpacks every `.hgt` in it and
-/// corrects the index to what it held. The index file format and location are pyhgtmap's.
+/// Viewfinder Panoramas elevation tiles. Tiles come in zone-wide zip archives, and which
+/// zone holds which degree is stated only by the image map on the coverage page, so a
+/// fetch downloads a claiming archive, unpacks every `.hgt` in it and corrects the index
+/// to what it held. The index file format and location are pyhgtmap's.
 enum ViewfinderDEM {
     enum Trouble: Error, CustomStringConvertible, LocalizedError {
         case noIndex(Int)

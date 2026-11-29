@@ -38,7 +38,7 @@ enum CopernicusDEM {
     static let credit = "Copernicus DEM: (c) DLR 2010-2014, Airbus 2014-2018, ESA"
 
     // The ids follow the other sources' convention, the digit being arc-seconds as in
-    // view1, srtm1 and alos1, rather than the survey's own metre branding.
+    // view1, rather than the survey's own metre branding.
     static let glo30 = Flavor(
         sourceID: "copernicus1",
         directoryName: "COP1",

@@ -14,9 +14,6 @@ extension SettingsScreen {
         switch field {
         case .output: return s.outputDirectory
         case .work: return s.workDirectory
-        case .usgsUser, .jaxaUser: return ElevationLogins.load(field.service ?? .srtm).user
-        // Never put on screen: typed afresh, and nothing typed keeps it.
-        case .usgsPassword, .jaxaPassword: return ""
         case .mkgmapJar: return s.mkgmapJar
         case .javaBinary: return s.javaBinary
         default: return ""
@@ -25,23 +22,6 @@ extension SettingsScreen {
 
     func commit(_ field: Field, _ ctx: AppContext) {
         let value = draft.trimmingCharacters(in: .whitespaces)
-        // Logins live in pyhgtmap's file, not in the settings.
-        if let service = field.service {
-            if field.isPassword, draft.isEmpty { return }
-            let login = ElevationLogins.load(service)
-            do {
-                switch field {
-                case .usgsUser, .jaxaUser: try ElevationLogins.save(service, user: value, password: login.password)
-                // As typed: edge spaces may be part of the password.
-                default: try ElevationLogins.save(service, user: login.user, password: draft)
-                }
-                message = t("saved")
-                verifyLogin(service)
-            } catch {
-                refuse(t("could not save the login: %@", error.localizedDescription))
-            }
-            return
-        }
         // Kept as typed, so a folder relative to where kmap started would be another one
         // for each kmap started elsewhere.
         if field == .output || field == .work, !value.isEmpty, !Paths.isFullPath(value) {
@@ -63,24 +43,6 @@ extension SettingsScreen {
             // The tools found before are found again, or the old ones run until a restart.
             if field == .mkgmapJar || field == .javaBinary { ctx.refreshTools(force: true) }
         case .failure(let error): refuse(t("could not save the settings: %@", error.localizedDescription))
-        }
-    }
-
-    private func verifyLogin(_ service: ElevationLogins.Service) {
-        let login = ElevationLogins.load(service)
-        guard !login.user.isEmpty, !login.password.isEmpty else { return }
-        message = t("%@ — checking the login…", service.displayName)
-        Task { [weak self] in
-            let verdict = await ElevationLogins.verify(service)
-            await MainActor.run {
-                guard let self else { return }
-                switch verdict {
-                case .valid: self.message = t("%@ — the login works", service.displayName)
-                case .rejected: self.refuse(t("%@ refused these credentials", service.displayName))
-                case .unreachable:
-                    self.refuse(t("%@ did not answer — the login is left as it was", service.displayName))
-                }
-            }
         }
     }
 

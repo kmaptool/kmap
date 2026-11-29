@@ -34,11 +34,6 @@ struct BBox: Codable, Equatable {
         )
     }
 
-    /// pyhgtmap's `--area` format: minlon:minlat:maxlon:maxlat.
-    var areaArgument: String {
-        String(format: "%.4f:%.4f:%.4f:%.4f", minLon, minLat, maxLon, maxLat)
-    }
-
     var display: String {
         guard isValid else { return "—" }
         return "\(corners.southWest)  →  \(corners.northEast)"

@@ -176,11 +176,10 @@ extension CLIProfileTests {
             let code = await CLI.run(["build", "region-a", bad])
             XCTAssertEqual(code, 2, "\(bad) should be refused")
         }
-        XCTAssertEqual(CLI.unknownSources(in: "copernicus1, view3,srtm1,alos1,copernicus90"), [])
-        XCTAssertEqual(CLI.unknownSources(in: "copernicus1,mars"), ["mars"])
-        // pyhgtmap's own by their exact names: a word that only starts like one is not one.
-        // alos3 too: pyhgtmap refuses it, and with it the whole fetch of the login sources.
-        XCTAssertEqual(CLI.unknownSources(in: "srtm3,srtm7,alos3,alos99"), ["srtm7", "alos3", "alos99"])
+        XCTAssertEqual(DEMSources.unknownIDs(in: "copernicus1, view3,fabdem1,gedtm1,copernicus90"), [])
+        XCTAssertEqual(DEMSources.unknownIDs(in: "copernicus1,mars"), ["mars"])
+        // By their exact names: a word that only starts like one is not one.
+        XCTAssertEqual(DEMSources.unknownIDs(in: "view1,view2,srtm1,alos1"), ["view2", "srtm1", "alos1"])
     }
 
     /// An overlap off the 128 step would be rounded silently: it is refused instead.

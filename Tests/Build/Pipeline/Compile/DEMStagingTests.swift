@@ -269,33 +269,14 @@ final class DEMStagingTests: XCTestCase {
         XCTAssertEqual(asked.withLock { $0 }, 1)
     }
 
-    /// With no working login a source is skipped, and the build goes on to what else is
-    /// listed rather than ending in pyhgtmap's refusal.
-    func testASourceWithNoLoginIsSkipped() {
-        let usable: (ElevationLogins.Service) -> Bool = { $0 == .alos }
-        XCTAssertEqual(BuildPipeline.reachable(["srtm1", "alos1", "srtm3"], usable: usable), ["alos1"])
-        XCTAssertEqual(BuildPipeline.reachable(["srtm1"], usable: { _ in true }), ["srtm1"])
-    }
-
-    /// pyhgtmap tests every tile against every section of its polygon: the open cells go
-    /// as few rectangles as cover exactly them.
-    func testTheOpenCellsBecomeFewRectanglesCoveringExactlyThem() {
-        let cells = [(44, 34), (44, 35), (44, 36), (45, 34), (45, 35), (45, 36), (46, 34), (40, 10), (40, 12)]
-        let boxes = BuildPipeline.openRectangles(cells.map { (lat: $0.0, lon: $0.1) })
-        XCTAssertEqual(boxes.count, 4, "\(boxes)")
-        var covered = Set<[Int]>()
-        for box in boxes {
-            for lat in box.south...box.north { for lon in box.west...box.east { covered.insert([lat, lon]) } }
-        }
-        XCTAssertEqual(covered, Set(cells.map { [$0.0, $0.1] }))
-    }
-
-    func testALOSFillsNothingUnlessTheMapNamesIt() throws {
-        // JAXA asks for credit, which the map gives only to a source it names.
+    func testARetiredSourcesFolderFillsNothing() throws {
         try plant("COP1", ["N44E034"])
-        try plant("ALOS1", ["N44E035"])
+        try plant("SRTM1", ["N44E035"])
+        try plant("ALOS1", ["N45E034"])
         let dir = try XCTUnwrap(pipeline.stageDEMCells().first)
+        XCTAssertTrue(FileTools.exists(dir.appendingPathComponent("N44E034.hgt")))
         XCTAssertFalse(FileTools.exists(dir.appendingPathComponent("N44E035.hgt")))
+        XCTAssertFalse(FileTools.exists(dir.appendingPathComponent("N45E034.hgt")))
     }
 
     func testACreditedSourceTheMapDoesNotNameFillsNothing() throws {
@@ -310,15 +291,14 @@ final class DEMStagingTests: XCTestCase {
     /// What decides is the credit a map carries, not the names in its list.
     func testASourceWhoseCreditTheMapCarriesMayFillIt() {
         // FABDEM's credit includes Copernicus's, so Copernicus tiles may fill its gaps.
-        XCTAssertEqual(BuildPipeline.uncreditedDirectories(chosen: ["fabdem1"]), ["ged1", "alos1", "alos3"])
+        XCTAssertEqual(BuildPipeline.uncreditedDirectories(chosen: ["fabdem1"]), ["ged1"])
         // The other way round FABDEM's own line is missing.
-        XCTAssertEqual(BuildPipeline.uncreditedDirectories(chosen: ["copernicus1"]), ["fab1", "ged1", "alos1", "alos3"])
+        XCTAssertEqual(BuildPipeline.uncreditedDirectories(chosen: ["copernicus1"]), ["fab1", "ged1"])
         XCTAssertEqual(
             BuildPipeline.uncreditedDirectories(chosen: ["view1", "view3"]),
-            ["cop1", "cop3", "fab1", "ged1", "alos1", "alos3"]
+            ["cop1", "cop3", "fab1", "ged1"]
         )
-        XCTAssertEqual(BuildPipeline.uncreditedDirectories(chosen: ["gedtm1", "fabdem1", "alos1", "alos3"]), [])
-        XCTAssertEqual(BuildPipeline.uncreditedDirectories(chosen: ["gedtm1", "fabdem1", "alos1"]), ["alos3"])
+        XCTAssertEqual(BuildPipeline.uncreditedDirectories(chosen: ["gedtm1", "fabdem1"]), [])
     }
 
     func testTheFetchesFollowTheRecipesOrder() {
@@ -337,7 +317,6 @@ final class DEMStagingTests: XCTestCase {
                 switch step {
                 case .direct(let source): source.sourceID
                 case .viewfinder(let resolutions): "view" + resolutions.map(String.init).joined(separator: "+")
-                case .credentialed(let ids): ids.joined(separator: "+")
                 }
             }
         }
@@ -345,7 +324,6 @@ final class DEMStagingTests: XCTestCase {
         XCTAssertEqual(steps("view1,fabdem1"), ["view1", "fabdem1"])
         XCTAssertEqual(steps("view1,view3,copernicus1"), ["view1+3", "copernicus1"])
         XCTAssertEqual(steps("view1,gedtm1,view3"), ["view1", "gedtm1", "view3"])
-        XCTAssertEqual(steps("srtm1,fabdem1,alos1"), ["srtm1+alos1", "fabdem1"])
         XCTAssertEqual(steps("copernicus1,copernicus3"), ["copernicus1", "copernicus3"])
     }
 

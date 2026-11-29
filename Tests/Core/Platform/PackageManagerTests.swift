@@ -65,20 +65,9 @@ final class PackageManagerTests: XCTestCase {
         XCTAssertEqual(PackageManager.zypper.packages(for: .java), ["java-openjdk-devel"])
     }
 
-    func testDebianIsAskedForTheVenvPackageAsWell() {
-        // The virtualenv for pyhgtmap needs a separate package on Debian; python3 alone
-        // fails at the first `-m venv`.
-        XCTAssertEqual(PackageManager.apt.packages(for: .python), ["python3", "python3-venv"])
-        XCTAssertEqual(
-            PackageManager.pacman.packages(for: .python),
-            ["python"],
-            "and Arch ships venv inside python itself"
-        )
-    }
-
     func testEveryManagerHasANameForEveryThingKmapNeeds() {
         for manager in PackageManager.allCases {
-            for need in [PackageManager.Need.java, .python, .unzip] {
+            for need in [PackageManager.Need.java, .unzip] {
                 // Windows unpacks a zip itself, so there is nothing to name; elsewhere
                 // a nil names a package that does not exist.
                 if manager == .winget, need == .unzip {
@@ -131,20 +120,15 @@ final class PackageManagerTests: XCTestCase {
         // winget identifies a package by publisher and product, not by a distribution's
         // name for it.
         XCTAssertEqual(PackageManager.winget.packages(for: .java), ["Microsoft.OpenJDK.21"])
-        XCTAssertEqual(PackageManager.winget.packages(for: .python), ["Python.Python.3.12"])
         // Windows opens a zip with its own tar, so nothing is named for it.
         XCTAssertNil(PackageManager.winget.packages(for: .unzip))
-        for need in [PackageManager.Need.java, .python] {
-            let arguments = PackageManager.winget.installArguments(
-                PackageManager.winget.packages(for: need) ?? []
-            )
-            XCTAssertEqual(arguments.last, PackageManager.winget.packages(for: need)?.first)
-            XCTAssertEqual(
-                arguments[arguments.count - 2],
-                "--id",
-                "the id has to be introduced as one, or winget searches names"
-            )
-        }
+        let arguments = PackageManager.winget.installArguments(PackageManager.winget.packages(for: .java) ?? [])
+        XCTAssertEqual(arguments.last, "Microsoft.OpenJDK.21")
+        XCTAssertEqual(
+            arguments[arguments.count - 2],
+            "--id",
+            "the id has to be introduced as one, or winget searches names"
+        )
     }
 
     func testWingetIsToldNotToStopAndAskAnything() {
@@ -272,8 +256,8 @@ final class PackageManagerTests: XCTestCase {
             "sudo apt install -y --no-install-recommends default-jdk"
         )
         XCTAssertEqual(
-            PackageManager.homebrew.spokenCommand(for: .python, privilege: .direct),
-            "brew install python"
+            PackageManager.homebrew.spokenCommand(for: .java, privilege: .direct),
+            "brew install openjdk"
         )
         XCTAssertEqual(
             PackageManager.apk.spokenCommand(for: .unzip, privilege: .direct),

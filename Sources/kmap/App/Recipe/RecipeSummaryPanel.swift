@@ -104,6 +104,14 @@ struct RecipeSummaryPanel {
 
     private func summarizeElevation(into column: inout SummaryColumn, ctx: AppContext) {
         let theme = column.theme
+        let unknown = recipe.unknownElevationSources
+        guard unknown.isEmpty else {
+            column.line(
+                BuildError.unknownElevationSource(unknown.joined(separator: ", ")).localizedDescription,
+                tone: theme.warn
+            )
+            return
+        }
         // A spinner alone while the estimate runs: the old figure belongs to the old source.
         if cost.isRunning || cost.estimates.isEmpty {
             column.line(

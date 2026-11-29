@@ -3,11 +3,10 @@ import Foundation
 /// Drawing the settings: a row per field with its help under it, and the open list.
 extension SettingsScreen {
     private static let helpIndent = 20
-    private static let passwordMaskLimit = 12
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
-        let fields = fields(ctx)
+        let fields = Field.allCases
         // 2 rows a field, and the last row kept for what a change says; the window keeps
         // the selected field on a short terminal.
         let visible = max(1, (rect.h - 1) / 2)
@@ -77,21 +76,13 @@ extension SettingsScreen {
 
     private func value(for field: Field, _ ctx: AppContext) -> String {
         if editing == field {
-            return (field.isPassword ? String(repeating: "•", count: min(Self.passwordMaskLimit, draft.count)) : draft)
-                + "▏"
+            return draft + "▏"
         }
         let settings = ctx.settings.settings
         switch field {
         case .uiLanguage: return L10n.current.nativeName
         case .output: return Paths.display(settings.outputURL)
         case .work: return Paths.display(settings.workURL)
-        case .usgsUser, .jaxaUser:
-            let user = ElevationLogins.load(field.service ?? .srtm).user
-            return user.isEmpty ? t("not set — 3 arc-second data only") : user
-        case .usgsPassword, .jaxaPassword:
-            let stored = ElevationLogins.load(field.service ?? .srtm).password
-            return stored.isEmpty
-                ? t("not set") : String(repeating: "•", count: min(Self.passwordMaskLimit, stored.count))
         case .connections: return "\(settings.downloadConnections)"
         case .toolchainUpdates: return settings.toolchainUpdates.title
         case .heap:

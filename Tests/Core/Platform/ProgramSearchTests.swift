@@ -12,22 +12,22 @@ final class ProgramSearchTests: XCTestCase {
 
     func testSomethingOnThePathIsFoundWhereThePathSaysItIs() {
         let found = Platform.which(
-            "pyhgtmap",
+            "java",
             environment: ["PATH": "/opt/bin:/usr/bin"],
             on: .linux,
-            exists: { $0 == "/usr/bin/pyhgtmap" }
+            exists: { $0 == "/usr/bin/java" }
         )
-        XCTAssertEqual(found, "/usr/bin/pyhgtmap")
+        XCTAssertEqual(found, "/usr/bin/java")
     }
 
     func testTheEarlierDirectoryOnThePathWins() {
         let found = Platform.which(
-            "python3",
+            "java",
             environment: ["PATH": "/opt/bin:/usr/bin"],
             on: .linux,
             exists: { _ in true }
         )
-        XCTAssertEqual(found, "/opt/bin/python3")
+        XCTAssertEqual(found, "/opt/bin/java")
     }
 
     func testAPathThatIsAlreadyAPathIsNotSearchedFor() {

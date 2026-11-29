@@ -14,7 +14,7 @@ final class PathsTests: XCTestCase {
         XCTAssertFalse(root.isEmpty)
         for url in [
             Paths.settingsFile, Paths.cache, Paths.indexCache, Paths.pbfCache,
-            Paths.hgtCache, Paths.tools, Paths.venv,
+            Paths.hgtCache, Paths.tools,
             Paths.seaData, Paths.boundsData, Paths.styles, Paths.work, Paths.logs
         ] {
             XCTAssertTrue(url.path.hasPrefix(root + "/"), url.path)

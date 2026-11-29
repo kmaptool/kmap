@@ -25,13 +25,13 @@ extension CLI {
         init?(_ asked: inout BuildOptions, choices: BuildChoices, store: SettingsStore, catalog: StyleCatalog) {
             let settings = store.settings
             if let sources = asked.flags.value("sources") {
-                let unknown = CLI.unknownSources(in: sources)
+                let unknown = DEMSources.unknownIDs(in: sources)
                 if !unknown.isEmpty || CopernicusDEM.canonicalSourceList(sources).isEmpty {
                     asked.refused.append(
                         "--sources: "
                             + (unknown.isEmpty
                                 ? "the list is empty" : "no source called \(unknown.joined(separator: ", "))")
-                            + " — copernicus1, copernicus3, fabdem1, gedtm1, view1, view3, srtm1, srtm3 or alos1"
+                            + " — " + DEMSources.knownIDsSaid
                     )
                 }
             }

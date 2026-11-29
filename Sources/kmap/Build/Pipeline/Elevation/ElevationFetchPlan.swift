@@ -46,15 +46,6 @@ extension BuildPipeline {
                     Self.viewfinderFetches(HGTName.of(lat: $0.lat, lon: $0.lon), resolutions: resolutions) { _ in true }
                 }
                 weights.append(Double(fetched.count))
-            case .credentialed(let sources):
-                let reachable = Self.reachable(sources, usable: ElevationLogins.usable)
-                guard let first = reachable.first, let id = sources.first else {
-                    weights.append(0)
-                    continue
-                }
-                let cells = left(for: id)
-                claim(cells)
-                weights.append(Double(Self.pyhgtmapFetching(cells, first: first).count))
             }
         }
         return weights
@@ -70,14 +61,5 @@ extension BuildPipeline {
             if indexed(resolution) { return true }
         }
         return false
-    }
-
-    /// The cells pyhgtmap downloads.
-    static func pyhgtmapFetching(_ cells: [(lat: Int, lon: Int)], first: String) -> Set<String> {
-        Set(
-            cells.map { HGTName.of(lat: $0.lat, lon: $0.lon) }.filter {
-                !FileTools.exists(pyhgtmapDirectory(first).appendingPathComponent("\($0).tif"))
-            }
-        )
     }
 }

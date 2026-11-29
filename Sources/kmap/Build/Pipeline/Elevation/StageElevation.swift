@@ -2,8 +2,8 @@ import Foundation
 
 /// Stage 3: the elevation data every contour and the DEM layer are made from.
 ///
-/// Copernicus and FABDEM GeoTIFF, GEDTM30 by range, Viewfinder zip archives, SRTM and ALOS
-/// through pyhgtmap: all converted to a `.hgt` grid of 3601x3601 nodes per degree.
+/// Copernicus and FABDEM GeoTIFF, GEDTM30 by range, Viewfinder zip archives: all converted
+/// to a `.hgt` grid of 3601x3601 nodes per degree.
 extension BuildPipeline {
     // MARK: 3 — elevation
 
@@ -36,7 +36,6 @@ extension BuildPipeline {
         await trimElevationCells()
         let expectedTiles = max(1, elevationCells().count)
         log.step("elevation data for \(expectedTiles) × 1° tile(s) from \(recipe.demSources)")
-        warnIfCredentialsMissing()
 
         try await measure(.elevation, "fetch the tiles") {
             try await fetchElevationTiles(covering: bbox)

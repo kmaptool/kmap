@@ -1,7 +1,6 @@
 import Foundation
 
-/// `kmap fetch-dem`: one elevation tile through kmap's own downloaders, for comparison
-/// against the tile pyhgtmap fetches for the same name.
+/// `kmap fetch-dem`: 1 elevation tile through kmap's own downloaders.
 ///
 ///     kmap fetch-dem N44E034 --source view3
 extension CLI {

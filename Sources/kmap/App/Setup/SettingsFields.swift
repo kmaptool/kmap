@@ -5,7 +5,6 @@ extension SettingsScreen {
     enum Field: Int, CaseIterable {
         case uiLanguage
         case output, work, connections, toolchainUpdates, heap, maxNodes, keepWork
-        case usgsUser, usgsPassword, jaxaUser, jaxaPassword
         case mkgmapJar, javaBinary, clearCache, clearElevation
 
         var label: String {
@@ -13,10 +12,6 @@ extension SettingsScreen {
             case .uiLanguage: return t("Language")
             case .output: return t("Output folder")
             case .work: return t("Work folder")
-            case .usgsUser: return t("USGS login")
-            case .usgsPassword: return t("USGS password")
-            case .jaxaUser: return t("JAXA login")
-            case .jaxaPassword: return t("JAXA password")
             case .connections: return t("Download streams")
             case .toolchainUpdates: return t("Data updates")
             case .heap: return t("Java heap")
@@ -29,29 +24,11 @@ extension SettingsScreen {
             }
         }
 
-        var isLogin: Bool {
-            switch self {
-            case .usgsUser, .usgsPassword, .jaxaUser, .jaxaPassword: return true
-            default: return false
-            }
-        }
-
         /// Edited as text rather than chosen from a list.
         var isText: Bool {
             switch self {
             case .output, .work, .mkgmapJar, .javaBinary: return true
-            default: return isLogin
-            }
-        }
-
-        var isPassword: Bool { self == .usgsPassword || self == .jaxaPassword }
-
-        /// The login service behind a login or password row.
-        var service: ElevationLogins.Service? {
-            switch self {
-            case .usgsUser, .usgsPassword: return .srtm
-            case .jaxaUser, .jaxaPassword: return .alos
-            default: return nil
+            default: return false
             }
         }
 
@@ -70,14 +47,6 @@ extension SettingsScreen {
             case .uiLanguage: return t("the interface, not the map — labels are a build choice")
             case .output: return t("finished maps, each build in its own dated folder")
             case .work: return t("scratch space during a build; emptied when it finishes")
-            case .usgsUser:
-                return t("ers.cr.usgs.gov/register — unlocks srtm1, 30 m instead of 90 m")
-                    + SettingsScreen.verdictNote(.srtm)
-            case .usgsPassword: return t("kept in ~/.pyhgtmap/config.yaml, readable only by you")
-            case .jaxaUser:
-                return t("eorc.jaxa.jp/ALOS/en/aw3d30 — unlocks alos1, also 30 m")
-                    + SettingsScreen.verdictNote(.alos)
-            case .jaxaPassword: return t("same file, same permissions")
             case .connections: return t("parallel byte-range connections per download")
             case .toolchainUpdates:
                 return t(
@@ -91,18 +60,6 @@ extension SettingsScreen {
             case .clearCache: return t("downloaded .osm.pbf extracts kept for reuse")
             case .clearElevation: return t("downloaded elevation data; cleared, it is downloaded again")
             }
-        }
-    }
-
-    /// The last verdict on a login, as a suffix for its help line.
-    nonisolated static func verdictNote(_ service: ElevationLogins.Service) -> String {
-        let login = ElevationLogins.load(service)
-        guard !login.user.isEmpty, !login.password.isEmpty else { return "" }
-        switch ElevationLogins.check(service)?.verdict {
-        case .valid: return "  ·  " + t("the login works")
-        case .rejected: return "  ·  " + t("refused — the source is not offered")
-        case .unreachable: return "  ·  " + t("could not be checked")
-        case nil: return ""
         }
     }
 }
