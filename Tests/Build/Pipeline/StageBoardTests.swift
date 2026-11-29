@@ -29,6 +29,8 @@ final class StageBoardTests: XCTestCase {
     func testAStageSkippedOnceBegunKeepsItsTime() {
         let board = StageBoard()
         board.set(.download, .running, "checking for a newer extract")
+        // Back to back, the 2 calls can read the same instant on Windows.
+        Thread.sleep(forTimeInterval: 0.01)
         board.set(.download, .skipped, "cached")
         board.set(.dataUpdate, .skipped, "up to date")
         let download = board.stages.first { $0.id == .download }
