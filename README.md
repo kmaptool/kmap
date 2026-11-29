@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🗺 kmap
+<img src="Assets/app-icon/png/kmap-128.png" width="96" alt="">
+
+# kmap
 
 **kmap is a computer program for building free detailed maps compatible with all Garmin
 navigation devices and smartwatches.**

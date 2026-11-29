@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🗺 kmap
+<img src="Assets/app-icon/png/kmap-128.png" width="96" alt="">
+
+# kmap
 
 **kmap — программа для создания подробных и бесплатных карт, совместимых с любым
 навигатором, смарт-часами и велокомпьютером Garmin.**

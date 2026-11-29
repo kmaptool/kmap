@@ -1,80 +1,52 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bg" x1="35" y1="10" x2="480" y2="500" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2F8BB8"/>
-      <stop offset="1" stop-color="#1D668E"/>
+    <linearGradient id="bg" x1="40" y1="0" x2="470" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3497C6"/>
+      <stop offset="1" stop-color="#17587D"/>
     </linearGradient>
-    <linearGradient id="paper" x1="100" y1="100" x2="430" y2="440" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset=".55" stop-color="#EAF2F5"/>
-      <stop offset="1" stop-color="#B7C8D0"/>
+    <linearGradient id="route" x1="200" y1="334" x2="362" y2="206" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC62D"/>
+      <stop offset="1" stop-color="#FFDD63"/>
     </linearGradient>
-    <linearGradient id="route" x1="105" y1="315" x2="405" y2="90" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFD34D"/>
-      <stop offset=".52" stop-color="#FFD95B"/>
-      <stop offset="1" stop-color="#FFC62D"/>
-    </linearGradient>
-    <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="2.4"/>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="7"/>
     </filter>
     <clipPath id="round">
-      <rect x="0" y="0" width="512" height="512" rx="92"/>
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
+    <clipPath id="base">
+      <rect width="512" height="424"/>
     </clipPath>
   </defs>
 
   <g clip-path="url(#round)">
     <rect width="512" height="512" fill="url(#bg)"/>
 
-    <!-- topographic contour lines -->
-    <g fill="none" stroke="#83C8E5" stroke-width="1.2" opacity=".27">
-      <path d="M-30 33 C8 3 29 44 65 22 S118 8 145 30 S195 49 225 24 S279 5 311 27 S365 50 396 25 S450 6 545 36"/>
-      <path d="M-25 54 C15 24 37 65 73 43 S126 29 153 51 S203 70 233 45 S287 26 319 48 S373 71 404 46 S458 27 540 57"/>
-      <path d="M-35 87 C5 57 26 98 62 76 S115 62 142 84 S192 103 222 78 S276 59 308 81 S362 104 393 79 S447 60 545 90"/>
-      <path d="M-22 112 C18 82 40 123 76 101 S129 87 156 109 S206 128 236 103 S290 84 322 106 S376 129 407 104 S461 85 538 115"/>
-      <path d="M-34 151 C6 121 28 162 64 140 S117 126 144 148 S194 167 224 142 S278 123 310 145 S364 168 395 143 S449 124 544 154"/>
-      <path d="M-20 177 C20 147 42 188 78 166 S131 152 158 174 S208 193 238 168 S292 149 324 171 S378 194 409 169 S463 150 540 180"/>
-      <path d="M-32 211 C8 181 30 222 66 200 S119 186 146 208 S196 227 226 202 S280 183 312 205 S366 228 397 203 S451 184 544 214"/>
-      <path d="M-18 239 C22 209 44 250 80 228 S133 214 160 236 S210 255 240 230 S294 211 326 233 S380 256 411 231 S465 212 540 242"/>
-      <path d="M-30 280 C10 250 32 291 68 269 S121 255 148 277 S198 296 228 271 S282 252 314 274 S368 297 399 272 S453 253 544 283"/>
-      <path d="M-18 307 C22 277 44 318 80 296 S133 282 160 304 S210 323 240 298 S294 279 326 301 S380 324 411 299 S465 280 540 310"/>
-      <path d="M-30 345 C10 315 32 356 68 334 S121 320 148 342 S198 361 228 336 S282 317 314 339 S368 362 399 337 S453 318 544 348"/>
-      <path d="M-18 373 C22 343 44 384 80 362 S133 348 160 370 S210 389 240 364 S294 345 326 367 S380 390 411 365 S465 346 540 376"/>
-      <path d="M-30 411 C10 381 32 422 68 400 S121 386 148 408 S198 427 228 402 S282 383 314 405 S368 428 399 403 S453 384 544 414"/>
-      <path d="M-18 439 C22 409 44 450 80 428 S133 414 160 436 S210 455 240 430 S294 411 326 433 S380 456 411 431 S465 412 540 442"/>
-      <path d="M-30 477 C10 447 32 488 68 466 S121 452 148 474 S198 493 228 468 S282 449 314 471 S368 494 399 469 S453 450 544 480"/>
+    <!-- relief around a summit -->
+    <g stroke="#FFFFFF" stroke-opacity=".25" stroke-width="3">
+      <path d="M786 150 C786 188 775 229 760 265 C745 301 725 338 696 366 C668 394 627 417 589 433 C551 448 507 453 467 460 C427 468 390 476 350 479 C310 482 264 487 226 478 C188 468 149 445 121 421 C93 397 79 361 60 331 C40 302 24 277 4 247 C-16 217 -46 186 -59 150 C-72 114 -80 70 -72 32 C-65 -6 -40 -45 -13 -77 C14 -108 51 -138 90 -158 C129 -178 176 -194 219 -196 C263 -198 312 -184 350 -170 C388 -157 417 -130 450 -115 C483 -100 510 -93 546 -82 C582 -71 631 -68 667 -48 C703 -29 743 2 762 35 C782 68 787 112 786 150Z" fill="#2A7FAB"/>
+      <path d="M695 150 C694 180 686 212 674 241 C662 269 646 299 624 321 C601 343 569 361 539 373 C508 386 474 389 443 395 C411 401 382 407 350 410 C318 412 282 417 252 409 C222 401 191 383 169 364 C147 345 136 316 121 293 C105 270 92 250 76 226 C61 203 37 178 27 150 C17 122 10 87 16 57 C22 27 42 -4 63 -29 C85 -54 114 -78 144 -93 C175 -109 212 -122 247 -123 C281 -125 320 -114 350 -103 C380 -92 403 -71 429 -59 C455 -48 476 -42 505 -34 C534 -25 572 -22 601 -7 C629 9 660 33 676 59 C691 85 695 120 695 150Z" fill="#3590BC"/>
+      <path d="M607 150 C607 173 601 196 592 218 C583 239 571 261 554 278 C537 294 513 308 491 317 C468 326 443 328 419 333 C396 338 374 342 350 344 C326 346 299 349 277 343 C254 338 231 324 215 310 C199 295 190 274 179 257 C167 240 157 225 146 207 C134 189 116 171 109 150 C101 129 96 103 101 80 C105 58 120 35 136 16 C152 -2 174 -20 197 -32 C219 -43 247 -53 273 -54 C298 -55 327 -47 350 -39 C373 -31 390 -15 409 -6 C428 2 444 6 466 13 C487 20 516 22 537 33 C558 45 582 63 593 82 C605 101 608 127 607 150Z" fill="#45A0CA"/>
+      <path d="M524 150 C524 165 520 181 514 196 C508 210 500 225 489 237 C477 248 461 257 446 263 C430 269 413 271 397 274 C381 277 366 280 350 282 C334 283 316 285 300 281 C285 277 270 268 258 258 C247 249 242 234 234 223 C226 211 219 201 211 189 C204 177 191 164 186 150 C181 136 178 118 181 103 C184 88 194 72 205 59 C216 47 230 35 246 27 C261 19 280 12 298 12 C315 11 335 16 350 22 C365 27 377 38 390 44 C403 50 414 53 428 57 C443 62 462 63 477 71 C491 79 507 91 515 104 C523 117 525 135 524 150Z" fill="#5AAFD5"/>
+      <path d="M446 150 C446 158 444 167 440 175 C437 183 432 191 426 198 C420 204 411 209 403 212 C394 216 385 217 376 218 C367 220 359 222 350 222 C341 223 331 224 323 222 C314 220 306 215 300 210 C294 204 290 196 286 190 C282 184 278 178 274 171 C269 165 263 158 260 150 C257 142 255 132 257 124 C259 116 264 107 270 100 C276 93 284 87 293 82 C301 78 312 74 321 74 C331 73 342 77 350 80 C358 83 365 88 372 92 C379 95 385 96 393 99 C401 101 412 102 420 106 C428 111 436 117 441 125 C445 132 446 142 446 150Z" fill="#74BDDD"/>
     </g>
 
-    <!-- folded map shadow -->
-    <path d="M94 139 L214 82 L332 139 L425 82 L425 389 L332 439 L214 383 L94 444 Z"
-          fill="none" stroke="#0B4D6C" stroke-width="12" opacity=".25" filter="url(#softShadow)"/>
+    <!-- the letter k: its stem and leg -->
+    <g fill="#0B3550" stroke="#0B3550" opacity=".3" transform="translate(4 10)" filter="url(#soft)">
+      <rect x="122" y="88" width="70" height="336" rx="10"/>
+      <path d="M222 268 L372 452" fill="none" stroke-width="68" clip-path="url(#base)"/>
+    </g>
+    <g fill="#FFFFFF" stroke="#FFFFFF">
+      <rect x="122" y="88" width="70" height="336" rx="10"/>
+      <path d="M222 268 L372 452" fill="none" stroke-width="68" clip-path="url(#base)"/>
+    </g>
 
-    <!-- map body, single folded outline -->
-    <path d="M94 139 L214 82 L332 139 L425 82 L425 389 L332 439 L214 383 L94 444 Z"
-          fill="none" stroke="url(#paper)" stroke-width="18" stroke-linejoin="round" stroke-linecap="round"/>
-
-    <!-- fold seams -->
-    <path d="M214 82 L214 383 M332 139 L332 439"
-          fill="none" stroke="#D4E3E9" stroke-width="15" stroke-linecap="round"/>
-    <path d="M214 82 L214 383 M332 139 L332 439"
-          fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity=".65"/>
-
-    <!-- route shadow -->
-    <path d="M120 309 C153 259 183 213 224 208 C267 202 284 241 323 213 C349 195 368 191 385 188"
-          fill="none" stroke="#8B6512" stroke-width="33" stroke-linecap="round" stroke-linejoin="round" opacity=".25" filter="url(#softShadow)"/>
-
-    <!-- route -->
-    <path d="M120 309 C153 259 183 213 224 208 C267 202 284 241 323 213 C349 195 368 191 385 188"
-          fill="none" stroke="url(#route)" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
-
-    <!-- route start -->
-    <circle cx="120" cy="309" r="19" fill="#FFD24C"/>
-
-    <!-- pin dropped at route end -->
-    <path d="M385 188 C385 188 341 142 341 112 A44 44 0 1 1 429 112 C429 142 385 188 385 188 Z"
-          fill="#8B2A12" opacity=".3" transform="translate(2 6)" filter="url(#softShadow)"/>
-    <path d="M385 188 C385 188 341 142 341 112 A44 44 0 1 1 429 112 C429 142 385 188 385 188 Z"
-          fill="#F4573B"/>
-    <circle cx="385" cy="112" r="17" fill="#FFFFFF"/>
+    <!-- its arm, a route up to the pin -->
+    <path d="M200 334 C238 312 250 276 286 258 C320 241 344 232 362 206" fill="none" stroke="#0B3550" stroke-width="52" stroke-linecap="round" opacity=".3" transform="translate(3 9)" filter="url(#soft)"/>
+    <path d="M200 334 C238 312 250 276 286 258 C320 241 344 232 362 206" fill="none" stroke="url(#route)" stroke-width="50" stroke-linecap="round"/>
+    <path d="M362 206 C362 206 310 154 310 116 A52 52 0 1 1 414 116 C414 154 362 206 362 206Z" fill="#0B3550" opacity=".35" transform="translate(3 9)" filter="url(#soft)"/>
+    <path d="M362 206 C362 206 310 154 310 116 A52 52 0 1 1 414 116 C414 154 362 206 362 206Z" fill="#F4573B"/>
+    <circle cx="362" cy="116" r="21" fill="#FFFFFF"/>
   </g>
 </svg>

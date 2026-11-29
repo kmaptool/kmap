@@ -104,8 +104,9 @@ architecture it has.
 
 ## Icons
 
-One drawing in `Assets/app-icon/`, in the form each platform asks for. Every script works
-without them.
+One drawing in `Assets/app-icon/`, in the form each platform asks for, and a simpler one
+of it for 32 px and under. `Scripts/app-icon.sh` rebuilds the rest from the 2. Every script
+works without them.
 
 | file | used as |
 |---|---|
@@ -113,3 +114,4 @@ without them.
 | `kmap.ico` | compiled into `kmap.exe` with its version; the installer, shortcuts and Add or Remove Programs entry |
 | `png/kmap-<size>.png` | `/usr/share/icons/hicolor/<size>x<size>/apps/kmap.png`, which `Icon=kmap` in the `.desktop` entry resolves against |
 | `kmap.svg` | the same, under `scalable/` |
+| `kmap-small.svg` | the source of the 16, 24 and 32 px pictures |

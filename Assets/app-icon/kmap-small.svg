@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="40" y1="0" x2="470" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3497C6"/>
+      <stop offset="1" stop-color="#17587D"/>
+    </linearGradient>
+    <linearGradient id="route" x1="200" y1="334" x2="362" y2="206" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC62D"/>
+      <stop offset="1" stop-color="#FFDD63"/>
+    </linearGradient>
+    <clipPath id="round">
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
+    <clipPath id="base">
+      <rect width="512" height="432"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#round)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+
+    <!-- the letter k, heavier and without the relief -->
+    <g fill="#FFFFFF" stroke="#FFFFFF">
+      <rect x="104" y="80" width="88" height="352" rx="10"/>
+      <path d="M226 264 L386 462" fill="none" stroke-width="86" clip-path="url(#base)"/>
+    </g>
+    <path d="M204 340 C242 316 254 280 290 262 C324 245 346 238 364 214" fill="none" stroke="url(#route)" stroke-width="66" stroke-linecap="round"/>
+    <path d="M364 214 C364 214 300 150 300 103 A64 64 0 1 1 428 103 C428 150 364 214 364 214Z" fill="#F4573B"/>
+    <circle cx="364" cy="103" r="25" fill="#FFFFFF"/>
+  </g>
+</svg>
