@@ -21,6 +21,7 @@ extension BuildRecipe {
             houseNumbers: houseNumbers,
             generateSea: generateSea,
             zoomPlanID: zoomPlan.isBuiltin ? "" : zoomPlan.id,
+            productName: productName,
             descriptions: descriptions.rawValue,
             customPOIs: customPOIs,
             hiddenFeatures: hidden.sorted(),
@@ -63,6 +64,7 @@ extension BuildRecipe {
             LabelLanguage.all
             .first { $0.id == choices.labelLanguageID }?.tagList ?? ""
         codePage = choices.codePage != 0 ? choices.codePage : regionCodePage
+        productName = choices.productName
         routable = choices.routable
         healRoadEnds = choices.healRoadEnds
         searchIndex = choices.searchIndex

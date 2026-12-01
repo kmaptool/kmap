@@ -177,7 +177,7 @@ struct RecipeSummaryPanel {
 
     private func summarizeDestination(into column: inout SummaryColumn) {
         column.caption(t("output folder"))
-        column.line(recipe.outputFolderName)
+        column.line(recipe.freeDestinationOnDisk.lastPathComponent)
         column.line(Paths.display(recipe.outputDirectory), tone: column.theme.faint)
         column.gap()
     }
@@ -281,6 +281,26 @@ struct RecipeSummaryPanel {
                     theme.faint
                 )
             ]
+        case .productName:
+            var out: [(String, Color)] = []
+            // A profile has no family id or date to show the title with.
+            if form.mode == .build {
+                out.append((t("on the device: %@", recipe.deviceTitle), theme.text))
+                let file = recipe.format == .gmap ? recipe.gmapName : recipe.fileName()
+                out.append((t("file: %@", file), theme.dim))
+            }
+            out.append(
+                (
+                    t(
+                        "Up to %d characters: Latin letters, digits, spaces and %@. Default: %@.",
+                        BuildRecipe.productNameLimit,
+                        BuildRecipe.spacedSigns,
+                        BuildRecipe.defaultProductName
+                    ), theme.faint
+                )
+            )
+            out.append((t("The regions and the kmap version are listed under Map Info."), theme.faint))
+            return out
         case .hide:
             guard !recipe.hidden.isEmpty else { return [] }
             let names = recipe.hidden.compactMap { HideableFeature.feature(id: $0)?.localizedName }

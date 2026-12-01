@@ -246,10 +246,12 @@ final class BuildScreen: Screen {
                 y += 1
             }
             guard y < rect.maxY - 1 else { return }
+            // Where the files went: "-2" and on where an earlier build has the folder.
+            let landedIn = snapshot.outputs[0].url.deletingLastPathComponent()
             s.text(
                 rect.x,
                 y,
-                truncateMiddle(Paths.display(pipeline.recipe.destinationDirectory), to: rect.w),
+                truncateMiddle(Paths.display(landedIn), to: rect.w),
                 Style(fg: theme.faint, bg: theme.appBg)
             )
             y += 2

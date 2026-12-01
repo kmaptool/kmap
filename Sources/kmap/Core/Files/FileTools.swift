@@ -101,6 +101,12 @@ enum FileTools {
         #endif
     }
 
+    /// Whether `url` is a folder holding nothing at all, hidden files included. False
+    /// where it cannot be read.
+    static func isEmptyFolder(_ url: URL) -> Bool {
+        isDirectoryItself(url) && (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.isEmpty == true
+    }
+
     /// Files directly inside `dir`, optionally filtered by extension, sorted by name.
     static func contents(of dir: URL, extension ext: String? = nil) -> [URL] {
         let items =

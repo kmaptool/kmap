@@ -216,6 +216,19 @@ enum Strings {
         "Local": "Местные",
         "MD5 mismatch — expected %1$@, got %2$@": "MD5 не сошлась — ожидалось %1$@, получено %2$@",
         "Man-made": "Постройки",
+        "Map name": "Название карты",
+        "on the device: %@": "на приборе: %@",
+        "file: %@": "файл: %@",
+        "Up to %d characters: Latin letters, digits, spaces and %@. Default: %@.":
+            "До %d символов: латинские буквы, цифры, пробелы и знаки %@. По умолчанию %@.",
+        "allowed in a map name: Latin letters, digits, spaces and %@":
+            "в названии карты допустимы латинские буквы, цифры, пробелы и знаки %@",
+        "a map name is at most %d characters long": "название карты не длиннее %d символов",
+        "a map name needs a letter or a digit": "в названии карты должна быть буква или цифра",
+        "The regions and the kmap version are listed under Map Info.":
+            "Регионы и версия kmap указаны в Map Info.",
+        "invalid map name: up to %d characters, Latin letters, digits, spaces and %@":
+            "недопустимое название карты: до %d символов, латинские буквы, цифры, пробелы и знаки %@",
         "Moving a rule changes which Garmin type the thing gets — the map, not the drawing. It takes effect on the next build, and undoing it puts the rule back where mkgmap had it.":
             "Перенос правила меняет, какой тип Garmin получит объект — карту, а не рисунок. Он вступает в силу на следующей сборке, а отмена возвращает правило туда, где оно было у mkgmap.",
         "Name (English)": "Название (английское)",
@@ -394,8 +407,6 @@ enum Strings {
             "в %@ уже пишет другая сборка — дождитесь её завершения или остановите её",
         "another build of %@ is running — wait for it to end, or stop it":
             "сборка %@ уже выполняется — дождитесь её завершения или остановите её",
-        "another build already uses this name — files carry -%d":
-            "это имя уже занято другой сборкой — файлы получают -%d",
         "an older patch — kmap rebuilds it at the next start or build":
             "патч от прежней версии — kmap пересоберёт его сам при запуске или сборке",
         "the answer to the Java lookup is not Adoptium's list — a proxy or a network page in the way?":

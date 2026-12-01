@@ -4,46 +4,26 @@ import Foundation
 extension BuildPipeline {
     // MARK: 6 - collect
 
-    /// The extensions an output carries: a card file, and the BaseCamp folder.
-    private static let outputExtensions: Set<String> = ["img", "gmap"]
-
-    /// Every output name in the output folder's builds, except the one being written.
-    /// One level deep on purpose: builds are dated folders directly under the output root.
-    static func outputNames(under root: URL, excluding own: URL) -> Set<String> {
-        let manager = FileManager.default
-        let ownPath = own.standardizedFileURL.path
-        var names = Set<String>()
-        func isOutput(_ url: URL) -> Bool {
-            outputExtensions.contains(url.pathExtension.lowercased())
+    /// The folder for this build's files, and the lock that keeps a numbered one. The
+    /// recipe's own folder is kept by the output lock; a numbered one may be the own
+    /// folder of another build, whose lock then says so.
+    private func claimedDestination() -> (folder: URL, lock: HeldLock?) {
+        var lock: HeldLock?
+        let folder = recipe.freeDestination { candidate in
+            guard BuildRecipe.isFree(candidate) else { return true }
+            guard candidate != recipe.destinationDirectory else { return false }
+            lock = HeldLock(trying: Self.lock(Self.outputLockPrefix, for: candidate))
+            return lock == nil
         }
-        let folders =
-            ((try? manager.contentsOfDirectory(
-                at: root,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            )) ?? [])
-        for folder in folders where folder.standardizedFileURL.path != ownPath {
-            if isOutput(folder) {
-                names.insert(folder.lastPathComponent)
-                continue
-            }
-            guard FileTools.isDirectoryItself(folder) else { continue }
-            for file
-                in ((try? manager.contentsOfDirectory(
-                    at: folder,
-                    includingPropertiesForKeys: nil,
-                    options: [.skipsHiddenFiles]
-                )) ?? [])
-            where isOutput(file) {
-                names.insert(file.lastPathComponent)
-            }
-        }
-        return names
+        return (folder, lock)
     }
 
     func collect() async throws {
         set(.collect, .running, t("copying"))
-        let destinationDir = recipe.destinationDirectory
+        // An earlier build's files stay as they are, for the user to keep or remove.
+        let claimed = claimedDestination()
+        defer { withExtendedLifetime(claimed.lock) {} }
+        let destinationDir = claimed.folder
         Paths.ensure(destinationDir)
 
         let buildRoot = workDirectory.appendingPathComponent("build", isDirectory: true)
@@ -55,30 +35,25 @@ extension BuildPipeline {
             groups
             .filter { FileTools.exists($0.appendingPathComponent("gmapsupp.img")) }
 
-        // The name carries the regions and the day only, so a second build of the same
-        // ground that day would replace the first on a card: a name another build folder
-        // already uses gets "-2", "-3". This build's own folder is left out, so a rebuild
-        // replaces its own files.
-        let names = Self.outputNames(
-            under: destinationDir.deletingLastPathComponent(),
-            excluding: destinationDir
-        )
         let gmap = gmapBundle
-        let copy = recipe.freeCopy(of: parts.count, gmap: gmap != nil) { names.contains($0) }
-        if copy > 1 {
-            log.step(t("another build already uses this name — files carry -%d", copy))
-        }
-
         var outputs: [(source: URL, destination: URL)] = parts.enumerated().map { ordinal, group in
-            let name = recipe.fileName(ordinal: ordinal + 1, of: parts.count, copy: copy)
+            let name = recipe.fileName(ordinal: ordinal + 1, of: parts.count)
             return (group.appendingPathComponent("gmapsupp.img"), destinationDir.appendingPathComponent(name))
         }
         if let gmap {
-            outputs.append(
-                (gmap, destinationDir.appendingPathComponent(recipe.gmapName(copy: copy), isDirectory: true))
-            )
+            outputs.append((gmap, destinationDir.appendingPathComponent(recipe.gmapName, isDirectory: true)))
         }
-        let written = try place(outputs)
+        // A folder left empty is not left at all.
+        func leaveNoEmptyFolder() {
+            if FileTools.isEmptyFolder(destinationDir) { FileTools.removeIfPresent(destinationDir) }
+        }
+        let written: [Output]
+        do {
+            written = try place(outputs)
+        } catch {
+            leaveNoEmptyFolder()
+            throw error
+        }
         if gmap != nil {
             log.append(
                 "BaseCamp tells maps apart by family id: another kmap map installed with id"
@@ -86,20 +61,12 @@ extension BuildPipeline {
             )
         }
 
-        guard !written.isEmpty else { throw BuildError.noOutput(recipe.areaSlug) }
-        removeEarlierOutputs(in: destinationDir, keeping: written)
-
-        if recipe.customPOIs {
-            await writeCustomPOIs(to: destinationDir)
-        } else {
-            // The output folder name does not encode the Custom POI switch, so an earlier
-            // build's .gpi can be sitting here and must be removed.
-            let stale = destinationDir.appendingPathComponent("\(recipe.areaSlug).gpi")
-            if FileTools.exists(stale) {
-                FileTools.removeIfPresent(stale)
-                log.step("removed the custom POI file left by an earlier build")
-            }
+        guard !written.isEmpty else {
+            leaveNoEmptyFolder()
+            throw BuildError.noOutput(recipe.areaSlug)
         }
+
+        if recipe.customPOIs { await writeCustomPOIs(to: destinationDir) }
 
         // The maps are in place by now: a record that will not write does not undo them.
         do {
@@ -118,11 +85,11 @@ extension BuildPipeline {
     /// rather than copied where work area and output share a volume: these run to
     /// gigabytes.
     func place(_ outputs: [(source: URL, destination: URL)]) throws -> [Output] {
-        // Under another name until whole, so a copy that fails midway leaves the earlier
-        // files in place and no part of the new ones under their names.
+        // Under another name until whole, so a copy that fails midway leaves no part of
+        // the new files under their names.
         var staged: [(source: URL, partial: URL, moved: Bool)] = []
         // A moved partial is the only copy of the new map: it goes back, or stays and is
-        // said to, until a build into the same folder lands or the user removes it.
+        // said to.
         func unstage() {
             for item in staged {
                 guard item.moved else {
@@ -135,7 +102,7 @@ extension BuildPipeline {
             }
         }
         for output in outputs {
-            let partial = Self.leftover(of: output.destination, ".partial")
+            let partial = Self.partial(of: output.destination)
             FileTools.removeIfPresent(partial)
             do {
                 try FileTools.move(output.source, to: partial)
@@ -167,33 +134,9 @@ extension BuildPipeline {
         }
     }
 
-    /// The suffixes an output wears on its way in, and an earlier one on its way out; see
-    /// `FileTools.replace`.
-    static let leftoverSuffixes = [".partial", ".old"]
-
-    static func leftover(of output: URL, _ suffix: String) -> URL {
-        output.deletingLastPathComponent().appendingPathComponent(output.lastPathComponent + suffix)
-    }
-
-    /// Removes this map's earlier files this build did not replace, which a receiver would
-    /// show beside the new set, and what a stopped build left under `leftoverSuffixes`.
-    func removeEarlierOutputs(in directory: URL, keeping written: [Output]) {
-        let kept = Set(written.map(\.name))
-        let entries =
-            (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        var removed = 0
-        for entry in entries {
-            let name = entry.lastPathComponent
-            let suffix = Self.leftoverSuffixes.first { name.hasSuffix($0) }
-            let output = suffix.map { String(name.dropLast($0.count)) } ?? name
-            guard recipe.namesAnOutput(output), suffix != nil || !kept.contains(name) else { continue }
-            guard (try? FileTools.remove(entry)) != nil else {
-                log.warn("could not remove \(Paths.display(entry)), left by an earlier build")
-                continue
-            }
-            if suffix == nil { removed += 1 }
-        }
-        if removed > 0 { log.step("removed \(removed) map file(s) left by an earlier build") }
+    /// The name an output wears on its way in; see `FileTools.replace`.
+    static func partial(of output: URL) -> URL {
+        output.deletingLastPathComponent().appendingPathComponent(output.lastPathComponent + ".partial")
     }
 
     /// Writes a Garmin Custom POI (`.gpi`) file beside the map, carrying every object with
@@ -209,8 +152,6 @@ extension BuildPipeline {
         .filter(FileTools.exists)
         guard !extracts.isEmpty else { return }
         let destination = directory.appendingPathComponent("\(recipe.areaSlug).gpi")
-        // An earlier build's file is not this map's, whether or not a new one is written.
-        FileTools.removeIfPresent(destination)
 
         log.step("writing custom POIs with descriptions")
         var gpi = MakeGPI(sources: extracts, destination: destination)
@@ -241,6 +182,7 @@ extension BuildPipeline {
     /// `.img` files.
     private func writeManifest(to directory: URL, outputs: [Output]) throws {
         var lines: [String] = [
+            "name          \(recipe.deviceTitle)",
             "region        \(recipe.mapName)  [\(recipe.regions.map(\.id).joined(separator: ", "))]",
             "bounds        \(recipe.coverage.display)",
             "built         \(Fmt.timestamp(recipe.startedOn))",

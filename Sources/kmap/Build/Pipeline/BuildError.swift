@@ -23,6 +23,7 @@ enum BuildError: Error, LocalizedError {
     case unknownCodePage(Int)
     case unknownElevationSource(String)
     case familyIDOutOfRange(Int)
+    case badProductName
 
     var errorDescription: String? {
         switch self {
@@ -73,6 +74,12 @@ enum BuildError: Error, LocalizedError {
             return t("the style folder %@ is gone", path)
         case .familyIDOutOfRange(let id):
             return t("family id %d is not 1000 to 9999, which mkgmap's 8-digit tile ids need", id)
+        case .badProductName:
+            return t(
+                "invalid map name: up to %d characters, Latin letters, digits, spaces and %@",
+                BuildRecipe.productNameLimit,
+                BuildRecipe.spacedSigns
+            )
         case .unknownCodePage(let page):
             return t("mkgmap knows no code page %d — pick another for this map or its profile", page)
         case .unknownElevationSource(let ids):

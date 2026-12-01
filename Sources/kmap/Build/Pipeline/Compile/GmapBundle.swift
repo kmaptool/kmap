@@ -79,10 +79,13 @@ extension BuildPipeline {
     }
 
     /// The `.gmap` folder mkgmap wrote under `outDir`: beside the index files today, in a
-    /// `.gmapi` wrapper in other releases, and deeper where the family name has a slash,
-    /// as `us/georgia` does: mkgmap takes it for folders. The shallowest found.
+    /// `.gmapi` wrapper in other releases. The shallowest found.
     static func gmapFolder(in outDir: URL) -> URL? {
-        func folders(in dir: URL) -> [URL] { FileTools.contents(of: dir).filter(FileTools.isDirectory) }
+        // Hidden ones too: a map may be named ".5 ...".
+        func folders(in dir: URL) -> [URL] {
+            ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+                .filter(FileTools.isDirectory).sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
         var level = folders(in: outDir)
         for _ in 0..<Self.gmapDepth where !level.isEmpty {
             if let found = level.first(where: { $0.pathExtension.lowercased() == "gmap" }) { return found }
@@ -91,6 +94,6 @@ extension BuildPipeline {
         return nil
     }
 
-    /// Deep enough for every slash a family name of several regions holds.
+    /// A bound on the search, well past any wrapper.
     private static let gmapDepth = 12
 }

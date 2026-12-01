@@ -37,6 +37,7 @@ extension CLI {
     /// One profile on one line.
     static func describe(_ choices: BuildChoices) -> String {
         var parts = ["style \(choices.styleID)"]
+        if !choices.productName.isEmpty { parts.append("map name \(choices.productName)") }
         parts.append(choices.contours ? "contours \(choices.contourInterval) m" : "no contours")
         parts.append(choices.demLayer ? "DEM" : "no DEM")
         if choices.contours || choices.demLayer { parts.append(choices.demSources) }
@@ -58,6 +59,7 @@ extension CLI {
         func onOff(_ value: Bool) -> String { value ? "on" : "off" }
         var rows: [(String, String)] = [
             ("name", profile.name + (current ? "  (open in the interface)" : "")),
+            ("map-name", c.productName.isEmpty ? BuildRecipe.defaultProductName : c.productName),
             ("style", c.styleID),
             ("contours", c.contours ? "on · every \(c.contourInterval) m" : "off"),
             ("dem", onOff(c.demLayer)),
@@ -98,6 +100,7 @@ extension CLI {
     /// The choices as data, under the names the flags use.
     static func choicesAsData(_ choices: BuildChoices) -> JSONValue {
         [
+            "mapName": .string(choices.productName.isEmpty ? BuildRecipe.defaultProductName : choices.productName),
             "style": .string(choices.styleID),
             "contours": .bool(choices.contours),
             "interval": .int(choices.contourInterval),

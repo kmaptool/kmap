@@ -115,7 +115,8 @@ final class CLIProfileTests: XCTestCase {
             "format",  // --format
             "theme",  // --theme
             "shapeOverlap",  // --overlap
-            "landOverlap"  // --land-overlap
+            "landOverlap",  // --land-overlap
+            "productName"  // --map-name, =<empty> for kmap
         ]
         let carried = Set(Mirror(reflecting: BuildChoices()).children.compactMap(\.label))
         XCTAssertEqual(
@@ -180,6 +181,34 @@ extension CLIProfileTests {
         XCTAssertEqual(DEMSources.unknownIDs(in: "copernicus1,mars"), ["mars"])
         // By their exact names: a word that only starts like one is not one.
         XCTAssertEqual(DEMSources.unknownIDs(in: "view1,view2,srtm1,alos1"), ["view2", "srtm1", "alos1"])
+    }
+
+    /// A map name the header cannot hold is refused; an empty one is the default again.
+    func testAMapNameIsTakenTrimmedOrRefused() async {
+        var choices = BuildChoices()
+        XCTAssertEqual(CLI.apply(CLI.Flags(["--map-name= Lorem Ipsum Map "]), to: &choices, store: store), [])
+        XCTAssertEqual(choices.productName, "Lorem Ipsum Map")
+        XCTAssertEqual(CLI.apply(CLI.Flags(["--map-name="]), to: &choices, store: store), [])
+        XCTAssertEqual(choices.productName, "")
+        choices.productName = "Lorem"
+        XCTAssertEqual(CLI.apply(CLI.Flags(["--map-name=kmap"]), to: &choices, store: store), [])
+        XCTAssertEqual(choices.productName, "", "the default by its own name")
+        for bad in ["--map-name=Карта", "--map-name=\(String(repeating: "x", count: 31))", "--map-name=--"] {
+            XCTAssertEqual(CLI.apply(CLI.Flags([bad]), to: &choices, store: store).count, 1, bad)
+            // What `kmap build` reads the flag with: refused there, before the index is asked for.
+            var asked = CLI.BuildOptions(CLI.Flags([bad]))
+            XCTAssertNil(asked.productName(), bad)
+            XCTAssertEqual(asked.refused.count, 1, bad)
+            XCTAssertTrue(asked.refused[0].hasPrefix("--map-name "), asked.refused[0])
+            let code = await CLI.run(["build", "region-a", bad])
+            XCTAssertEqual(code, 2, "\(bad) should be refused")
+        }
+        // An unquoted name: its later words are not said back.
+        let said = CLI.apply(CLI.Flags(["--map-name=Lorem", "Ipsum", "Map"]), to: &choices, store: store)
+        XCTAssertEqual(said, [CLI.mapNameHint])
+        // As data the default is said by its name, as the text row says it.
+        guard case .object(let fields) = CLI.choicesAsData(BuildChoices()) else { return XCTFail("not an object") }
+        XCTAssertEqual(fields["mapName"], .string("kmap"))
     }
 
     /// An overlap off the 128 step would be rounded silently: it is refused instead.

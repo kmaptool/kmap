@@ -65,6 +65,9 @@ extension CLI {
                                         to Latin
           --family-id=<n>               Garmin family id; two maps with the same id hide each
                                         other
+          --map-name=<text>             map name on the device and in file names: up to 30
+                                        Latin letters, digits, spaces and - _ . , ' ( ) & + !
+                                        Default kmap
           --route, --no-route           routing data
           --repair-ends, --no-repair-ends
                                         fills gaps OSM left between road ends

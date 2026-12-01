@@ -12,7 +12,7 @@ extension CLI {
         "custom-pois", "no-custom-pois",
         "style", "interval", "sources", "levels", "labels", "code-page",
         "zoom-plan", "descriptions", "theme", "hide", "split", "parts", "format",
-        "overlap", "land-overlap"
+        "overlap", "land-overlap", "map-name"
     ]
     private static let perRunOptions: Set<String> = [
         "profile", "out", "work", "keep-work", "heap", "connections", "memory",
@@ -36,7 +36,12 @@ extension CLI {
     /// everything wrong with it. Nothing is applied where anything was refused.
     static func apply(_ flags: Flags, to choices: inout BuildChoices, store: SettingsStore) -> [String] {
         var asked = BuildOptions(flags)
-        for extra in flags.positionals { asked.refused.append("\"\(extra)\" is not a build option") }
+        // Words standing alone beside a map name are most likely the rest of it.
+        if flags.value("map-name") != nil, !flags.positionals.isEmpty {
+            asked.refused.append(mapNameHint)
+        } else {
+            for extra in flags.positionals { asked.refused.append("\"\(extra)\" is not a build option") }
+        }
         for name in flags.names.subtracting(profileOptions).sorted() {
             asked.refused.append(
                 perRunOptions.contains(name)
@@ -113,6 +118,7 @@ extension CLI {
             choices.demSources = CopernicusDEM.canonicalSourceList(sources)
         }
         if let codePage = asked.codePage() { choices.codePage = codePage }
+        if let name = asked.productName() { choices.productName = name }
         if let carrier = asked.descriptions() { choices.descriptions = carrier.rawValue }
         if let hidden = asked.hidden() { choices.hiddenFeatures = hidden }
         // Matched among the plans for the ladder as it now stands, the built-in included.

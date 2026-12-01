@@ -98,7 +98,7 @@ extension CLI {
         }
     }
 
-    static func follow(_ pipeline: BuildPipeline, landingIn destination: URL) async -> Int32 {
+    static func follow(_ pipeline: BuildPipeline) async -> Int32 {
         var printer = LogPrinter()
         var news = StageNews()
         var gate = ProgressGate()
@@ -139,17 +139,21 @@ extension CLI {
                 }
             }
 
-            if snapshot.finished { return finished(snapshot, landingIn: destination) }
+            if snapshot.finished { return finished(snapshot) }
             try? await Task.sleep(nanoseconds: followPollNanoseconds)
         }
     }
 
     /// The last word: the failure, the cancellation, or the files that came out.
-    private static func finished(_ snapshot: BuildPipeline.Snapshot, landingIn destination: URL) -> Int32 {
+    private static func finished(_ snapshot: BuildPipeline.Snapshot) -> Int32 {
         if let failure = snapshot.failure {
             return CLIOutput.failure("\nfailed: \(failure)")
         }
         if snapshot.cancelled { return CLIOutput.cancelled() }
+        // Where the files went: "-2" and on where an earlier build has the folder.
+        guard let destination = snapshot.outputs.first?.url.deletingLastPathComponent() else {
+            return CLIOutput.failure("\nfailed: no output")
+        }
         CLILog.line("")
         for output in snapshot.outputs {
             CLILog.line("\(output.name)  \(Fmt.bytes(output.size))")

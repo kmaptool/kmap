@@ -43,6 +43,16 @@ final class FileToolsTests: XCTestCase {
         XCTAssertEqual(FileTools.slugify("Border-Region"), "border-region")
     }
 
+    func testAFolderIsEmptyOnlyWithNothingInItAtAll() throws {
+        let folder = directory.appendingPathComponent("empty", isDirectory: true)
+        XCTAssertFalse(FileTools.isEmptyFolder(folder), "absent")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertTrue(FileTools.isEmptyFolder(folder))
+        try Data().write(to: folder.appendingPathComponent(".hidden"))
+        XCTAssertFalse(FileTools.isEmptyFolder(folder), "a hidden file is a file")
+        XCTAssertFalse(FileTools.isEmptyFolder(folder.appendingPathComponent(".hidden")), "a file is no folder")
+    }
+
     func testNothingThatCouldConfuseAPathSurvives() {
         XCTAssertFalse(FileTools.slugify("../../etc/passwd").contains("/"))
         XCTAssertFalse(FileTools.slugify("a b\tc").contains(" "))

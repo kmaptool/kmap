@@ -23,6 +23,8 @@ struct BuildChoices: Codable, Equatable {
     var generateSea: Bool = true
     /// Which zoom plan, by id. Empty takes the built-in plan for the chosen ladder.
     var zoomPlanID: String = ""
+    /// The map's name; empty is the default. See `BuildRecipe.productName`.
+    var productName: String = ""
 
     var descriptions: String = BuildRecipe.DescriptionCarrier.off.rawValue
     var customPOIs: Bool = false
@@ -90,6 +92,9 @@ extension BuildChoices {
         demSources = read(.demSources, fallback.demSources)
         levelsID = read(.levelsID, fallback.levelsID)
         zoomPlanID = read(.zoomPlanID, fallback.zoomPlanID)
+        // A hand-edited name the form would refuse falls back to the default.
+        let name = read(.productName, fallback.productName)
+        productName = BuildRecipe.isProductName(name) ? BuildRecipe.storedProductName(name) : fallback.productName
         labelLanguageID = read(.labelLanguageID, fallback.labelLanguageID)
         codePage = read(.codePage, fallback.codePage)
         routable = read(.routable, fallback.routable)

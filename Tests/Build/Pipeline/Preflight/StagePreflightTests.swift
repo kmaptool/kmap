@@ -23,6 +23,13 @@ final class StagePreflightTests: XCTestCase {
         }
     }
 
+    func testAMapNameTheHeaderCannotHoldIsRefusedBeforeTheDownload() {
+        let build = PipelineFixture.pipeline { $0.productName = "Карта" }
+        XCTAssertThrowsError(try build.checkRecipe()) { error in
+            guard case BuildError.badProductName = error else { return XCTFail("\(error)") }
+        }
+    }
+
     func testAnElevationSourceKmapDoesNotHaveIsRefused() throws {
         let build = PipelineFixture.pipeline {
             $0.demLayer = true

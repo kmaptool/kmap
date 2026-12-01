@@ -46,8 +46,9 @@ final class RecipeForm {
     /// Refreshed as the form draws; `value(for:)` has no context to ask with.
     var madePlanCount = 0
     var message: String?
-    var editingOutput = false
-    var outputDraft = ""
+    /// The row whose text is being typed: the folder or the map name.
+    var editing: Field?
+    var draft = ""
     var frame = 0
     /// The list a field opens on Enter; picking applies through the same `Choice` the arrows steps.
     var picking: (field: Field, options: [String], at: Int)?
@@ -88,12 +89,12 @@ final class RecipeForm {
     }
 
     var isPicking: Bool { picking != nil }
-    var isEditingText: Bool { editingOutput }
+    var isEditingText: Bool { editing != nil }
 
     var keys: [Hint] {
-        if editingOutput {
+        if let editing {
             var hints = [Hint(key: Glyph.enter, label: t("accept"))]
-            if FilePicker.isAvailable { hints.append(Hint(key: "^O", label: t("browse"))) }
+            if editing == .output, FilePicker.isAvailable { hints.append(Hint(key: "^O", label: t("browse"))) }
             hints.append(Hint(key: "esc", label: t("cancel")))
             return hints
         }
@@ -152,7 +153,8 @@ final class RecipeForm {
     // MARK: Input
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Outcome {
-        if editingOutput { return handleOutput(key) }
+        if editing == .output { return handleOutput(key) }
+        if editing == .productName { return handleProductName(key) }
         if picking != nil { return handlePicking(key, ctx) }
 
         let fields = self.fields
@@ -174,19 +176,61 @@ final class RecipeForm {
         case .ctrl("o"):
             if let chosen = FilePicker.choose(
                 .directory,
-                startingAt: Paths.expand(outputDraft),
+                startingAt: Paths.expand(draft),
                 prompt: t("Output folder")
             ) {
-                outputDraft = chosen.nativePath
+                draft = chosen.nativePath
             }
         case .enter, .esc:
-            if key == .enter, !outputDraft.trimmingCharacters(in: .whitespaces).isEmpty {
-                recipe.outputDirectory = Paths.expand(outputDraft)
+            if key == .enter, !draft.trimmingCharacters(in: .whitespaces).isEmpty {
+                recipe.outputDirectory = Paths.expand(draft)
             }
-            editingOutput = false
-        case .backspace: if !outputDraft.isEmpty { outputDraft.removeLast() }
-        case .char(let c): outputDraft.append(c)
-        case .paste(let text): outputDraft += text.replacingOccurrences(of: "\n", with: "")
+            editing = nil
+        case .backspace: if !draft.isEmpty { draft.removeLast() }
+        case .char(let c): draft.append(c)
+        case .paste(let text): draft += text.replacingOccurrences(of: "\n", with: "")
+        default: break
+        }
+        return .none
+    }
+
+    /// Typing the map name: a character the name cannot hold is not taken, and the
+    /// message says why.
+    private func handleProductName(_ key: KeyEvent) -> Outcome {
+        func take(_ text: String) {
+            for c in text {
+                guard BuildRecipe.isProductNameCharacter(c) else {
+                    message = t(
+                        "allowed in a map name: Latin letters, digits, spaces and %@",
+                        BuildRecipe.spacedSigns
+                    )
+                    continue
+                }
+                guard draft.count < BuildRecipe.productNameLimit else {
+                    message = t("a map name is at most %d characters long", BuildRecipe.productNameLimit)
+                    return
+                }
+                draft.append(c)
+            }
+        }
+        switch key {
+        case .enter:
+            // Emptied, the row is the default again.
+            let name = BuildRecipe.storedProductName(draft)
+            if BuildRecipe.isProductName(name) {
+                recipe.productName = name
+                message = nil
+            } else {
+                message = t("a map name needs a letter or a digit")
+            }
+            editing = nil
+        case .esc:
+            editing = nil
+            message = nil
+        case .backspace: if !draft.isEmpty { draft.removeLast() }
+        case .char(let c): take(String(c))
+        // A copied line ends in a line break, which is no part of the name.
+        case .paste(let text): take(text.filter { !$0.isNewline })
         default: break
         }
         return .none
@@ -221,8 +265,13 @@ final class RecipeForm {
         case .build, .save:
             return .commit
         case .output:
-            editingOutput = true
-            outputDraft = recipe.outputDirectory.path
+            editing = .output
+            draft = recipe.outputDirectory.path
+            return .none
+        case .productName:
+            editing = .productName
+            draft = recipe.shownProductName
+            message = nil
             return .none
         case .hide:
             return .route(
@@ -284,7 +333,7 @@ final class RecipeForm {
             if BuildRecipe.reservedFamilyIDs.contains(next) { next += delta > 0 ? 1 : -1 }
             recipe.familyID = max(range.lowerBound, min(range.upperBound, next))
             return .none
-        case .hide, .output, .build, .save:
+        case .hide, .output, .productName, .build, .save:
             return .none
         default:
             guard let choice = choice(for: field, ctx), !choice.options.isEmpty else { return .none }

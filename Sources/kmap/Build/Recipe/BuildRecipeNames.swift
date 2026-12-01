@@ -2,8 +2,7 @@ import Foundation
 
 /// What a build is called: on the receiver, in the .img header and on disk.
 extension BuildRecipe {
-    /// The map's series name. Receivers display it only when it is short, so the device
-    /// title stands in; the region names stay in `mapName` and the Map Info block.
+    /// The map's series name: the device title.
     var seriesName: String { deviceTitle }
 
     /// What a receiver lists the map as: the title again.
@@ -12,57 +11,69 @@ extension BuildRecipe {
     /// Garmin's own limit on the description field in an `.img` header.
     static let headerDescriptionLimit = 50
 
-    /// What goes into the `.img` header: the device title, shown as the bold first line of
-    /// the map's card. Fitted to the limit, since mkgmap refuses a longer one only after
-    /// every tile is compiled.
-    var headerDescription: String {
-        Self.fitted(deviceTitle, to: Self.headerDescriptionLimit)
+    /// What goes into the `.img` header: the device title, the bold first line of the
+    /// map's card. `productNameLimit` keeps it within `headerDescriptionLimit`.
+    var headerDescription: String { deviceTitle }
+
+    /// The name a map gets when none is given.
+    static let defaultProductName = "kmap"
+
+    /// The longest name a map may be given: with the month and the family id the title
+    /// stays within `headerDescriptionLimit`.
+    static let productNameLimit = 30
+
+    /// The signs a map name may hold besides Latin letters, digits and spaces. None ends a
+    /// quoted argument on a command line, or means anything in an mkgmap args file.
+    static let productNameSigns = "-_.,'()&+!"
+
+    static func isProductNameCharacter(_ c: Character) -> Bool {
+        guard c.isASCII else { return false }
+        return c.isLetter || c.isNumber || c == " " || productNameSigns.contains(c)
     }
 
-    /// The bold line on the receiver: the tool, the month, and the region ids, which are
-    /// ASCII whatever the code page.
-    var deviceTitle: String {
-        let head = "kmap \(dateStamp.prefix(7)), "
-        return Self.fittedIDs(regions.map(\.id), limit: Self.headerDescriptionLimit) { named, rest in
-            head + named.joined(separator: rest > 0 ? ", " : " and ")
-                + (rest > 0 ? " and \(rest) more" : "")
-        }
+    /// Whether `name` may name a map. Empty is the default. ASCII, as mkgmap writes the
+    /// header in ASCII and a transliteration could run past the limit; a letter or a
+    /// digit, so the file name is not empty.
+    static func isProductName(_ name: String) -> Bool {
+        if name.isEmpty { return true }
+        return name.count <= productNameLimit
+            && name.allSatisfy(isProductNameCharacter)
+            && name.contains { $0.isLetter || $0.isNumber }
+            && name == name.trimmingCharacters(in: .whitespaces)
     }
 
-    /// Up to two of `ids` within `limit`, the rest counted: `spell` renders the named ids
-    /// and the count. One id where two do not fit; that id cut at a hyphen as the last
-    /// resort. The count always survives.
-    static func fittedIDs(
-        _ ids: [String],
-        limit: Int,
-        spell: ([String], Int) -> String
-    ) -> String {
-        for named in [2, 1] where ids.count >= named {
-            let text = spell(Array(ids.prefix(named)), ids.count - named)
-            if text.count <= limit { return text }
+    /// Why `name` cannot name a map, nil where it can. The name is not repeated: it may be
+    /// a page long, or hold characters a terminal acts on.
+    static func productNameRefusal(_ name: String) -> String? {
+        guard !isProductName(name) else { return nil }
+        if name.count > productNameLimit {
+            return "is \(name.count) characters long, the limit is \(productNameLimit)"
         }
-        guard let first = ids.first else { return spell([], 0) }
-        let overhead = spell([""], ids.count - 1).count
-        let cut = fitted(first, to: max(1, limit - overhead), breakingOn: "-")
-        return spell([cut], ids.count - 1)
+        // 1 scalar: a character may carry thousands of combining marks.
+        if let bad = name.unicodeScalars.first(where: { !$0.isASCII || !isProductNameCharacter(Character($0)) }) {
+            return "holds \(String(format: "U+%04X", bad.value));"
+                + " allowed are Latin letters, digits, spaces and \(spacedSigns)"
+        }
+        return "needs a letter or a digit"
     }
 
-    static func fitted(
-        _ text: String,
-        to limit: Int,
-        breakingOn separator: Character = " "
-    ) -> String {
-        guard text.count > limit else { return text }
-        let cut = String(text.prefix(limit))
-        // Only take the word boundary if it leaves most of the room used; a short first
-        // word would otherwise cut the text back to almost nothing.
-        if let word = cut.lastIndex(of: separator),
-            cut.distance(from: cut.startIndex, to: word) > limit / 2
-        {
-            return String(cut[cut.startIndex..<word])
-        }
-        return cut
+    /// `productNameSigns` with spaces between, for a message.
+    static var spacedSigns: String { productNameSigns.map(String.init).joined(separator: " ") }
+
+    /// `name` as a recipe stores it: trimmed, and the default as empty.
+    static func storedProductName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        return trimmed == defaultProductName ? "" : trimmed
     }
+
+    var shownProductName: String { productName.isEmpty ? Self.defaultProductName : productName }
+
+    /// The build month as a version reads: 2026.11.
+    var releaseMonth: String { dateStamp.prefix(7).replacingOccurrences(of: "-", with: ".") }
+
+    /// The bold line on the receiver: the name, the month and the family id, which tells
+    /// 2 maps of 1 name apart. The regions are under Map Info.
+    var deviceTitle: String { "\(shownProductName) \(releaseMonth) \(familyID)" }
 
     /// What the map is called: one region's name, or the set spelled out. Not translated,
     /// since the text is written into the map itself.
@@ -81,8 +92,8 @@ extension BuildRecipe {
         }
     }
 
-    /// The map's name as its files and the programs show it: the region's id, or the first
-    /// 2 ids and a count.
+    /// The regions as the tiles' area name, the .gpi and the log say them: the region's
+    /// id, or the first 2 ids and a count.
     var areaSlug: String {
         guard !extraRegions.isEmpty else { return FileTools.slugify(region.id) }
         let head = regions.prefix(2).map { FileTools.slugify($0.id) }.joined(separator: "+")
@@ -98,13 +109,13 @@ extension BuildRecipe {
         return areaSlug + "-" + String(repeating: "0", count: max(0, 6 - hex.count)) + hex
     }
 
-    /// Names for the produced files. The naming belongs to `TilePacker`, which decides the
-    /// grouping.
+    /// Names for the groups of tiles the files are packed from. The naming belongs to
+    /// `TilePacker`, which decides the grouping.
     func partNames(count: Int, axis: SplitAxis) -> [String] {
         TilePacker(mode: splitMode, axis: axis, slug: areaSlug).partNames(count: count)
     }
 
-    /// The day this build started, as it appears in every name it writes.
+    /// The day this build started, as the output folder and Map Info say it.
     var dateStamp: String { Fmt.day(startedOn) }
 
     /// The version the desktop programs and a receiver list the map under: the build
@@ -122,81 +133,38 @@ extension BuildRecipe {
         String(format: "%d.%02d", productVersion / 100, productVersion % 100)
     }
 
-    /// How much of the slug a file name carries.
-    static let fileNamePartLimit = 48
+    /// What every file of this map starts with: the name, the month and the family id.
+    /// A build of the same map that month makes the same names, so on a card the newer
+    /// file takes the place of the older; on disk each build has a folder of its own.
+    private var fileStem: String { "\(productNameSlug)-\(releaseMonth)-\(familyID)" }
 
-    /// One finished file: the regions, its part of `total` if several, the date last so
-    /// builds sort apart on a card, and the copy number from 2 up.
-    func fileName(ordinal: Int = 1, of total: Int = 1, copy: Int = 1) -> String {
-        let part = total > 1 ? "p\(ordinal)-" : ""
-        let bump = copy > 1 ? "-\(copy)" : ""
-        return "kmap-\(regionsFileToken)-\(part)\(dateStamp)\(bump).img"
+    /// The name as a file or a folder says it: 1 hyphen for every run of signs and spaces.
+    var productNameSlug: String {
+        FileTools.slugify(shownProductName).split { $0 == "-" || $0 == "_" }.joined(separator: "-")
+    }
+
+    /// A finished file, with its part of `total` if several.
+    func fileName(ordinal: Int = 1, of total: Int = 1) -> String {
+        "\(fileStem)\(total > 1 ? "-p\(ordinal)" : "").img"
     }
 
     /// The BaseCamp folder: named like a single card file, since it holds the whole map.
-    func gmapName(copy: Int = 1) -> String {
-        let bump = copy > 1 ? "-\(copy)" : ""
-        return "kmap-\(regionsFileToken)-\(dateStamp)\(bump).gmap"
-    }
+    var gmapName: String { "\(fileStem).gmap" }
 
-    /// Whether `name` is a card file or BaseCamp folder this recipe's naming gives on its
-    /// day, for any part count and copy number.
-    func namesAnOutput(_ name: String) -> Bool {
-        let head = "kmap-\(regionsFileToken)-"
-        var rest: Substring
-        if name.hasSuffix(".img") {
-            rest = name.dropLast(4)
-        } else if name.hasSuffix(".gmap") {
-            rest = name.dropLast(5)
-        } else {
-            return false
-        }
-        guard rest.hasPrefix(head) else { return false }
-        rest = rest.dropFirst(head.count)
-        if rest.first == "p", let dash = rest.firstIndex(of: "-"), Int(rest.dropFirst().prefix(upTo: dash)) != nil {
-            rest = rest[rest.index(after: dash)...]
-        }
-        guard rest.hasPrefix(dateStamp) else { return false }
-        rest = rest.dropFirst(dateStamp.count)
-        return rest.isEmpty || (rest.first == "-" && Int(rest.dropFirst()) != nil)
-    }
+    /// The longest Map Info line of regions; past it the rest are counted.
+    static let regionsLineLimit = 80
 
-    /// The ids as a file name says them: "a+b", "a+b+N-more", fitted like the title.
-    private var regionsFileToken: String {
-        Self.fittedIDs(regions.map { FileTools.slugify($0.id) }, limit: Self.fileNamePartLimit) {
-            named,
-            rest in
-            named.joined(separator: "+") + (rest > 0 ? "+\(rest)-more" : "")
+    /// The regions under Map Info: every id, or as many as fit and a count of the rest.
+    /// The first is always named.
+    var regionsLine: String {
+        let ids = regions.map(\.id)
+        let head = ids.count == 1 ? "Region: " : "Regions: "
+        for shown in stride(from: ids.count, to: 1, by: -1) {
+            let rest = ids.count - shown
+            let line = head + ids.prefix(shown).joined(separator: ", ") + (rest > 0 ? " +\(rest) more" : "")
+            if line.count <= Self.regionsLineLimit { return line }
         }
-    }
-
-    /// A bound only against a `taken` that never says no; a folder runs out of names
-    /// to have taken long before this.
-    private static let mostCopies = 10_000
-
-    /// The lowest copy number whose output names are all still free.
-    ///
-    /// Asked once per build, for every part and the BaseCamp folder at once: the outputs
-    /// of one build must share a number, or part one could come out "-2" while part two
-    /// did not and the set would stop reading as a set.
-    ///
-    /// `taken` answers for the *other* builds in the output folder - the caller leaves
-    /// its own destination out, so rebuilding the same map on the same day still replaces
-    /// its own files rather than growing a number each time.
-    ///
-    /// - Parameter total: how many card files are written; 0 when none are.
-    func freeCopy(of total: Int, gmap: Bool = false, taken: (String) -> Bool) -> Int {
-        var copy = 1
-        while copy < Self.mostCopies {
-            var names: [String] = []
-            if total > 0 {
-                names += (1...total).map { fileName(ordinal: $0, of: total, copy: copy) }
-            }
-            if gmap { names.append(gmapName(copy: copy)) }
-            if !names.contains(where: taken) { return copy }
-            copy += 1
-        }
-        return copy
+        return head + (ids.first ?? "") + (ids.count > 1 ? " +\(ids.count - 1) more" : "")
     }
 
     /// The lines shown under Map Info, with the elevation sources the recipe names.
@@ -215,7 +183,8 @@ extension BuildRecipe {
         var lines = [
             "kmap \(Version.number), mkgmap $MKGMAP_VERSION$, built \(dateStamp)",
             "(c) OpenStreetMap contributors, ODbL",
-            "Built by kmap \(Version.number), \(dateStamp)"
+            "Built by kmap \(Version.number), \(dateStamp)",
+            regionsLine
         ]
         if contours || demLayer {
             lines.append(
@@ -238,20 +207,41 @@ extension BuildRecipe {
         return lines
     }
 
-    /// The dated folder each build writes into, so repeated builds of the same region do
-    /// not overwrite each other.
+    /// The dated folder each build writes into, named for what is in it.
     var outputFolderName: String {
         var parts: [String] = [dateStamp, slug]
+        if !productName.isEmpty { parts.append(productNameSlug) }
         parts.append(FileTools.slugify(style.id.replacingOccurrences(of: ":", with: "-")))
         if contours { parts.append("\(contourInterval)m") }
         if demLayer { parts.append("dem") }
         return parts.joined(separator: "_")
     }
 
-    /// The folder this build writes its finished maps into.
+    /// The folder this build writes into where no earlier build has it; see
+    /// `freeDestination`.
     var destinationDirectory: URL {
         outputDirectory.appendingPathComponent(outputFolderName, isDirectory: true)
     }
+
+    /// A bound for a `taken` that never says no.
+    private static let mostFolders = 10_000
+
+    /// `destinationDirectory`, or where that is `taken` the first free of "-2", "-3":
+    /// a build never writes into an earlier one's folder.
+    func freeDestination(taken: (URL) -> Bool) -> URL {
+        for copy in 1..<Self.mostFolders {
+            let name = copy == 1 ? outputFolderName : "\(outputFolderName)-\(copy)"
+            let folder = outputDirectory.appendingPathComponent(name, isDirectory: true)
+            if !taken(folder) { return folder }
+        }
+        return destinationDirectory
+    }
+
+    /// The folder a build started now would write into. Free is absent or an empty folder,
+    /// which a build that failed may leave.
+    var freeDestinationOnDisk: URL { freeDestination { !Self.isFree($0) } }
+
+    static func isFree(_ folder: URL) -> Bool { !FileTools.exists(folder) || FileTools.isEmptyFolder(folder) }
 
     /// Private scratch directory for this build, removed when it finishes.
     var workDirectory: URL {

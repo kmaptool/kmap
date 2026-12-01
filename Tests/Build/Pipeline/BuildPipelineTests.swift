@@ -262,28 +262,6 @@ final class BuildPipelineTests: XCTestCase {
             ["p1.img", "p2.img", "fresh-1.img"]
         )
     }
-
-    func testWhatAStoppedBuildLeftBesideItsOutputsIsSweptAndNotCounted() throws {
-        let folder = try scratchFolder()
-        let build = PipelineFixture.pipeline()
-        let name = build.recipe.fileName()
-        let other = build.recipe.fileName(ordinal: 1, of: 2)
-        for leftover in [name + ".partial", other + ".old", other, "notes.txt", "notes.txt.old"] {
-            try Data().write(to: folder.appendingPathComponent(leftover))
-        }
-        try Data().write(to: folder.appendingPathComponent(name))
-
-        build.removeEarlierOutputs(
-            in: folder,
-            keeping: [BuildPipeline.Output(name: name, url: folder.appendingPathComponent(name), size: 0)]
-        )
-
-        XCTAssertEqual(
-            try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(),
-            [name, "notes.txt", "notes.txt.old"],
-            "only what names an output of this map goes"
-        )
-    }
 }
 
 /// The build's bar counts only what was measured, and never goes back.

@@ -35,67 +35,52 @@ final class BuildRecipeNamesTests: RecipeTestCase {
 
     // MARK: What the finished files are called
 
-    func testAFinishedFileNamesTheRegionsThenTheDate() {
-        // The date sits immediately before the extension, so builds from one card stay
-        // distinguishable. The style and the profile are the folder's business.
+    func testAFinishedFileNamesTheMapTheMonthAndTheFamily() {
+        // The regions are listed under Map Info, the day in the folder's name.
         let made = dated(recipe([region("small-region", "Small Region")]))
-        XCTAssertEqual(made.fileName(), "kmap-small-region-2026-08-21.img")
-        XCTAssertEqual(made.dateStamp, "2026-08-21")
-        XCTAssertEqual(
-            dated(recipe([region("region-a", "A"), region("region-b", "B")])).fileName(),
-            "kmap-region-a+region-b-2026-08-21.img"
-        )
+        XCTAssertEqual(made.fileName(), "kmap-2026.08-6300.img")
+        var named = made
+        named.productName = "Lorem Ipsum Map"
+        XCTAssertEqual(named.fileName(), "lorem-ipsum-map-2026.08-6300.img")
+        XCTAssertEqual(named.gmapName, "lorem-ipsum-map-2026.08-6300.gmap")
+        // Signs and spaces in a row make 1 hyphen, and none at either end.
+        named.productName = "Lorem (Ipsum) & Co, v.1+!"
+        XCTAssertEqual(named.fileName(), "lorem-ipsum-co-v-1-2026.08-6300.img")
+        XCTAssertTrue(named.outputFolderName.contains("_lorem-ipsum-co-v-1_"), named.outputFolderName)
+        named.productName = "a _ b"
+        XCTAssertEqual(named.fileName(), "a-b-2026.08-6300.img")
+        // A set of regions names no region either.
+        let set = dated(recipe([region("region-a", "A"), region("region-b", "B"), region("region-c", "C")]))
+        XCTAssertEqual(set.fileName(), "kmap-2026.08-6300.img")
     }
 
-    func testASetNamesTwoRegionsAndCountsTheRest() {
-        let made = dated(recipe([region("a", "A"), region("b", "B"), region("c", "C")]))
-        XCTAssertEqual(made.fileName(), "kmap-a+b+1-more-2026-08-21.img")
-        // Two ids that do not fit leave one, and the count grows to match.
-        let three = dated(
-            recipe([
-                region("crimean-fed-district", "Crimea"),
-                region("north-caucasus-fed-district", "Caucasus"),
-                region("south-fed-district", "South")
-            ])
-        )
-        XCTAssertEqual(three.fileName(), "kmap-crimean-fed-district+2-more-2026-08-21.img")
+    func testTheFolderSaysTheMapsOwnName() {
+        var made = dated(recipe([region("small-region", "Small Region")]))
+        XCTAssertEqual(made.outputFolderName, "2026-08-21_small-region_borrowed_10m_dem")
+        made.productName = "Lorem Ipsum Map"
+        XCTAssertEqual(made.outputFolderName, "2026-08-21_small-region_lorem-ipsum-map_borrowed_10m_dem")
     }
 
-    func testEveryPieceOfASplitMapNamesItsPlaceBeforeTheDate() {
+    func testEveryPieceOfASplitMapNamesItsPlaceAfterTheFamily() {
         let made = dated(recipe([region("continent/large-region", "Large Region")]))
-        XCTAssertEqual(
-            made.fileName(ordinal: 1, of: 3),
-            "kmap-continent-large-region-p1-2026-08-21.img"
-        )
-        XCTAssertEqual(
-            made.fileName(ordinal: 3, of: 3),
-            "kmap-continent-large-region-p3-2026-08-21.img"
-        )
+        XCTAssertEqual(made.fileName(ordinal: 1, of: 3), "kmap-2026.08-6300-p1.img")
+        XCTAssertEqual(made.fileName(ordinal: 3, of: 3), "kmap-2026.08-6300-p3.img")
         // A single file carries no part marker at all.
-        XCTAssertEqual(
-            made.fileName(ordinal: 1, of: 1),
-            "kmap-continent-large-region-2026-08-21.img"
-        )
+        XCTAssertEqual(made.fileName(ordinal: 1, of: 1), "kmap-2026.08-6300.img")
     }
 
-    func testAnEarlierBuildsFilesAreKnownByTheirNames() {
-        let made = dated(recipe([region("crimean-fed-district", "Crimea")]))
-        for name in [
-            made.fileName(), made.fileName(ordinal: 2, of: 3), made.fileName(ordinal: 1, of: 2, copy: 4),
-            made.gmapName(), made.gmapName(copy: 2)
-        ] {
-            XCTAssertTrue(made.namesAnOutput(name), name)
-        }
-        let narrower = dated(recipe([region("crimean", "Crimea")]))
-        for name in [
-            "kmap-crimean-fed-district-2026-08-22.img",
-            // This build's own name, refused only by what follows it.
-            made.fileName() + ".partial", made.gmapName() + ".old",
-            "kmap-crimean-fed-district-2026-08-21-x.img", "my-own.img", "build-info.txt"
-        ] {
-            XCTAssertFalse(made.namesAnOutput(name), name)
-        }
-        XCTAssertFalse(narrower.namesAnOutput(made.fileName()), "another region's name only starts the same")
+    func testABuildNeverWritesIntoAnEarlierOnesFolder() {
+        // The earlier build's files stay for the user to keep or remove.
+        let made = dated(recipe([region("small-region", "Small Region")]))
+        let first = made.destinationDirectory
+        XCTAssertEqual(made.freeDestination { _ in false }, first)
+        let second = made.freeDestination { $0 == first }
+        XCTAssertEqual(second.lastPathComponent, made.outputFolderName + "-2")
+        let third = made.freeDestination { $0 == first || $0 == second }
+        XCTAssertEqual(third.lastPathComponent, made.outputFolderName + "-3")
+        XCTAssertEqual(third.deletingLastPathComponent(), first.deletingLastPathComponent())
+        // A gap is taken before the next number.
+        XCTAssertEqual(made.freeDestination { $0 == first || $0 == third }, second)
     }
 
     // MARK: What the map says about itself
@@ -180,180 +165,113 @@ final class BuildRecipeNamesTests: RecipeTestCase {
         XCTAssertTrue(made.copyrightLines.contains { $0.hasPrefix("Elevation:") })
     }
 
-    // MARK: What fits in an img header
+    // MARK: What the receiver lists the map as
 
-    func testTheHeaderDescriptionNeverReachesGarminsLimit() {
-        // mkgmap rejects a description past 50 characters, and only once every tile is
-        // compiled.
-        var made = dated(
-            recipe([
-                region("neighbour-region", "Neighbour Region"),
-                region("antimeridian-region", "Antimeridian Region"),
-                region("small-region", "Small Region")
-            ])
-        )
-        XCTAssertEqual(made.mapName.count, 54, made.mapName)
-        XCTAssertLessThanOrEqual(
-            made.headerDescription.count,
-            BuildRecipe.headerDescriptionLimit
-        )
-
-        // And for an id of any length at all.
-        made = dated(recipe([region(String(repeating: "very-long-region-", count: 20), "X")]))
-        XCTAssertLessThanOrEqual(
-            made.headerDescription.count,
-            BuildRecipe.headerDescriptionLimit
-        )
-    }
-
-    func testTheHeaderDescriptionCarriesTheRegionIdsNotTheirNames() {
-        // An id is ASCII whatever the code page; the names live on in `mapName`.
-        let made = dated(
-            recipe([
-                region("neighbour-region", "Neighbour Region"),
-                region("small-region", "Small Region")
-            ])
-        )
-        XCTAssertEqual(made.headerDescription, "kmap 2026-08, neighbour-region and small-region")
-        XCTAssertFalse(made.headerDescription.contains("Neighbour"), made.headerDescription)
-    }
-
-    func testTheDeviceCardReadsTheRegionsEverywhere() {
+    func testTheTitleIsTheNameTheMonthAndTheFamily() {
         // A receiver lists the map by its family name and leads its card with the img
-        // description: the same words, so the map is recognisable in either place.
-        let made = dated(recipe([region("a", "A"), region("b", "B")]))
-        XCTAssertEqual(made.deviceTitle, "kmap 2026-08, a and b")
-        XCTAssertEqual(made.headerDescription, "kmap 2026-08, a and b")
-        XCTAssertEqual(made.familyName, "kmap 2026-08, a and b")
-        // The series name repeats the device title, since a receiver displays it only when
-        // short; the region names stay in `mapName` for the interface.
+        // description: the same words in either place.
+        var made = dated(recipe([region("a", "A"), region("b", "B")]))
+        XCTAssertEqual(made.deviceTitle, "kmap 2026.08 6300")
+        XCTAssertEqual(made.headerDescription, made.deviceTitle)
+        XCTAssertEqual(made.familyName, made.deviceTitle)
         XCTAssertEqual(made.seriesName, made.deviceTitle)
+        made.productName = "Lorem Ipsum Map"
+        made.familyID = 6311
+        XCTAssertEqual(made.deviceTitle, "Lorem Ipsum Map 2026.08 6311")
+        // The region names stay in `mapName` for the interface.
         XCTAssertEqual(made.mapName, "A and B")
     }
 
-    func testTheFamilyNameIsASCIIAndShortWhateverTheRegions() {
-        // A name outside the map's code page would reach the receiver as question marks;
-        // the ids never leave ASCII. Fitted, so a set of long ids does not run on.
-        let french = dated(recipe([region("polynesie-francaise", "Polynésie française (French Polynesia)")]))
-        XCTAssertEqual(french.familyName, "kmap 2026-08, polynesie-francaise")
-        let many = dated(
-            recipe([
-                region("saint-helena-ascension-and-tristan-da-cunha", "Saint Helena"),
-                region("ireland-and-northern-ireland", "Ireland"),
-                region("north-caucasus-fed-district", "North Caucasus")
-            ])
+    func testTheLongestNameKeepsTheTitleInsideGarminsLimit() {
+        // mkgmap rejects a description past 50 characters, and only once every tile is
+        // compiled.
+        var made = dated(recipe([region("a", "A")]))
+        made.productName = String(repeating: "x", count: BuildRecipe.productNameLimit)
+        made.familyID = BuildRecipe.familyIDRange.upperBound
+        XCTAssertTrue(BuildRecipe.isProductName(made.productName))
+        XCTAssertLessThanOrEqual(made.headerDescription.count, BuildRecipe.headerDescriptionLimit)
+    }
+
+    func testAMapNameIsPrintableASCIIWithinTheLimit() {
+        // mkgmap writes the header in ASCII: a transliteration could run past the limit.
+        for name in ["", "Lorem Ipsum Map", "A", "Map (2), v.1 & more", String(repeating: "x", count: 30)] {
+            XCTAssertTrue(BuildRecipe.isProductName(name), name)
+        }
+        for name in [
+            String(repeating: "x", count: 31), "Карта", "café", " Map", "Map ", "---", "Map\tname", " ",
+            // Quoting on a Windows command line, or a terminal acting on it.
+            "Map \"x\"", "a\\b", "50%", "a$b", "Map\u{1B}[31m"
+        ] {
+            XCTAssertFalse(BuildRecipe.isProductName(name), name)
+        }
+    }
+
+    func testARefusalSaysTheLimitAndNeverRepeatsWhatWasTyped() throws {
+        let poem = String(repeating: "Lorem ipsum dolor sit amet ", count: 20)
+        let long = try XCTUnwrap(BuildRecipe.productNameRefusal(poem))
+        XCTAssertTrue(long.contains("is \(poem.count) characters long"), long)
+        XCTAssertTrue(long.contains("the limit is \(BuildRecipe.productNameLimit)"), long)
+        XCTAssertFalse(long.contains("Lorem"), long)
+        let escape = try XCTUnwrap(BuildRecipe.productNameRefusal("Map\u{1B}[31m"))
+        XCTAssertTrue(escape.contains("U+001B"), escape)
+        XCTAssertFalse(escape.contains("\u{1B}"), escape)
+        // 1 code, however many marks a character carries.
+        let marks = try XCTUnwrap(
+            BuildRecipe.productNameRefusal("a" + String(repeating: "\u{0301}", count: 10_000))
         )
-        XCTAssertLessThanOrEqual(many.familyName.count, BuildRecipe.headerDescriptionLimit)
-        XCTAssertTrue(many.familyName.hasPrefix("kmap 2026-08, saint-helena"), many.familyName)
-        XCTAssertTrue(many.familyName.allSatisfy(\.isASCII))
+        XCTAssertLessThan(marks.count, 200, marks)
+        XCTAssertEqual(BuildRecipe.productNameRefusal("---"), "needs a letter or a digit")
+        XCTAssertNil(BuildRecipe.productNameRefusal("Lorem Ipsum Map"))
     }
 
-    func testATitleKeepsTheMonthAndTheCountAndCutsAnIdOnlyAtAHyphen() {
-        // The one id past 36 characters in the Geofabrik index, alone and with company.
-        let long = "saint-helena-ascension-and-tristan-da-cunha"
-        let alone = dated(recipe([region(long, "A")]))
-        XCTAssertEqual(alone.deviceTitle, "kmap 2026-08, saint-helena-ascension-and-tristan")
-        let three = dated(recipe([region(long, "A"), region("b", "B"), region("c", "C")]))
-        XCTAssertEqual(three.deviceTitle, "kmap 2026-08, saint-helena-ascension and 2 more")
-        XCTAssertLessThanOrEqual(three.deviceTitle.count, BuildRecipe.headerDescriptionLimit)
-    }
-
-    func testATitleThatDoesNotFitNamesOneRegionAndCountsTheRest() {
-        // Two ids where they fit, else one and a count, rather than a cut through a word.
-        let three = dated(
+    func testTheTitleLeavesTheRegionsToMapInfo() {
+        let made = dated(
             recipe([
                 region("crimean-fed-district", "Crimea"),
                 region("south-fed-district", "South"),
                 region("north-caucasus-fed-district", "Caucasus")
             ])
         )
-        XCTAssertEqual(three.deviceTitle, "kmap 2026-08, crimean-fed-district and 2 more")
-        // Two long ids do not fit either; two short ones do.
-        let twoLong = dated(
-            recipe([
-                region("crimean-fed-district", "Crimea"),
-                region("south-fed-district", "South")
-            ])
+        XCTAssertFalse(made.deviceTitle.contains("crimean"), made.deviceTitle)
+        XCTAssertTrue(
+            made.copyrightLines.contains(
+                "Regions: crimean-fed-district, south-fed-district, north-caucasus-fed-district"
+            )
         )
-        XCTAssertEqual(twoLong.deviceTitle, "kmap 2026-08, crimean-fed-district and 1 more")
-        let two = dated(recipe([region("crimean-fed-district", "Crimea"), region("kuban", "Kuban")]))
-        XCTAssertEqual(two.deviceTitle, "kmap 2026-08, crimean-fed-district and kuban")
     }
 
-    func testFittingCutsAtAWordWhereThatLeavesSomethingToRead() {
-        XCTAssertEqual(BuildRecipe.fitted("short", to: 20), "short")
-        XCTAssertEqual(BuildRecipe.fitted("exactly twenty chars", to: 20), "exactly twenty chars")
-        // Past the limit, back to the last word.
-        XCTAssertEqual(BuildRecipe.fitted("one two three four five", to: 20), "one two three four")
+    func testMapInfoNamesEveryRegionThatFitsAndCountsTheRest() {
+        XCTAssertEqual(dated(recipe([region("a", "A")])).regionsLine, "Region: a")
+        let many = dated(recipe((1...20).map { region("region-number-\($0)", "R\($0)") }))
+        let line = many.regionsLine
+        XCTAssertLessThanOrEqual(line.count, BuildRecipe.regionsLineLimit)
+        XCTAssertTrue(line.hasPrefix("Regions: region-number-1, region-number-2, "), line)
+        XCTAssertTrue(line.hasSuffix(" more"), line)
+        let named = line.dropFirst("Regions: ".count).split(separator: ",").count
+        XCTAssertTrue(line.hasSuffix(" +\(20 - named) more"), line)
+        // The first is named whole, however long.
+        let long = String(repeating: "very-long-region-", count: 6)
+        let alone = dated(recipe([region(long, "L"), region("b", "B")])).regionsLine
+        XCTAssertEqual(alone, "Regions: \(long) +1 more")
     }
 
-    func testFittingDoesNotCutAWholeNameBackToItsFirstWord() {
-        // Cutting at the only space would leave one character, so the word is cut through.
-        let fitted = BuildRecipe.fitted("A ratherlongsinglewordnamethatgoesonandon", to: 20)
-        XCTAssertEqual(fitted.count, 20)
-        XCTAssertTrue(fitted.hasPrefix("A rather"), fitted)
-    }
+    // MARK: A build again
 
-    // MARK: The file name is bounded too
-
-    func testAFileNameStopsGrowingWithTheRegionsInIt() {
-        // Past the limit the slug is cut at a region boundary, so a name stays a name.
-        let made = dated(
-            recipe([
-                region("saint-helena-ascension-and-tristan-da-cunha", "A"),
-                region("ireland-and-northern-ireland", "B")
-            ])
-        )
-        XCTAssertEqual(
-            made.fileName(),
-            "kmap-saint-helena-ascension-and-tristan-da+1-more-2026-08-21.img"
-        )
-        XCTAssertLessThanOrEqual(made.fileName().count, 5 + BuildRecipe.fileNamePartLimit + 11 + 4)
-        // One id past the limit on its own is cut at a hyphen instead.
-        let long = dated(recipe([region(String(repeating: "very-long-region-", count: 5), "C")]))
-        XCTAssertTrue(long.fileName().hasPrefix("kmap-very-long-region-very-long-region-"), long.fileName())
-        XCTAssertLessThanOrEqual(long.fileName().count, 5 + BuildRecipe.fileNamePartLimit + 11 + 4)
-    }
-
-    // MARK: Two builds must not come out as one file
-
-    func testASecondBuildOfTheSameNameGetsANumberRatherThanTheSameFile() {
-        // Monaco and Andorra in one style on one day made the same file name, and the
-        // second copied to a device silently replaced the first. The name counts ground
-        // rather than naming the region - that stays - so a taken name gains "-2".
-        let made = dated(recipe([region("region-a", "Region A")]))
-        let base = made.fileName()
-        XCTAssertTrue(base.hasSuffix("-2026-08-21.img"), base)
-        XCTAssertEqual(
-            made.fileName(copy: 2),
-            base.replacingOccurrences(of: ".img", with: "-2.img")
-        )
-        XCTAssertEqual(
-            made.fileName(copy: 3),
-            base.replacingOccurrences(of: ".img", with: "-3.img")
-        )
-        XCTAssertEqual(made.fileName(copy: 1), base, "the first build carries no number")
-    }
-
-    func testEveryPartOfABuildCarriesTheSameNumber() {
-        // Part one as "-2" beside an unnumbered part two would stop reading as a set.
-        let made = dated(recipe([region("region-a", "Region A")]))
-        XCTAssertTrue(made.fileName(ordinal: 1, of: 2, copy: 2).contains("-p1-"))
-        XCTAssertTrue(made.fileName(ordinal: 1, of: 2, copy: 2).hasSuffix("-2.img"))
-        XCTAssertTrue(made.fileName(ordinal: 2, of: 2, copy: 2).hasSuffix("-2.img"))
-    }
-
-    func testTheFreeNumberIsTheFirstOneNothingIsUsing() {
-        let made = dated(recipe([region("region-a", "Region A")]))
-        XCTAssertEqual(
-            made.freeCopy(of: 1) { _ in false },
-            1,
-            "an empty folder needs no number at all"
-        )
-        let base = made.fileName()
-        XCTAssertEqual(made.freeCopy(of: 1) { $0 == base }, 2)
-        let second = made.fileName(copy: 2)
-        XCTAssertEqual(made.freeCopy(of: 1) { $0 == base || $0 == second }, 3)
+    /// A card holds 1 file of a map: the same map built again that month has the same
+    /// file names, whatever the day, so the newer file takes the older one's place.
+    func testTheSameMapBuiltAgainThatMonthMakesTheSameFileNames() {
+        var first = dated(recipe([region("region-a", "Region A")]))
+        var again = first
+        again.startedOn = first.startedOn.addingTimeInterval(3 * 86_400)
+        XCTAssertNotEqual(first.outputFolderName, again.outputFolderName, "another day, another folder")
+        XCTAssertEqual(first.fileName(), again.fileName())
+        XCTAssertEqual(first.fileName(ordinal: 2, of: 3), again.fileName(ordinal: 2, of: 3))
+        XCTAssertEqual(first.gmapName, again.gmapName)
+        // Another name or family id is another map.
+        again.familyID = first.familyID + 1
+        XCTAssertNotEqual(first.fileName(), again.fileName())
+        first.productName = "Lorem Ipsum Map"
+        XCTAssertNotEqual(first.fileName(), dated(recipe([region("region-a", "Region A")])).fileName())
     }
 
     func testTheVersionIsTheBuildMonthInHundredths() {
@@ -365,41 +283,7 @@ final class BuildRecipeNamesTests: RecipeTestCase {
 
     func testTheBaseCampFolderIsNamedLikeASingleCardFile() {
         let made = dated(recipe([region("region-a", "Region A")]))
-        XCTAssertEqual(made.gmapName(), "kmap-region-a-2026-08-21.gmap")
-        XCTAssertEqual(made.gmapName(copy: 2), "kmap-region-a-2026-08-21-2.gmap")
-    }
-
-    func testTheBaseCampFolderSharesTheCopyNumberWithTheCardFiles() {
-        let made = dated(recipe([region("region-a", "Region A")]))
-        let folder = made.gmapName()
-        // A taken folder name moves the card files along with it, and the other way round.
-        XCTAssertEqual(made.freeCopy(of: 1, gmap: true) { $0 == folder }, 2)
-        XCTAssertEqual(made.freeCopy(of: 1, gmap: false) { $0 == folder }, 1)
-        // No card files at all: only the folder's name is asked about.
-        XCTAssertEqual(made.freeCopy(of: 0, gmap: true) { $0 == made.fileName() }, 1)
-    }
-
-    func testOnePartTakenBumpsTheWholeSet() {
-        // The parts share a number, so one collision moves them all.
-        let made = dated(recipe([region("region-a", "Region A")]))
-        let partTwo = made.fileName(ordinal: 2, of: 2)
-        let copy = made.freeCopy(of: 2) { $0 == partTwo }
-        XCTAssertEqual(copy, 2)
-    }
-
-    func testTheCutFallsAtAHyphenSoTheNamesStayWhole() {
-        // The header cut at a word; a slug's words are joined by hyphens.
-        XCTAssertEqual(
-            BuildRecipe.fitted(
-                "parent-region-child-region-small-region",
-                to: 32,
-                breakingOn: "-"
-            ),
-            "parent-region-child-region"
-        )
-        XCTAssertEqual(
-            BuildRecipe.fitted("short-name", to: 32, breakingOn: "-"),
-            "short-name"
-        )
+        XCTAssertEqual(made.gmapName, "kmap-2026.08-6300.gmap")
+        XCTAssertEqual(made.gmapName.dropLast(5), made.fileName().dropLast(4))
     }
 }

@@ -36,22 +36,22 @@ final class LibraryScanTests: XCTestCase {
     func testABaseCampFolderIsListedBesideTheCardFile() async throws {
         let build = root.appendingPathComponent("2026-09-28_monaco", isDirectory: true)
         try FileManager.default.createDirectory(
-            at: build.appendingPathComponent("kmap-monaco-2026-09-28.gmap/Product1", isDirectory: true),
+            at: build.appendingPathComponent("kmap-2026.09-6300.gmap/Product1", isDirectory: true),
             withIntermediateDirectories: true
         )
-        try FileTools.write(Data("img".utf8), to: build.appendingPathComponent("kmap-monaco-2026-09-28.img"))
+        try FileTools.write(Data("img".utf8), to: build.appendingPathComponent("kmap-2026.09-6300.img"))
         try FileTools.write(Data("notes".utf8), to: build.appendingPathComponent("build-info.txt"))
 
         let text = drawn(LibraryScreen())
-        XCTAssertTrue(text.contains("2026-09-28_monaco/kmap-monaco-2026-09-28.img"), text)
-        XCTAssertTrue(text.contains("2026-09-28_monaco/kmap-monaco-2026-09-28.gmap"), text)
+        XCTAssertTrue(text.contains("2026-09-28_monaco/kmap-2026.09-6300.img"), text)
+        XCTAssertTrue(text.contains("2026-09-28_monaco/kmap-2026.09-6300.gmap"), text)
         XCTAssertFalse(text.contains("build-info.txt"), "the manifest is not a map")
         XCTAssertFalse(text.contains("Product1"), "a folder is one map, not its parts")
     }
 
     /// A BaseCamp map is a folder, and its size is what the folder holds.
     func testABaseCampFolderWeighsWhatItHolds() async throws {
-        let bundle = root.appendingPathComponent("2026-09-28_monaco/kmap-monaco-2026-09-28.gmap", isDirectory: true)
+        let bundle = root.appendingPathComponent("2026-09-28_monaco/kmap-2026.09-6300.gmap", isDirectory: true)
         let product = bundle.appendingPathComponent("Product1", isDirectory: true)
         try FileManager.default.createDirectory(at: product, withIntermediateDirectories: true)
         try FileTools.write(Data(repeating: 1, count: 3_000_000), to: product.appendingPathComponent("tiles.img"))
@@ -61,7 +61,7 @@ final class LibraryScanTests: XCTestCase {
 
     /// Deleting a map asks y or n, as everywhere else; another key leaves the question.
     func testDeletingAMapAsksYesOrNo() async throws {
-        let map = root.appendingPathComponent("kmap-monaco.img")
+        let map = root.appendingPathComponent("kmap-2026.09-6300.img")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try FileTools.write(Data("img".utf8), to: map)
         let screen = LibraryScreen()

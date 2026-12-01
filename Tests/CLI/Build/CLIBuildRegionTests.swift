@@ -18,6 +18,25 @@ final class CLIBuildRegionTests: XCTestCase {
         XCTAssertFalse(said.contains("is a second"), said)
     }
 
+    /// An unquoted map name leaves its later words alone; they are not a second region.
+    func testAnUnquotedMapNameIsSaidToWantQuotes() throws {
+        for arguments in [
+            ["austria", "--map-name", "Dolor", "Sit", "Amet"],
+            ["austria", "--map-name=Dolor", "Sit"],
+            ["--map-name", "Dolor", "Sit", "austria"]
+        ] {
+            let said = try XCTUnwrap(refusal(arguments))
+            XCTAssertTrue(said.contains("goes in quotes"), "\(arguments): \(said)")
+            XCTAssertFalse(said.contains("Sit"), "what was typed is not repeated: \(said)")
+        }
+        // The words may be regions as well: both ways out are said.
+        let either = try XCTUnwrap(refusal(["--map-name=Lorem", "austria", "germany"]))
+        XCTAssertTrue(either.contains("goes in quotes") && either.contains("joined with +"), either)
+        XCTAssertNil(refusal(["austria", "--map-name", "Lorem"]))
+        let regions = try XCTUnwrap(refusal(["austria", "germany", "--map-name=Lorem"]))
+        XCTAssertTrue(regions.contains("\"germany\" is a second"), regions)
+    }
+
     func testASecondRegionIsSaidToBeOne() throws {
         let said = try XCTUnwrap(refusal(["austria", "germany"]))
         XCTAssertTrue(said.contains("\"germany\" is a second"), said)

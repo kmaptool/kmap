@@ -153,6 +153,18 @@ extension CLI {
             return ids
         }
 
+        /// `--map-name`: the map's name, empty for the default. Nil where the flag is absent
+        /// or refused.
+        mutating func productName() -> String? {
+            guard let raw = flags.value("map-name") else { return nil }
+            let name = BuildRecipe.storedProductName(raw)
+            if let refusal = BuildRecipe.productNameRefusal(name) {
+                refused.append("--map-name \(refusal)")
+                return nil
+            }
+            return name
+        }
+
         /// `--style`: a style the catalog knows, or nil where the flag is absent.
         mutating func style(in catalog: StyleCatalog) -> MapStyle? {
             guard let id = flags.value("style") else { return nil }

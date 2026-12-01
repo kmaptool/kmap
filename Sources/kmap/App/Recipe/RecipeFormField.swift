@@ -4,7 +4,7 @@ extension RecipeForm {
     enum Field: Int, CaseIterable {
         case profile
         case style, contours, interval, dem, fixSummits, demSource, zoomPlan, language, codePage,
-            familyID
+            productName, familyID
         case routable, healRoads, index, houseNumbers, sea, descriptions
         case customPOIs, hide
         case format, splitMode, parts, output
@@ -23,6 +23,7 @@ extension RecipeForm {
             case .zoomPlan: return t("Zoom plan")
             case .language: return t("Labels")
             case .codePage: return t("Code page")
+            case .productName: return t("Map name")
             case .familyID: return t("Family id")
             case .routable: return t("Routable")
             case .healRoads: return t("Repair road ends")

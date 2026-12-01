@@ -133,6 +133,11 @@ extension RecipeForm {
         case .language:
             return (LabelLanguage.all.first { $0.tagList == recipe.nameTagList } ?? .local).name
         case .codePage: return RecipeForm.codePageLabel(recipe.codePage)
+        case .productName:
+            if editing == .productName {
+                return draft + "▏  " + "\(draft.count)/\(BuildRecipe.productNameLimit)"
+            }
+            return recipe.shownProductName
         case .familyID: return "\(recipe.familyID)  ·  " + t("tiles from %d", recipe.mapIDBase)
         case .routable: return onOff(recipe.routable)
         case .healRoads:
@@ -170,7 +175,7 @@ extension RecipeForm {
             guard mode == .build else { return tn("%d file(s)", n) }
             let axis = SplitAxis.best(for: recipe.coverage)
             return "\(n) · \(recipe.partNames(count: n, axis: axis).joined(separator: ", "))"
-        case .output: return editingOutput ? outputDraft + "▏" : Paths.display(recipe.outputDirectory)
+        case .output: return editing == .output ? draft + "▏" : Paths.display(recipe.outputDirectory)
         case .build, .save: return ""
         }
     }

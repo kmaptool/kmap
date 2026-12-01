@@ -378,6 +378,7 @@ of range, stops the build instead of silently replacing it with a default value.
 | `--labels=<language>` | which OSM name tag to label with: `local`, `ru` or `en` |
 | `--code-page=<n>` | which alphabet the map keeps, a number or `auto` — see *Good to know* |
 | `--family-id=<n>` | Garmin family id; two maps with the same id hide each other |
+| `--map-name=<text>` | map name on the device and in file names: up to 30 Latin letters, digits, spaces and `- _ . , ' ( ) & + !`. Default `kmap` |
 | `--route`, `--no-route` | routing data |
 | `--repair-ends`, `--no-repair-ends` | fills gaps OSM left between road ends |
 | `--repair-radius=<m>` | how far apart two ends may be and still get joined. Default 5 |
@@ -586,6 +587,13 @@ A new map can be found in `~/kmap`, in a folder named for the build date: a sing
 file, or several ones if the map was split into parts. Copy them all to the `Garmin`
 folder on the device or its memory card. No renaming needed. If you built a `.gpi` with
 descriptions, put it to `Garmin/POI`.
+
+The device lists the map as `kmap 2026.12 6300`: its name, build month and family id.
+The file is named the same way: `kmap-2026.12-6300.img`. The regions are listed under
+Map Info.
+
+Each build is written to a folder of its own. If the folder exists, `-2`, `-3` and so on
+is added to its name. Earlier builds are not deleted.
 
 ## Installing a map in BaseCamp
 

@@ -88,7 +88,7 @@ final class ProfileEditScreenTests: XCTestCase {
         let alps = profile(BuildChoices())
         let screen = ProfileEditScreen(profile: alps, settings: ctx.settings, hasSeamPatch: false)
         screen.tick(ctx)
-        for _ in 0..<9 { _ = screen.handle(.down, ctx: ctx) }
+        for _ in 0..<10 { _ = screen.handle(.down, ctx: ctx) }
         _ = screen.handle(.right, ctx: ctx)
         _ = screen.handle(.up, ctx: ctx)
         _ = screen.handle(.up, ctx: ctx)

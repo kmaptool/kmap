@@ -81,6 +81,7 @@ final class ProfileStoreTests: XCTestCase {
         choices.splitMode = "custom"
         choices.parts = 3
         choices.format = OutputFormat.both.rawValue
+        choices.productName = "Lorem Ipsum Map"
 
         var map = recipe()
         map.apply(choices, style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
@@ -323,6 +324,23 @@ final class ProfileStoreTests: XCTestCase {
         }
         let kept = try JSONDecoder().decode(BuildChoices.self, from: Data(#"{"contourInterval": 25}"#.utf8))
         XCTAssertEqual(kept.contourInterval, 25)
+    }
+
+    /// The map name travels with the profile; a hand-edited one the header cannot hold
+    /// reads as the default.
+    func testAProfileCarriesTheMapNameAndDropsOneTheHeaderCannotHold() throws {
+        var choices = BuildChoices()
+        choices.productName = "Lorem Ipsum Map"
+        var map = recipe()
+        map.apply(choices, style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
+        XCTAssertEqual(map.productName, "Lorem Ipsum Map")
+        XCTAssertEqual(map.choices.productName, "Lorem Ipsum Map")
+        let saved = try JSONDecoder().decode(BuildChoices.self, from: JSONEncoder().encode(choices))
+        XCTAssertEqual(saved.productName, "Lorem Ipsum Map")
+        let edited = try JSONDecoder().decode(BuildChoices.self, from: Data(#"{"productName": "Карта"}"#.utf8))
+        XCTAssertEqual(edited.productName, "")
+        let byName = try JSONDecoder().decode(BuildChoices.self, from: Data(#"{"productName": " kmap "}"#.utf8))
+        XCTAssertEqual(byName.productName, "", "the default by its own name")
     }
 
     /// A new machine or a new profile takes Copernicus for elevation; a profile that has

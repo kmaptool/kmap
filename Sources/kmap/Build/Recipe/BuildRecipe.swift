@@ -104,6 +104,9 @@ struct BuildRecipe {
     static let reservedFamilyIDs: Set<Int> = [6324]
     var familyID: Int = BuildRecipe.defaultFamilyID
 
+    /// What the map is called on the receiver and in its file names. Empty is "kmap".
+    var productName: String = ""
+
     /// Tile ids are `familyID x 10000 + n`, the convention Garmin's own products follow.
     /// Distinct per map, so two maps never claim the same tiles.
     var mapIDBase: Int { familyID * 10000 + 1 }

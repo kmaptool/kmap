@@ -207,7 +207,8 @@ final class LanguageTests: XCTestCase {
             made.levels.levels, made.levels.overviewLevels,
             made.descriptions.tag ?? "-",
             made.partNames(count: 2, axis: .longitude).joined(separator: ","),
-            "\(made.familyID)", "\(made.codePage)", "\(made.mapIDBase)"
+            "\(made.familyID)", "\(made.codePage)", "\(made.mapIDBase)",
+            made.fileName(), made.regionsLine
         ]
     }
 

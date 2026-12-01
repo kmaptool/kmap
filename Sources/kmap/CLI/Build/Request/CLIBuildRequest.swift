@@ -16,6 +16,7 @@ extension CLI {
         let contourInterval: Int
         let maxNodesPerTile: Int
         let familyID: Int?
+        let productName: String
         let heapGB: Int?
         let connections: Int?
         let repairRadius: Double?
@@ -46,6 +47,7 @@ extension CLI {
             contourInterval = asked.number("interval", in: BuildOptions.contourInterval) ?? choices.contourInterval
             maxNodesPerTile = asked.number("max-nodes", in: BuildOptions.nodesPerTile) ?? settings.maxNodesPerTile
             familyID = asked.number("family-id", in: BuildOptions.familyID)
+            productName = asked.productName() ?? choices.productName
             let split = Self.splitMode(&asked, choices: choices, parts: parts)
             format = Self.outputFormat(&asked, choices: choices)
             overlap = Self.overlaps(&asked, choices: choices)
@@ -94,6 +96,7 @@ extension CLI {
                 downloadConnections: connections ?? settings.downloadConnections
             )
             recipe.healRadius = repairRadius ?? recipe.healRadius
+            recipe.productName = productName
             recipe.startedOn = Date()
             recipe.theme = drawn.theme
             recipe.format = format

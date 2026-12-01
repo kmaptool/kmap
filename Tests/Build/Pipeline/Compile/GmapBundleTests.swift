@@ -183,11 +183,20 @@ final class GmapBundleTests: XCTestCase {
     // MARK: Finding what mkgmap wrote
 
     func testTheFolderIsFoundBesideTheIndexFiles() throws {
-        _ = try folder("out/kmap 2026-09, here.gmap")
+        _ = try folder("out/kmap 2026.09 6307.gmap")
         try FileTools.write(Data("x".utf8), to: scratch.appendingPathComponent("out/63070000.mdx"))
         XCTAssertEqual(
             BuildPipeline.gmapFolder(in: scratch.appendingPathComponent("out"))?.lastPathComponent,
-            "kmap 2026-09, here.gmap"
+            "kmap 2026.09 6307.gmap"
+        )
+    }
+
+    /// mkgmap names the folder by the map's title, and a name may start with a dot.
+    func testAFolderNamedFromADotIsFoundToo() throws {
+        _ = try folder("out/.5 Lorem 2026.09 6307.gmap")
+        XCTAssertEqual(
+            BuildPipeline.gmapFolder(in: scratch.appendingPathComponent("out"))?.lastPathComponent,
+            ".5 Lorem 2026.09 6307.gmap"
         )
     }
 
@@ -197,15 +206,6 @@ final class GmapBundleTests: XCTestCase {
         XCTAssertEqual(
             BuildPipeline.gmapFolder(in: scratch.appendingPathComponent("out"))?.lastPathComponent,
             "here.gmap"
-        )
-    }
-
-    /// A family name naming 2 US states has 2 slashes, which mkgmap takes for folders.
-    func testTheFolderIsFoundUnderTheFoldersASlashMakes() throws {
-        _ = try folder("out/kmap 2026-10, us/georgia and us/alabama.gmap")
-        XCTAssertEqual(
-            BuildPipeline.gmapFolder(in: scratch.appendingPathComponent("out"))?.lastPathComponent,
-            "alabama.gmap"
         )
     }
 

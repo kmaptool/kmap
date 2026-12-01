@@ -138,7 +138,7 @@ extension RecipeForm {
                 )
                 return .none
             }
-        case .style, .familyID, .hide, .output, .build, .save:
+        case .style, .productName, .familyID, .hide, .output, .build, .save:
             return nil
         }
     }

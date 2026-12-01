@@ -61,6 +61,9 @@ extension BuildPipeline {
         guard BuildRecipe.familyIDRange.contains(recipe.familyID) else {
             throw BuildError.familyIDOutOfRange(recipe.familyID)
         }
+        guard BuildRecipe.isProductName(recipe.productName) else {
+            throw BuildError.badProductName
+        }
         let unknown = recipe.unknownElevationSources
         guard unknown.isEmpty else { throw BuildError.unknownElevationSource(unknown.joined(separator: ", ")) }
         keepFamilyID()
@@ -119,7 +122,7 @@ extension BuildPipeline {
                     + " Set 1251 if this region's names are in Cyrillic."
             )
         }
-        log.append("product: family \(recipe.familyID) · tiles from \(recipe.mapIDBase)")
+        log.append("product: \(recipe.deviceTitle) · tiles from \(recipe.mapIDBase)")
         log.append(
             "options: contours=\(recipe.contours ? "\(recipe.contourInterval) m" : "off")"
                 + "  dem=\(recipe.demLayer ? "on" : "off")"
@@ -130,7 +133,7 @@ extension BuildPipeline {
         }
         log.append("levels:  \(recipe.levels.name) — \(recipe.levels.levels)")
         log.append("work:    \(Paths.display(workDirectory))")
-        log.append("output:  \(recipe.splitMode.label) → \(Paths.display(recipe.destinationDirectory))")
+        log.append("output:  \(recipe.splitMode.label) → \(Paths.display(recipe.freeDestinationOnDisk))")
     }
 
     /// Nothing else removes these parts; a half-fetched data pack in tools is the largest.

@@ -4,6 +4,9 @@ import Foundation
 /// offers has an equivalent here. The order is fixed: read the profile, let the flags
 /// override it, refuse everything wrong at once, then hand a recipe to the pipeline.
 extension CLI {
+    /// Said of words left standing alone on a line that names a map.
+    static let mapNameHint = "a map name with spaces goes in quotes, as --map-name=\"Lorem Ipsum Map\""
+
     static func regionRefusal(_ flags: Flags, arguments: [String]) -> String? {
         guard flags.positionals.count != 1 else { return nil }
         guard let second = flags.positionals.dropFirst().first else {
@@ -21,6 +24,15 @@ extension CLI {
             if valuedOnlyAfterEquals.map({ "--" + $0 }).contains(before) {
                 return "\"\(word)\" follows \(before), which takes a value only after =,"
                     + " as \(before)=\(word); several regions are joined with +"
+            }
+        }
+        // An unquoted map name leaves its later words standing alone after its first.
+        for (at, word) in arguments.enumerated().dropFirst() where flags.positionals.contains(word) {
+            var back = at - 1
+            while back > 0, flags.positionals.contains(arguments[back]) { back -= 1 }
+            // `back` is the name's first word: after =, or after the flag.
+            if arguments[back].hasPrefix("--map-name=") || (back > 0 && arguments[back - 1] == "--map-name") {
+                return mapNameHint + "; several regions are joined with +"
             }
         }
         return "build takes one region id, and \"\(second)\" is a second;"
@@ -87,6 +99,6 @@ extension CLI {
         let interrupts = watchInterrupts { pipeline.cancel() }
         defer { interrupts.stop() }
         pipeline.start()
-        return await follow(pipeline, landingIn: recipe.destinationDirectory)
+        return await follow(pipeline)
     }
 }
