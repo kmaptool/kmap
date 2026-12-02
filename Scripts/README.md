@@ -105,8 +105,7 @@ architecture it has.
 ## Icons
 
 One drawing in `Assets/app-icon/`, in the form each platform asks for, and a simpler one
-of it for 32 px and under. `Scripts/app-icon.sh` rebuilds the rest from the 2. Every script
-works without them.
+of it for 32 px and under. Every script works without them.
 
 | file | used as |
 |---|---|
