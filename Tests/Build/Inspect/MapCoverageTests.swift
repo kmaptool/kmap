@@ -149,6 +149,18 @@ final class MapCoverageTests: XCTestCase {
         XCTAssertTrue(report!.holes.allSatisfy { $0.lat > 1 && $0.lon > 1 })
     }
 
+    func testTheGroundBetweenFarPartsIsNoHoleButAMissingTileOfAPartIs() {
+        let far = [tile("a", 0, 0, 1, 1), tile("b", 0, 1, 1, 2), tile("c", 4, 60, 5, 61), tile("d", 4, 61, 5, 62)]
+        XCTAssertEqual(MapCoverage.parts(of: far).map { $0.map(\.name) }, [["a", "b"], ["c", "d"]])
+        let whole = MapCoverage.check(far, step: 0.25)
+        XCTAssertEqual(whole?.holes.count, 0)
+        XCTAssertEqual(whole?.sampled, 64)
+        XCTAssertEqual(whole?.maxLon, 62, "the frame is still the whole map's")
+        let missing = MapCoverage.check(far + [tile("e", 5, 60, 6, 61)], step: 0.25)
+        XCTAssertEqual(missing?.holes.count, 16)
+        XCTAssertEqual(missing?.holes.allSatisfy { $0.lat > 5 && $0.lon > 61 }, true)
+    }
+
     /// Fiji: the planet between the sides is no hole, a missing tile is.
     func testAMapAcross180IsCheckedOnEitherSideOfIt() {
         let report = MapCoverage.check(

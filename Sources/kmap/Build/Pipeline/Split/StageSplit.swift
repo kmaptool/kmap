@@ -27,7 +27,7 @@ extension BuildPipeline {
         contours contoursTask: Task<[URL], Error>,
         terrain: Gate<[URL]>,
         maxNodes: Int,
-        areas: [TileSplitter.Area]? = nil,
+        areas: [TileArea]? = nil,
         annotated: inout [String]?
     ) async throws -> TileSet {
         // Each extract is read first; the tiles are cut only after.
@@ -85,15 +85,14 @@ extension BuildPipeline {
                 // Only a patched mkgmap draws past the tile frame; without the patch the band
                 // would swell every tile with ground no compiler reads.
                 shapeOverlap: toolchain.mkgmapIsPatched ? Int32(recipe.shapeOverlap) : 0
-            )
+            ),
+            progress: report(.cut),
+            // The readers' threads do not see a task's cancellation.
+            shouldStop: stopAsked
         ) { [weak self] line in
             self?.log.output(line, stage: StageID.split.rawValue)
             self?.detail(.split, line)
         }
-        splitter.progress = report(.cut)
-        // The splitter reads on its own threads, so ^C reaches it through this rather
-        // than through the task; otherwise the cut runs to its end before stopping.
-        splitter.shouldStop = stopAsked
         let result = try await measure(.split, "cut the tiles") { try splitter.run() }
         try Task.checkCancellation()
         // One line per tile: the shape of the cut, which matters when a build is being
@@ -120,7 +119,7 @@ extension BuildPipeline {
     private func outlinesForTheCircle(_ inputs: [URL]) async -> [BBox] {
         let spans = inputs.contains { input in
             guard let box = (try? PBFReader(url: input).headerBBox()) ?? nil else { return false }
-            return TileSplitter.spansEveryLongitude(minLon: box.minLon, maxLon: box.maxLon)
+            return MapUnits.spansEveryLongitude(minLon: box.minLon, maxLon: box.maxLon)
         }
         guard spans else { return [] }
         var boxes: [BBox] = []
@@ -137,12 +136,12 @@ extension BuildPipeline {
     }
 
     private func parseTiles(in directory: URL) throws -> [Tile] {
-        let argsURL = directory.appendingPathComponent(TileSplitter.templateArgsName)
+        let argsURL = directory.appendingPathComponent(TileListing.templateArgsName)
         guard let argsText = try? String(contentsOf: argsURL, encoding: .utf8) else {
             throw BuildError.splitterOutput("template.args was not produced")
         }
 
-        let bounds = parseAreasList(directory.appendingPathComponent(TileSplitter.areasListName))
+        let bounds = parseAreasList(directory.appendingPathComponent(TileListing.areasListName))
 
         // template.args is a sequence of blocks, each introduced by `mapname:`.
         var tiles: [Tile] = []

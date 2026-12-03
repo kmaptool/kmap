@@ -48,8 +48,8 @@ struct BuildChoices: Codable, Equatable {
     /// How far past its own frame a tile may paint a shape, in map units, and the same for
     /// the land layer. The splitter and the compiler must be given the same shape figure,
     /// or a tile paints ground it holds no data for.
-    var shapeOverlap: Int = Int(TileSplitter.shapeClipOverlap)
-    var landOverlap: Int = Int(TileSplitter.landClipOverlap)
+    var shapeOverlap: Int = Int(TileOverlap.shape)
+    var landOverlap: Int = Int(TileOverlap.land)
 
     /// Step and ceiling for an overlap. Coordinates round to their level's grid and the
     /// coarsest level land is drawn on rounds to 128 map units, so a finer step changes

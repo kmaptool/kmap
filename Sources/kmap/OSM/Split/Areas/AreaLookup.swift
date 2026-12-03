@@ -1,165 +1,109 @@
 import Foundation
 
-/// Which tile, or tiles, a point falls in.
-///
-/// A grid over the map at a fixed cell size holding the index of the tile that owns each
-/// cell, two bytes per cell, so a lookup is an array index rather than a walk over the
-/// rectangles.
-extension TileSplitter {
-    struct AreaLookup {
-        /// No area covers this cell.
-        static let none = UInt16.max
+/// Which areas a point is in, by a grid of cells.
+struct AreaLookup {
+    static let none = UInt16.max
 
-        private var grid: [UInt16] = []
-        /// Per cell: its 3x3 neighbourhood names 1 value throughout, so no neighbour can
-        /// widen a shape answer there.
-        private var plain: [Bool] = []
-        private var rects: [Area] = []
-        private var shapeOverlap: Int32 = TileSplitter.shapeClipOverlap
-        private var minLatCell: Int32 = 0, minLonCell: Int32 = 0
-        private var rows = 0, cols = 0
+    private let areas: [TileArea]
+    private let shapeOverlap: Int32
+    private let box: GridRect
+    private let rows: Int
+    private let columns: Int
+    private let grid: [UInt16]
+    /// Whether a cell and the 8 round it are all in 1 area.
+    private let plain: [Bool]
 
-        init(areas: [Area], shapeOverlap: Int32 = TileSplitter.shapeClipOverlap) {
-            self.shapeOverlap = shapeOverlap
-            guard !areas.isEmpty else { return }
-            var minLat = Int32.max, maxLat = Int32.min
-            var minLon = Int32.max, maxLon = Int32.min
-            for area in areas {
-                minLat = min(minLat, area.minLat >> TileSplitter.gridShift)
-                maxLat = max(maxLat, (area.maxLat >> TileSplitter.gridShift) - 1)
-                minLon = min(minLon, area.minLon >> TileSplitter.gridShift)
-                maxLon = max(maxLon, (area.maxLon >> TileSplitter.gridShift) - 1)
-            }
-            guard minLat <= maxLat, minLon <= maxLon else { return }
-            rects = areas
-            minLatCell = minLat
-            minLonCell = minLon
-            rows = Int(maxLat - minLat) + 1
-            cols = Int(maxLon - minLon) + 1
-            fillGrid()
-            markPlainCells()
+    init(areas: [TileArea], shapeOverlap: Int32 = TileOverlap.shape) {
+        self.areas = areas
+        self.shapeOverlap = shapeOverlap
+        var box = GridRect.nothing
+        for area in areas { box.extend(by: GridRect(covering: area)) }
+        self.box = box
+        rows = box.rows
+        columns = box.columns
+        grid = Self.grid(of: areas, over: box)
+        plain = Self.plainCells(of: grid, rows: box.rows, columns: box.columns)
+    }
+
+    /// Both neighbours on a shared edge, all 4 at a corner.
+    func areas(at point: MapPoint) -> AreaHits {
+        let latCell = point.lat >> MapUnits.gridShift, lonCell = point.lon >> MapUnits.gridShift
+        var hits = AreaHits()
+        let here = area(latCell: latCell, lonCell: lonCell)
+        if here != Self.none { hits.add(here) }
+
+        let onLatEdge = point.lat & MapUnits.gridMask == 0
+        let onLonEdge = point.lon & MapUnits.gridMask == 0
+        guard onLatEdge || onLonEdge else { return hits }
+
+        func add(_ area: UInt16) {
+            if area != Self.none { hits.add(area) }
         }
+        if onLatEdge { add(area(latCell: latCell - 1, aroundLonCell: lonCell)) }
+        if onLonEdge {
+            add(area(latCell: latCell, aroundLonCell: lonCell - 1))
+            // A point on 180 deg lies on both sides of the seam.
+            if here == Self.none { add(area(latCell: latCell, aroundLonCell: lonCell)) }
+        }
+        if onLatEdge, onLonEdge { add(area(latCell: latCell - 1, aroundLonCell: lonCell - 1)) }
+        return hits
+    }
 
-        /// Every cell names the area covering it.
-        private mutating func fillGrid() {
-            grid = [UInt16](repeating: Self.none, count: rows * cols)
-            for (index, area) in rects.enumerated() {
-                var lat = area.minLat >> TileSplitter.gridShift
-                while lat < area.maxLat >> TileSplitter.gridShift {
-                    let row = Int(lat - minLatCell) * cols
-                    var lon = area.minLon >> TileSplitter.gridShift
-                    while lon < area.maxLon >> TileSplitter.gridShift {
-                        grid[row + Int(lon - minLonCell)] = UInt16(index)
-                        lon += 1
-                    }
-                    lat += 1
-                }
+    /// `strict`, and every neighbour within the overlap: at most 1 cell, so 3x3 are enough.
+    func shapeAreas(at point: MapPoint, widening strict: AreaHits) -> AreaHits {
+        guard shapeOverlap > 0 else { return strict }
+        let latCell = point.lat >> MapUnits.gridShift, lonCell = point.lon >> MapUnits.gridShift
+        let row = Int(latCell) - Int(box.minLat), column = Int(lonCell) - Int(box.minLon)
+        if row >= 0, row < rows, column >= 0, column < columns, plain[row * columns + column] { return strict }
+        var hits = strict
+        for dLat in Int32(-1)...1 {
+            for dLon in Int32(-1)...1 {
+                let near = area(latCell: latCell + dLat, aroundLonCell: lonCell + dLon)
+                guard near != Self.none, !hits.contains(near) else { continue }
+                let rect = areas[Int(near)]
+                // A tile at 180 deg reaches across the seam.
+                let seen = MapPoint(lat: point.lat, lon: MapUnits.nearSide(point.lon, of: rect.centre.lon))
+                if rect.grown(by: shapeOverlap).contains(seen) { hits.add(near) }
             }
         }
+        return hits
+    }
 
-        private mutating func markPlainCells() {
-            plain = [Bool](repeating: false, count: rows * cols)
-            for row in 0..<rows {
-                for column in 0..<cols { plain[row * cols + column] = isPlain(row: row, column: column) }
+    private func area(latCell: Int32, lonCell: Int32) -> UInt16 {
+        let row = Int(latCell) - Int(box.minLat), column = Int(lonCell) - Int(box.minLon)
+        guard row >= 0, row < rows, column >= 0, column < columns else { return Self.none }
+        return grid[row * columns + column]
+    }
+
+    /// For a cell that may lie past 180 deg.
+    private func area(latCell: Int32, aroundLonCell lonCell: Int32) -> UInt16 {
+        let half = MapUnits.halfCircle >> MapUnits.gridShift, circle = MapUnits.circle >> MapUnits.gridShift
+        return area(
+            latCell: latCell,
+            lonCell: lonCell >= half ? lonCell - circle : lonCell < -half ? lonCell + circle : lonCell
+        )
+    }
+
+    private static func grid(of areas: [TileArea], over box: GridRect) -> [UInt16] {
+        var grid = [UInt16](repeating: none, count: box.rows * box.columns)
+        for (index, area) in areas.enumerated() {
+            let rect = GridRect(covering: area)
+            for lat in rect.span(along: .lat) {
+                let row = Int(lat - box.minLat) * box.columns
+                for lon in rect.span(along: .lon) { grid[row + Int(lon - box.minLon)] = UInt16(index) }
             }
         }
+        return grid
+    }
 
-        /// Whether the cell and the 8 round it name 1 value, beyond the grid counting as none.
-        private func isPlain(row: Int, column: Int) -> Bool {
-            let here = grid[row * cols + column]
-            for dRow in -1...1 {
-                for dColumn in -1...1 {
-                    let r = row + dRow, c = column + dColumn
-                    let near = r >= 0 && r < rows && c >= 0 && c < cols ? grid[r * cols + c] : Self.none
-                    if near != here { return false }
-                }
+    private static func plainCells(of grid: [UInt16], rows: Int, columns: Int) -> [Bool] {
+        grid.indices.map { at in
+            let row = at / columns, column = at % columns
+            guard row > 0, row < rows - 1, column > 0, column < columns - 1 else { return false }
+            for near in [at - columns, at, at + columns] {
+                if grid[near - 1] != grid[at] || grid[near] != grid[at] || grid[near + 1] != grid[at] { return false }
             }
             return true
-        }
-
-        private func area(latCell: Int32, lonCell: Int32) -> UInt16 {
-            let row = Int(latCell - minLatCell)
-            let column = Int(lonCell - minLonCell)
-            guard row >= 0, row < rows, column >= 0, column < cols else { return Self.none }
-            return grid[row * cols + column]
-        }
-
-        /// The same, for a cell that may lie past 180 deg.
-        private func area(latCell: Int32, aroundLonCell lonCell: Int32) -> UInt16 {
-            let half = TileSplitter.halfCircleUnits >> TileSplitter.gridShift
-            let circle = TileSplitter.circleUnits >> TileSplitter.gridShift
-            return area(
-                latCell: latCell,
-                lonCell: lonCell >= half ? lonCell - circle : lonCell < -half ? lonCell + circle : lonCell
-            )
-        }
-
-        /// Every area holding this point: one for an interior point, both neighbours for a
-        /// point exactly on a shared edge, all four at a corner. A way ending exactly on the
-        /// line therefore spans two tiles and is written whole to each.
-        func areas(lat: Int32, lon: Int32) -> Hits {
-            let latCell = lat >> TileSplitter.gridShift
-            let lonCell = lon >> TileSplitter.gridShift
-            var hits = Hits()
-            let here = area(latCell: latCell, lonCell: lonCell)
-            if here != Self.none { hits.add(here) }
-
-            let onLatEdge = lat & TileSplitter.gridMask == 0
-            let onLonEdge = lon & TileSplitter.gridMask == 0
-            guard onLatEdge || onLonEdge else { return hits }
-
-            if onLatEdge {
-                let below = area(latCell: latCell - 1, aroundLonCell: lonCell)
-                if below != Self.none { hits.add(below) }
-            }
-            if onLonEdge {
-                let west = area(latCell: latCell, aroundLonCell: lonCell - 1)
-                if west != Self.none { hits.add(west) }
-                // A point on 180 deg lies on both sides of the seam.
-                let across = area(latCell: latCell, aroundLonCell: lonCell)
-                if here == Self.none, across != Self.none { hits.add(across) }
-            }
-            if onLatEdge && onLonEdge {
-                let corner = area(latCell: latCell - 1, aroundLonCell: lonCell - 1)
-                if corner != Self.none { hits.add(corner) }
-            }
-            return hits
-        }
-
-        /// The areas above, plus every neighbour whose ground comes within `shapeClipOverlap`
-        /// of the point, where a shape must also be delivered: a tile paints shapes past its
-        /// own frame and can only paint what it was given. Shapes only; lines clip exactly.
-        ///
-        /// The overlap is at most one cell wide, so the 3×3 neighbourhood bounds the search
-        /// and the rectangle test decides.
-        func shapeAreas(lat: Int32, lon: Int32) -> Hits {
-            shapeAreas(lat: lat, lon: lon, widening: areas(lat: lat, lon: lon))
-        }
-
-        /// The same, given what `areas` answered for the point.
-        func shapeAreas(lat: Int32, lon: Int32, widening strict: Hits) -> Hits {
-            var hits = strict
-            let latCell = lat >> TileSplitter.gridShift
-            let lonCell = lon >> TileSplitter.gridShift
-            guard shapeOverlap > 0 else { return hits }
-            let row = Int(latCell - minLatCell)
-            let column = Int(lonCell - minLonCell)
-            if row >= 0, row < rows, column >= 0, column < cols, plain[row * cols + column] { return hits }
-            let margin = shapeOverlap
-            for dLat in Int32(-1)...1 {
-                for dLon in Int32(-1)...1 {
-                    let near = area(latCell: latCell + dLat, aroundLonCell: lonCell + dLon)
-                    guard near != Self.none, !hits.contains(near) else { continue }
-                    let rect = rects[Int(near)]
-                    // A tile at 180 deg reaches across the seam.
-                    let seen = TileSplitter.nearSide(lon, of: rect.minLon / 2 + rect.maxLon / 2)
-                    guard lat >= rect.minLat - margin, lat < rect.maxLat + margin,
-                        seen >= rect.minLon - margin, seen < rect.maxLon + margin
-                    else { continue }
-                    hits.add(near)
-                }
-            }
-            return hits
         }
     }
 }

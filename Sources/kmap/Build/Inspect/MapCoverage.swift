@@ -2,8 +2,9 @@ import Foundation
 
 /// Whether a built map's tiles cover the ground they claim, or leave holes in it. A tile
 /// states its bounds in its TRE header and carries the sea fill and the DEM, so a point
-/// inside the map's box that falls in no tile draws blank. The box sampled is the one
-/// around the tiles themselves, so the fringe of a non-rectangular region is not a hole.
+/// inside the map's box that falls in no tile draws blank. The boxes sampled are those
+/// around the tiles themselves, 1 for each part of the map that stands apart: the fringe of a
+/// region is not a hole, nor is the ground between 2 far ones.
 enum MapCoverage {
     struct Tile {
         let name: String
@@ -108,15 +109,15 @@ enum MapCoverage {
     /// edge, where both neighbours claim it and a gap of nothing would read as covered.
     /// Across 180 deg the frame reported runs over the seam, as the overview's does.
     static func check(_ tiles: [Tile], step: Double = 0.25) -> Report? {
-        let sides = ground(of: tiles)
-        guard step > 0, let first = sides.first, let last = sides.last,
+        let frame = ground(of: tiles)
+        guard step > 0, let first = frame.first, let last = frame.last,
             let minLat = tiles.map(\.minLat).min(),
             let maxLat = tiles.map(\.maxLat).max()
         else { return nil }
 
         var sampled = 0
         var holes: [(lat: Double, lon: Double)] = []
-        for box in sides {
+        for box in parts(of: tiles).flatMap(ground) {
             var lat = box.minLat + step / 2
             while lat < box.maxLat {
                 var lon = box.minLon + step / 2
@@ -139,6 +140,20 @@ enum MapCoverage {
             sampled: sampled,
             holes: holes
         )
+    }
+
+    /// The tiles of each part of the map that stands apart.
+    static func parts(of tiles: [Tile]) -> [[Tile]] {
+        let cells = tiles.map {
+            GridRect(
+                covering: TileArea(
+                    bbox: BBox(minLon: $0.minLon, minLat: $0.minLat, maxLon: $0.maxLon, maxLat: $0.maxLat)
+                )
+            )
+        }
+        return GroundPart.parts(of: cells).map { part in
+            zip(tiles, cells).filter { part.contains(lat: $1.minLat, lon: $1.minLon) }.map(\.0)
+        }
     }
 
     /// The box round the tiles, or round each side of 180 deg for a map across it.

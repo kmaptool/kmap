@@ -161,7 +161,7 @@ final class BuildPipeline: Sendable {
         // overflows the 16 MB drawing section.
         var cap = recipe.maxNodesPerTile
         // Only the tiles mkgmap names are cut; the cap is halved when it names none.
-        var areas: [TileSplitter.Area]? = nil
+        var areas: [TileArea]? = nil
         var annotated: [String]? = nil
         var rounds = 0
         while true {
@@ -184,8 +184,8 @@ final class BuildPipeline: Sendable {
                 let indexes = Set(failed.map { $0 - recipe.mapIDBase })
                     .filter { $0 >= 0 && $0 < tiles.tiles.count }
                 if !indexes.isEmpty {
-                    let current = tiles.tiles.map { TileSplitter.Area(bbox: $0.bbox) }
-                    let next = TileSplitter.refined(current, splitting: indexes)
+                    let current = tiles.tiles.map { TileArea(bbox: $0.bbox) }
+                    let next = AreaHalving.halve(current, at: indexes)
                     guard next.count > current.count else {
                         throw BuildError.tileTooDense(atCap, failed: failed)
                     }

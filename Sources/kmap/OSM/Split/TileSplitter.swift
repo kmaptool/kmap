@@ -1,279 +1,86 @@
 import Foundation
 
-/// Splits one OSM extract into map tiles. An object inside one tile
-/// and no other goes only there; a way or relation touching several is written complete to
-/// each, and a multipolygon also to every tile its rings enclose. Areas are in Garmin map
-/// units, degrees times 2^24 over 360, aligned to 2048 of them.
-final class TileSplitter {
-    struct Options {
-        /// Input files, read in the order given.
-        var inputs: [URL]
-        var outputDirectory: URL
-        var mapID: Int
-        var maxNodes: Int
-        /// Fewest tiles the caller wants, whatever `maxNodes` allows; mkgmap compiles one
-        /// tile per core. Ignored when it would push tiles below `leastNodesPerTile`.
-        var leastTiles: Int = 1
-        /// The floor under `leastTiles`. Below this a tile stops paying for itself:
-        /// mkgmap's per-tile cost shows, and every extra border duplicates ways crossing it.
-        var leastNodesPerTile: Int = 500_000
-        var description: String
-        /// Areas to distribute into. Nil means compute them from the node density.
-        var areas: [Area]?
-        /// Outline boxes counted in place of an input's header box when that spans every
-        /// longitude.
-        var outlines: [BBox] = []
-        /// How far past its own frame a tile may paint a shape, and so how wide a band of
-        /// neighbouring ground it is given. Zero on a stock mkgmap, which cannot be told to
-        /// draw past the frame at all. See `shapeClipOverlap`.
-        var shapeOverlap: Int32 = TileSplitter.shapeClipOverlap
-        /// How many relations are placed at a time; nil for the machine's own measure.
-        /// For the tests, which hold too few relations to fill a window of their own.
-        var relationWindow: Int?
-        /// The fewest relations worth a lane of their own; nil for the measured one. For
-        /// the tests too, so a small extract is placed on several lanes.
-        var relationsPerLane: Int?
-    }
+/// Splits OSM extracts into map tiles. What touches several tiles is written whole to each.
+struct TileSplitter {
+    private enum Phase { case measure, place, plan, write }
 
-    enum Trouble: Error, CustomStringConvertible, LocalizedError {
-        case empty
-        case tooManyAreas(Int)
-        case tooManyTileSets
+    private let options: SplitOptions
+    private let log: (String) -> Void
+    private let inputs: SplitInputs
+    private let progress: ProgressReport
+    private let course: ProgressCourse<Phase>
 
-        var description: String {
-            switch self {
-            case .empty: "the extract holds no nodes"
-            case .tooManyAreas(let n): "the split needs \(n) tiles, which is past every limit"
-            case .tooManyTileSets: "the tiles meet in more ways than a split can name; build the region in parts"
-            }
-        }
-    }
-
-    // Not private: the split's passes live in files of their own, and Swift's `private`
-    // is one file.
-    let options: Options
-    let log: (String) -> Void
-    var progress = ProgressReport.silent
-    /// Asked between blobs and between phases; true ends the split with a
-    /// `CancellationError` and no tiles. The reads run on their own threads, where a
-    /// task's cancellation is not seen, so the caller's flag is what reaches them.
-    var shouldStop: () -> Bool = { false }
-
-    /// A reader on an input, carrying the stop flag.
-    func reader(_ url: URL) -> PBFReader { PBFReader(url: url, shouldStop: shouldStop) }
-
-    func stopIfAsked() throws {
-        if shouldStop() { throw CancellationError() }
-    }
-    /// Nodes seen while measuring density, which is what sizes the node table. Zero when
-    /// the areas were given and the measuring was skipped.
-    var countedNodes = 0
-
-    /// The inputs, by their bytes.
-    let inputCourse: ProgressCourse<Int>
-
-    init(options: Options, log: @escaping (String) -> Void) {
+    /// - Parameter shouldStop: true ends the split with a `CancellationError` and no tiles.
+    init(
+        options: SplitOptions,
+        progress: ProgressReport = .silent,
+        shouldStop: @escaping () -> Bool = { false },
+        log: @escaping (String) -> Void
+    ) {
         self.options = options
+        self.progress = progress
         self.log = log
-        inputCourse = ProgressCourse(weights: options.inputs.map { Double(FileTools.size(of: $0)) })
+        inputs = SplitInputs(options.inputs, shouldStop: shouldStop)
+        // Weighted by seconds on Germany.
+        course = ProgressCourse([
+            (.measure, options.areas == nil ? 1.8 : 0), (.place, 4.4), (.plan, 32.9), (.write, 39.7)
+        ])
     }
 
-    // MARK: Units
+    func run() throws -> SplitResult {
+        try options.validate()
+        var clock = StepClock(log: log)
 
-    /// Garmin map units: 24 bits to the full circle.
-    private static let unitsPerCircle = Double(1 << 24), degreesPerCircle = 360.0
-    private static let halfCircle = Double(1 << 23)
-    /// The easternmost tile edge: 24 bits hold -180 deg but not +180, and the DEM rounds
-    /// edges out by 4 units.
-    static let eastmostEdge = Int32(1 << 23) - 4
-
-    /// Longitude is a circle of 2^24 map units.
-    static let circleUnits = Int32(1 << 24), halfCircleUnits = Int32(1 << 23)
-
-    /// A longitude as seen from `centre`, continued past 180 deg.
-    static func nearSide(_ lon: Int32, of centre: Int32) -> Int32 {
-        if lon - centre > halfCircleUnits { return lon - circleUnits }
-        if centre - lon > halfCircleUnits { return lon + circleUnits }
-        return lon
-    }
-
-    /// The same in degrees.
-    static func nearSide(_ lon: Double, of centre: Double) -> Double {
-        if lon - centre > 180 { return lon - 360 }
-        if centre - lon > 180 { return lon + 360 }
-        return lon
-    }
-
-    /// Whether a box runs round every longitude, as an extract header across 180 deg does.
-    static func spansEveryLongitude(minLon: Double, maxLon: Double) -> Bool {
-        maxLon - minLon >= degreesPerCircle
-    }
-    /// The node table's slack for the fringe: a sixteenth more, and never fewer than this.
-    private static let fringeShare = 16, fringeFloor = 1024
-
-    /// Converts degrees to Garmin map units, rounding as Java's Math.round does, floor of
-    /// x plus a half, which is what splitter did.
-    static func mapUnits(_ degrees: Double) -> Int32 {
-        // Clamping, not trapping: a corrupt coordinate must miscount a node rather than
-        // kill the split.
-        // To the planet's edge, not Int32's: then any two differ by less than 2^24, and a
-        // grid sized by the spread of nodes stays a planet, not a memory error.
-        let units = (degrees * unitsPerCircle / degreesPerCircle + 0.5).rounded(.down)
-        if !(units < halfCircle) { return Int32(halfCircle) }
-        if units <= -halfCircle { return -Int32(halfCircle) }
-        return Int32(units)
-    }
-
-    static func degrees(_ units: Int32) -> Double {
-        Double(units) * degreesPerCircle / unitsPerCircle
-    }
-
-    /// The alignment grid: 2048 map units, resolution 13.
-    static let grain: Int32 = 2048
-    /// The most areas a list given to the splitter may hold: a node's area is kept in the
-    /// bits below `NodeAreas.flags`.
-    static let mostGivenAreas = Int(NodeAreas.bandFlag) - 1
-    /// The same grain as a shift and a mask.
-    static let gridShift: Int32 = 11
-    static let gridMask: Int32 = grain - 1
-
-    /// How far past its own frame a tile may paint a polygon, in map units, about 4.8 km.
-    /// The compiler is given this as `--x-shape-clip-overlap` and delivery widens the tiles
-    /// by the same amount; the two must agree, or a tile paints a band it holds no data
-    /// for and buries what the neighbour drew.
-    static let shapeClipOverlap: Int32 = 2048
-
-    /// How far past its own frame a tile may paint the land layer, in map units, about
-    /// 600 m. Land stopping exactly on the frame leaves a hairline where a receiver clips
-    /// a tile to its declared bounds; land drawn far past it covers what the neighbour
-    /// drew. Needs no matching delivery: mkgmap generates the land polygons per tile.
-    static let landClipOverlap: Int32 = 640
-
-    /// The two files written beside the tiles, which the compile stage reads.
-    static let areasListName = "areas.list", templateArgsName = "template.args"
-
-    // MARK: The run
-
-    struct Result {
-        var tiles: [(mapID: String, area: Area, nodes: Int)]
-        var areasList: URL
-        var templateArgs: URL
-    }
-
-    func run() throws -> Result {
-        var mark = Date()
-        func took(_ what: String) {
-            if let line = Measured.line(what, since: mark) { log(line) }
-            mark = Date()
-        }
-
-        let course = Phase.course(measuring: options.areas == nil)
-        func report(_ phase: Phase) -> ProgressReport { progress.part(phase, of: course) }
-
-        let areas: [Area]
-        if let given = options.areas {
-            // A re-split's halves are cut on the grid, where a power of two can sit; the
-            // nudge is idempotent elsewhere, so a given list takes it too.
-            areas = TileSplitter.nudgedOffPowersOfTwo(given)
-        } else {
-            areas = TileSplitter.nudgedOffPowersOfTwo(try computeAreas(report: report(.measure)))
-            took("measured where the nodes are")
-        }
+        let (areas, counted) = try chooseAreas()
+        try options.check(tiles: areas.count)
         log("\(areas.count) tile area(s)")
-        try stopIfAsked()
+        clock.took("chose the areas")
+        try inputs.stopIfAsked()
 
         let lookup = AreaLookup(areas: areas, shapeOverlap: options.shapeOverlap)
-        let assignment = try assignNodes(lookup: lookup, report: report(.place))
-        took("placed every node")
-        try stopIfAsked()
-        let plan = try planProblems(assignment: assignment, lookup: lookup, areas: areas, report: report(.plan))
-        took("worked out what spans tiles")
-        try stopIfAsked()
-        let counts = try write(areas: areas, assignment: assignment, plan: plan, report: report(.write))
-        took("wrote the tiles")
-        return try listTiles(areas, counts: counts)
+        let placer = NodePlacer(inputs: inputs, lookup: lookup, log: log)
+        let nodes = try placer.place(counted: counted, report: report(.place))
+        clock.took("placed every node")
+        try inputs.stopIfAsked()
+
+        let plan = try SplitPlanner.plan(
+            inputs,
+            nodes: nodes,
+            areas: areas,
+            shapeOverlap: options.shapeOverlap,
+            log: log,
+            report: report(.plan)
+        )
+        clock.took("worked out what spans tiles")
+        try inputs.stopIfAsked()
+
+        let tiles = try TileOutput(inputs: inputs, nodes: nodes, plan: plan, log: log).write(
+            areas,
+            to: options.outputDirectory,
+            mapID: options.mapID,
+            report: report(.write)
+        )
+        clock.took("wrote the tiles")
+        return try TileListing(tiles: tiles, description: options.description).write(to: options.outputDirectory)
     }
 
-    /// The tiles written, named and counted, and the 2 companion files that list them.
-    private func listTiles(_ areas: [Area], counts: [Int]) throws -> Result {
-        let listURL = options.outputDirectory.appendingPathComponent(Self.areasListName)
-        let argsURL = options.outputDirectory.appendingPathComponent(Self.templateArgsName)
-        var tiles: [(mapID: String, area: Area, nodes: Int)] = []
-        for (index, area) in areas.enumerated() {
-            tiles.append(
-                (
-                    mapID: String(options.mapID + index), area: area,
-                    nodes: counts[index]
-                )
-            )
+    /// Nothing is counted where the areas were given.
+    private func chooseAreas() throws -> (areas: [TileArea], counted: Int?) {
+        if let given = options.areas {
+            let snapped = GridSnap.snapped(given)
+            if snapped != given { log("the areas are moved onto the grid of \(MapUnits.grain) map units") }
+            // Halves of a re-split can meet on a round coordinate.
+            return (BoundaryNudge.offPowersOfTwo(snapped), nil)
         }
-        try writeAreasList(tiles, to: listURL)
-        try writeTemplateArgs(tiles, to: argsURL)
-        return Result(tiles: tiles, areasList: listURL, templateArgs: argsURL)
+        let reader = DensityReader(inputs: inputs, outlines: options.outlines, log: log)
+        let parts = try reader.read(report: report(.measure))
+        let counted = parts.reduce(0) { $0 + $1.total }
+        guard counted > 0 else { throw SplitTrouble.empty }
+        let cap = options.nodesPerTile(of: counted)
+        let areas = try parts.flatMap { try AreaCutter(density: $0, cap: cap).areas() }
+            .sorted { ($0.minLat, $0.minLon) < ($1.minLat, $1.minLon) }
+        return (BoundaryNudge.offPowersOfTwo(areas), counted)
     }
 
-    /// The result of the node pass: which areas every node belongs to, and how many nodes
-    /// were seen.
-    // Not private: the split is several files now, and Swift's `private` is one file.
-    struct Assignment {
-        var nodes: NodeAreas
-        var total: Int
-    }
-
-    private func assignNodes(lookup: AreaLookup, report: ProgressReport) throws -> Assignment {
-        var expected = countedNodes
-        let counting = expected == 0
-        let reads = PlaceStep.course(counting: counting)
-        if counting {
-            // Only when the areas came ready-made: nothing has read the file yet.
-            var counter = NodeCounter()
-            for index in options.inputs.indices {
-                try reader(index, reporting: report.part(.count, of: reads)).read(into: &counter)
-            }
-            expected = counter.nodes
-        } else {
-            // Room for the fringe, which density did not count; growing the table later
-            // would hold the old copy and the new one at once.
-            expected += expected / Self.fringeShare + Self.fringeFloor
-        }
-        let nodes = NodeAreas(expecting: expected)
-        // Which tiles a node belongs to is a grid lookup depending on nothing else; only
-        // the appending has to stay in order.
-        for index in options.inputs.indices {
-            try reader(index, reporting: report.part(.assign, of: reads)).readInOrder(make: {
-                NodeAssign(lookup: lookup)
-            }) {
-                pass in
-                let base = nodes.count
-                nodes.append(ids: pass.ids, values: pass.values)
-                // Interning is shared state, so a shared-line node's set is named here
-                // rather than on the worker.
-                for entry in pass.shared {
-                    nodes.setValue(at: base + entry.at, to: nodes.intern(entry.areas))
-                }
-                let named = pass.bands.map { nodes.internBand(strict: $0.strict, shape: $0.shape) }
-                for entry in pass.banded {
-                    nodes.setValue(at: base + entry.at, to: named[entry.band])
-                }
-                pass.clear()
-            }
-            nodes.markFileEnd()
-        }
-        guard !nodes.overflowed else { throw Trouble.tooManyTileSets }
-        nodes.seal()
-        return Assignment(nodes: nodes, total: nodes.count)
-    }
-
-    private struct NodeCounter: OSMSink {
-        let wantedParts: OSMParts = .nodes
-
-        var nodes = 0
-        mutating func node(
-            id: Int64,
-            lat: Double,
-            lon: Double,
-            tags: ArraySlice<Int32>,
-            block: OSMBlock
-        ) { nodes += 1 }
-    }
+    private func report(_ phase: Phase) -> ProgressReport { progress.part(phase, of: course) }
 }

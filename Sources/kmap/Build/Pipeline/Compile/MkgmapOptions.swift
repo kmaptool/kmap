@@ -332,7 +332,7 @@ extension BuildPipeline {
     /// overview reads longitudes 360 deg further east, so it runs over the seam.
     func overviewWrapOption(tiles: [BBox]) -> [String] {
         guard let gap = LongitudeCircle.gapInside(tiles.map { ($0.minLon, $0.maxLon) }) else { return [] }
-        return ["--x-overview-wrap=\(TileSplitter.mapUnits((gap.west + gap.east) / 2))"]
+        return ["--x-overview-wrap=\(MapUnits.of((gap.west + gap.east) / 2))"]
     }
 
     /// The options only a patched mkgmap knows.

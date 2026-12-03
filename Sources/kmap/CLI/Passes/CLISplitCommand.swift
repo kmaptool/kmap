@@ -6,6 +6,7 @@ import Foundation
 ///     kmap split extract.osm.pbf --output-dir tiles --mapid 63410001 \
 ///         --max-nodes 1600000 [--use-areas areas.list]
 ///
+/// Areas off the grid of 2048 map units are moved onto it.
 /// Several extracts are cut as 1 map, as a build of several regions cuts them.
 extension CLI {
     /// What the splitter is told when the flags say nothing: splitter.jar's own defaults,
@@ -31,7 +32,7 @@ extension CLI {
                     + " [--max-nodes N] [--description S] [--use-areas areas.list]"
             )
         }
-        var areas: [TileSplitter.Area]?
+        var areas: [TileArea]?
         if let list = flags.value("use-areas") {
             guard let text = try? String(contentsOfFile: list, encoding: .utf8) else {
                 return CLIOutput.failure("cannot read \(list)")
@@ -39,12 +40,6 @@ extension CLI {
             let parsed = parseAreas(text)
             guard !parsed.isEmpty else {
                 return CLIOutput.failure("no areas in \(list)")
-            }
-            // A node's area is held in 14 bits beside its flags.
-            guard parsed.count <= TileSplitter.mostGivenAreas else {
-                return CLIOutput.refuse(
-                    "\(list) has \(parsed.count) areas; the splitter takes \(TileSplitter.mostGivenAreas) at most"
-                )
             }
             areas = parsed
         }
@@ -54,17 +49,17 @@ extension CLI {
             return CLIOutput.refuse("--mapid must be positive and --max-nodes at least 1000")
         }
         let outputURL = URL(fileURLWithPath: outputDir, isDirectory: true)
+        let options = SplitOptions(
+            inputs: flags.positionals.map { URL(fileURLWithPath: $0) },
+            outputDirectory: outputURL,
+            mapID: flags.int("mapid") ?? defaultMapID,
+            maxNodes: flags.int("max-nodes") ?? defaultMaxNodes,
+            description: flags.value("description") ?? defaultTileDescription,
+            areas: areas
+        )
+        do { try options.validate() } catch { return CLIOutput.refuse(CLIOutput.said(error)) }
         Paths.ensure(outputURL)
-        let splitter = TileSplitter(
-            options: .init(
-                inputs: flags.positionals.map { URL(fileURLWithPath: $0) },
-                outputDirectory: outputURL,
-                mapID: flags.int("mapid") ?? defaultMapID,
-                maxNodes: flags.int("max-nodes") ?? defaultMaxNodes,
-                description: flags.value("description") ?? defaultTileDescription,
-                areas: areas
-            )
-        ) { CLILog.line($0) }
+        let splitter = TileSplitter(options: options) { CLILog.line($0) }
         do {
             let started = Date()
             let result = try splitter.run()
@@ -74,10 +69,10 @@ extension CLI {
                     String(
                         format: "%@  %.4f..%.4f / %.4f..%.4f  %d node(s)",
                         tile.mapID,
-                        TileSplitter.degrees(a.minLat),
-                        TileSplitter.degrees(a.maxLat),
-                        TileSplitter.degrees(a.minLon),
-                        TileSplitter.degrees(a.maxLon),
+                        MapUnits.degrees(a.minLat),
+                        MapUnits.degrees(a.maxLat),
+                        MapUnits.degrees(a.minLon),
+                        MapUnits.degrees(a.maxLon),
                         tile.nodes
                     )
                 )
@@ -90,10 +85,10 @@ extension CLI {
                     result.tiles.map { tile in
                         [
                             "mapID": .string(tile.mapID), "nodes": .int(tile.nodes),
-                            "minLat": .double(TileSplitter.degrees(tile.area.minLat)),
-                            "minLon": .double(TileSplitter.degrees(tile.area.minLon)),
-                            "maxLat": .double(TileSplitter.degrees(tile.area.maxLat)),
-                            "maxLon": .double(TileSplitter.degrees(tile.area.maxLon))
+                            "minLat": .double(MapUnits.degrees(tile.area.minLat)),
+                            "minLon": .double(MapUnits.degrees(tile.area.minLon)),
+                            "maxLat": .double(MapUnits.degrees(tile.area.maxLat)),
+                            "maxLon": .double(MapUnits.degrees(tile.area.maxLon))
                         ]
                     }
                 ),
@@ -107,8 +102,8 @@ extension CLI {
 
     /// An areas.list as splitter.jar writes it, one `id: lat,lon to lat,lon` per line in
     /// map units; comments and lines that do not parse are skipped.
-    static func parseAreas(_ text: String) -> [TileSplitter.Area] {
-        var parsed: [TileSplitter.Area] = []
+    static func parseAreas(_ text: String) -> [TileArea] {
+        var parsed: [TileArea] = []
         // `Lines`: one written on Windows ends its lines in CRLF.
         for line in TextLines.of(text) {
             let row = line.trimmingCharacters(in: .whitespaces)
@@ -118,7 +113,7 @@ extension CLI {
             let a = corners[0].split(separator: ",").compactMap { Int32($0.trimmingCharacters(in: .whitespaces)) }
             let b = corners[1].split(separator: ",").compactMap { Int32($0.trimmingCharacters(in: .whitespaces)) }
             guard a.count == 2, b.count == 2 else { continue }
-            parsed.append(TileSplitter.Area(minLat: a[0], minLon: a[1], maxLat: b[0], maxLon: b[1]))
+            parsed.append(TileArea(minLat: a[0], minLon: a[1], maxLat: b[0], maxLon: b[1]))
         }
         return parsed
     }

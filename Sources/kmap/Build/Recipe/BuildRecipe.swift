@@ -138,9 +138,9 @@ struct BuildRecipe {
 
     /// How far past its own frame a tile may paint a shape, in map units, and the same for
     /// the land layer alone. Both need the seam patch; stock mkgmap cannot draw past a
-    /// frame. See `TileSplitter.shapeClipOverlap` and `landClipOverlap`.
-    var shapeOverlap: Int = Int(TileSplitter.shapeClipOverlap)
-    var landOverlap: Int = Int(TileSplitter.landClipOverlap)
+    /// frame. See `TileOverlap`.
+    var shapeOverlap: Int = Int(TileOverlap.shape)
+    var landOverlap: Int = Int(TileOverlap.land)
 
     var heapGB: Int = 8
     var downloadConnections: Int = 4
