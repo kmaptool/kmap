@@ -1,52 +1,26 @@
 import Foundation
 
-/// A shipped style, as a table of colours against kmap's own type codes.
-///
-/// The table is the source and the TYP is generated from it. The codes are always kmap's
-/// own: a third-party TYP is written against its own rule set, so what is borrowed from
-/// one is the palette, never the type codes.
+/// A shipped style as colours by kmap's type codes. The TYP is generated from it.
 struct StylePalette {
     var name = ""
     var summary = ""
-    private(set) var polygons: [Polygon] = []
-    private(set) var lines: [Line] = []
+    private(set) var polygons: [PalettePolygon] = []
+    private(set) var lines: [PaletteLine] = []
 
-    struct Polygon {
-        let code: Int
-        /// Draw order. Higher is painted later, so it wins where two overlap.
-        let level: Int
-        let day: String
-        let night: String
-        let name: String
-    }
-
-    struct Line {
-        let code: Int
-        /// Total width in pixels, casing included.
-        let width: Int
-        let day: String
-        /// The border either side of the fill; nil for a line drawn in one colour.
-        let casing: String?
-        let name: String
-    }
-
-    /// Reads the table. A line it cannot parse is reported rather than skipped: a mistyped
-    /// colour that vanishes leaves a type for the device to draw its own way.
-    ///
-    /// - Throws: `Trouble.badLine` naming the line number and what was expected.
+    /// A line it cannot read is an error: without its colour the device would draw the type its
+    /// own way.
     static func read(_ text: String) throws -> StylePalette {
         var out = StylePalette()
         for (number, raw) in text.components(separatedBy: "\n").enumerated() {
             var line = raw.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty, !line.hasPrefix("#") else { continue }
-            // A trailing note is a note, not part of the name. ` # ` and not bare `#`,
-            // because every colour in the table starts with one - and none with a space.
+            // ` # ` and not `#`, which starts every colour.
             if let note = line.range(of: " # ") {
                 line = String(line[..<note.lowerBound]).trimmingCharacters(in: .whitespaces)
             }
             let parts = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-            func fail(_ why: String) -> Trouble {
-                Trouble.badLine(number + 1, line, why)
+            func fail(_ why: String) -> PaletteError {
+                PaletteError.badLine(number + 1, text: line, why: why)
             }
             switch parts.first {
             case "name":
@@ -61,7 +35,7 @@ struct StylePalette {
                 let name = parts.dropFirst(hasNight ? 5 : 4).joined(separator: " ")
                 guard !name.isEmpty else { throw fail("no name") }
                 out.polygons.append(
-                    Polygon(
+                    PalettePolygon(
                         code: code,
                         level: level,
                         day: parts[3],
@@ -77,7 +51,7 @@ struct StylePalette {
                 let name = parts.dropFirst(hasCasing ? 5 : 4).joined(separator: " ")
                 guard !name.isEmpty else { throw fail("no name") }
                 out.lines.append(
-                    Line(
+                    PaletteLine(
                         code: code,
                         width: width,
                         day: parts[3],
@@ -96,18 +70,9 @@ struct StylePalette {
         s.count == 7 && s.hasPrefix("#") && s.dropFirst().allSatisfy(\.isHexDigit)
     }
 
-    /// `0x1f` or `1f`, either way. Local rather than an `Int.init?(hex:)`: function
-    /// references drop argument labels, so such an initialiser captures `flatMap(Int.init)`.
+    /// Not `Int.init?(hex:)`, which `flatMap(Int.init)` would capture.
     private static func hex(_ text: String) -> Int? {
         let body = text.hasPrefix("0x") ? String(text.dropFirst(2)) : text
         return Int(body, radix: 16)
-    }
-
-    enum Trouble: Error, CustomStringConvertible, LocalizedError {
-        case badLine(Int, String, String)
-        var description: String {
-            guard case .badLine(let n, let text, let why) = self else { return "" }
-            return "palette line \(n): \(why) — \(text)"
-        }
     }
 }

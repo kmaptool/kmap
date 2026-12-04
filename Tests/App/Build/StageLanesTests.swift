@@ -2,8 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// The build screen draws the stages that run beside the others as an indented branch, so
-/// a waiting stage in the branch does not read as one the trunk skipped.
 final class StageLanesTests: XCTestCase {
     func testOnlyTheElevationPairRunsBeside() {
         let beside = BuildPipeline.StageID.allCases.filter(\.runsBeside)
@@ -41,13 +39,8 @@ final class StageLanesTests: XCTestCase {
         let pipeline = BuildPipeline(
             recipe: recipe,
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(
-                settings: settings,
-                toolchain: toolchain
-            )
+            toolchain: toolchain
         )
-        // The elevation still downloading, its next step waiting, the split already going.
         pipeline.set(.preflight, .done, "ready")
         pipeline.set(.download, .done, "3 extract(s)")
         pipeline.set(.elevation, .running, "76%", fraction: 0.76)
@@ -65,8 +58,6 @@ final class StageLanesTests: XCTestCase {
         let trunk = try? XCTUnwrap(rows.first { $0.contains(BuildPipeline.StageID.split.title) })
         guard let branch, let trunk else { return XCTFail("stages were not drawn") }
 
-        // The branch carries a rule in the gutter and starts two columns in; the trunk
-        // does neither.
         XCTAssertTrue(branch.contains(String(Glyph.v)), branch)
         XCTAssertFalse(trunk.contains(String(Glyph.v)), trunk)
         let branchAt = branch.distance(

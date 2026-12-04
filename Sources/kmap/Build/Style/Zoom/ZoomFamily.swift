@@ -1,26 +1,8 @@
 import Foundation
 
-/// A group of features that appear together on the zoom ladder, and the tags identifying it.
-///
-/// The seven rungs of the ladder are fixed; which family sits on each is configurable. The
-/// points file yields two families, so place labels move independently of POI icons.
+/// Features that appear together on the zoom ladder, and their tags.
 struct ZoomFamily: Identifiable, Equatable {
-    let id: String
-    /// The English name, and the key `t()` translates by.
-    let nameKey: String
-    /// What the family covers, for the panel beside the list.
-    let noteKey: String
-    /// Which of the style's rule files to look in.
-    let files: [String]
-    /// `key=value`, or `key=*` for the whole key. A rule matches if its condition names
-    /// any of these.
-    let tags: [String]
-    /// Whether every typed rule in `files` belongs to this family, tags unread. Set where a
-    /// file holds one kind of rule and the rules carry no condition to match against.
-    var wholeFile: Bool = false
-
-    /// Match order, which is also the editor's listing order. A rule naming two families
-    /// goes to the first that claims it, so narrower families precede broader ones.
+    /// A rule of 2 families goes to the first, so the narrower come first.
     static let all: [ZoomFamily] = [
         ZoomFamily(
             id: "contours",
@@ -30,7 +12,7 @@ struct ZoomFamily: Identifiable, Equatable {
             tags: [],
             wholeFile: true
         ),
-        // Before roads, which are `highway=*`: a track is a trail first.
+        // Before roads, which are `highway=*`.
         ZoomFamily(
             id: "trails",
             nameKey: "Trails and tracks",
@@ -161,8 +143,7 @@ struct ZoomFamily: Identifiable, Equatable {
             files: ["lines", "polygons"],
             tags: ["leisure=*", "sport=*"]
         ),
-        // The points file. Place names first, so the whole-file family below cannot claim
-        // them.
+        // Before the family of the whole file.
         ZoomFamily(
             id: "placenames",
             nameKey: "Place names",
@@ -178,7 +159,7 @@ struct ZoomFamily: Identifiable, Equatable {
             tags: [],
             wholeFile: true
         ),
-        // Last and deliberately broad: whatever the narrower families left.
+        // Whatever the others left.
         ZoomFamily(
             id: "landuse",
             nameKey: "Land use",
@@ -191,22 +172,26 @@ struct ZoomFamily: Identifiable, Equatable {
         )
     ]
 
-    static func named(_ id: String) -> ZoomFamily? { all.first { $0.id == id } }
-
     /// Rules no family owns.
     static let groundLayers = ["natural=land", "natural=sea"]
+
+    let id: String
+    let nameKey: String
+    let noteKey: String
+    let files: [String]
+    /// `key=value`, or `key=*`.
+    let tags: [String]
+    /// Takes every typed rule in `files`, tags unread.
+    var wholeFile: Bool = false
 
     var name: String { t(nameKey) }
     var note: String { t(noteKey) }
 
-    /// Whether a rule in `file` belongs to this family. `file` is a parameter because a
-    /// whole-file family claims every condition it is shown. `condition` must be everything
-    /// before the `[` opening the type, and matching is on whole tokens.
+    /// - Parameter condition: all before the `[` of the type.
     func claims(_ condition: String, in file: String) -> Bool {
         guard files.contains(file) else { return false }
         if wholeFile { return true }
-        // The land and the sea lie under everything from the overview in: moved, a device
-        // shows black where they went, and as the coarsest rule they would set the spread.
+        // They lie under everything: a device shows black where they are missing.
         if Self.groundLayers.contains(where: { Self.names(exact: $0, in: condition) }) { return false }
         return tags.contains { tag in
             if tag.hasSuffix("=*") {
@@ -224,8 +209,7 @@ struct ZoomFamily: Identifiable, Equatable {
         found(tag, in: condition, checkAfter: true)
     }
 
-    /// True where `needle` occurs as a whole token. `checkAfter` is false for a `key=`
-    /// search, where a value is expected to follow.
+    /// A whole token. After `key=` a value is expected, so the end is not checked.
     private static func found(
         _ needle: String,
         in condition: String,

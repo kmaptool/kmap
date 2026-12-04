@@ -1,8 +1,6 @@
 import Foundation
 
-/// Build options applied to a profile's choices. The vocabulary and the validation are
-/// the build command's own; what belongs to one run rather than to a profile is refused
-/// with a word to that effect.
+/// The options of `kmap build` applied to a profile. What belongs to 1 run is refused.
 extension CLI {
     private static let profileOptions: Set<String> = [
         "contours", "no-contours", "dem", "no-dem", "summits", "no-summits",
@@ -19,24 +17,22 @@ extension CLI {
         "max-nodes", "family-id", "repair-radius", "json", "verbose"
     ]
 
-    /// The build options that stand alone or take a value, and so take it only after `=`.
+    /// They can also stand alone.
     static let valuedOnlyAfterEquals: Set<String> = ["descriptions"]
 
-    /// The build options that hold a value, so `--key value` reads as `--key=value` does.
+    /// `--key value` reads as `--key=value`.
     static let buildValuedOptions: Set<String> =
         profileOptions.union(perRunOptions)
         .subtracting(BuildOptions.switches).subtracting(valuedOnlyAfterEquals).subtracting(["json", "verbose"])
 
-    /// Every flag `kmap build` reads; anything else on its line is a mistake, not a no-op.
     static func unknownBuildOptions(in flags: Flags) -> [String] {
         flags.names.subtracting(profileOptions).subtracting(perRunOptions).sorted()
     }
 
-    /// Applies `flags` to `choices`, collecting every refusal so one run reports
-    /// everything wrong with it. Nothing is applied where anything was refused.
+    /// Collects every refusal, and applies nothing where there is one.
     static func apply(_ flags: Flags, to choices: inout BuildChoices, store: SettingsStore) -> [String] {
         var asked = BuildOptions(flags)
-        // Words standing alone beside a map name are most likely the rest of it.
+        // Most likely the rest of the map name.
         if flags.value("map-name") != nil, !flags.positionals.isEmpty {
             asked.refused.append(mapNameHint)
         } else {
@@ -65,11 +61,10 @@ extension CLI {
             choices.contourInterval = interval
         }
         if let parts = asked.number("parts", in: BuildOptions.parts) { choices.parts = parts }
-        // A lower shape overlap pulls the land overlap down with it; a land overlap past
-        // the shape one is refused.
+        // A lower shape overlap pulls the land overlap down; a land overlap past it is refused.
         let shapeAsked = asked.number("overlap", in: BuildOptions.overlap)
         let landAsked = asked.number("land-overlap", in: BuildOptions.overlap)
-        // Steps of 128 only: another figure would be rounded to one, silently.
+        // Another figure would be rounded in silence.
         for (name, value) in [("overlap", shapeAsked), ("land-overlap", landAsked)] {
             if let refusal = value.flatMap({ BuildChoices.offStep(name, $0) }) { asked.refused.append(refusal) }
         }
@@ -102,7 +97,7 @@ extension CLI {
             choices.theme = theme
         }
         if flags.has("style") {
-            let catalog = StyleCatalog(settings: store, toolchain: Toolchain(settings: store))
+            let catalog = StyleCatalog()
             if let style = asked.style(in: catalog) { choices.styleID = style.id }
         }
         if let sources = flags.value("sources") {
@@ -121,7 +116,7 @@ extension CLI {
         if let name = asked.productName() { choices.productName = name }
         if let carrier = asked.descriptions() { choices.descriptions = carrier.rawValue }
         if let hidden = asked.hidden() { choices.hiddenFeatures = hidden }
-        // Matched among the plans for the ladder as it now stands, the built-in included.
+        // For the ladder as it now is.
         if let plan = asked.zoomPlan(forLadder: choices.levelsID, in: store.settings) {
             choices.zoomPlanID = plan.isBuiltin ? "" : plan.id
         }

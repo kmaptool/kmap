@@ -1,10 +1,33 @@
 import Foundation
 
-/// Recovers a foreign map's look as a style of kmap's own: its elements are matched
-/// against cached OSM data by geometry, and every picture that names a meaning is
-/// written onto the number kmap draws that meaning with. Where the cached data falls
-/// short, the region holding most of the map is offered; nothing is fetched unasked.
+/// Recovers the look of a foreign map as a style of kmap: its elements are matched by geometry
+/// with cached OSM data. Where the data falls short a region is offered for download.
 final class RecoverScreen: Screen {
+    let img: URL
+    let typ: URL
+    var phase: RecoverPhase = .intro
+    let log = Log()
+    let progress = RecoverProgress()
+    var work: Task<Void, Never>?
+    var startedAt = Date()
+    var report: StyleRecovery.Report?
+    var failure: String?
+    var saved = false
+
+    private(set) var messageIsError = false
+    var offering: Question<[Region]>?
+    /// No more ground can be had: the run goes on with what there is.
+    var anyGround = false
+    var asking: Question<Route?>?
+    var downloader: Downloader?
+    private var runner: ProcessRunner?
+    var fetching = ""
+
+    init(img: URL, typ: URL) {
+        self.img = img
+        self.typ = typ
+    }
+
     var page: Page { Page(t("recover the style"), keys: keys) }
 
     private var keys: [Hint] {
@@ -25,39 +48,9 @@ final class RecoverScreen: Screen {
         }
     }
 
-    enum Phase { case intro, running, downloading, cancelled, done, failed }
-
-    let img: URL
-    let typ: URL
-    var phase: Phase = .intro
-    let log = Log()
-    let progress = RecoverProgress()
-    var work: Task<Void, Never>?
-    var startedAt = Date()
-    var report: StyleRecovery.Report?
-    var failure: String?
-    var saved = false
     var message: String? { didSet { messageIsError = false } }
-    private(set) var messageIsError = false
-    /// The download offer, about the regions it would fetch.
-    var offering: Question<[Region]>?
-    /// Set once no more ground can be had: the run goes on with what there is.
-    var anyGround = false
-    /// Saving over the style, or leaving the recovery unsaved: the route a yes takes, nil
-    /// for the save.
-    var asking: Question<Route?>?
-    var downloader: Downloader?
-    private var runner: ProcessRunner?
-    var fetching = ""
-
-    init(img: URL, typ: URL) {
-        self.img = img
-        self.typ = typ
-    }
 
     var recovered: Bool { !(report?.style ?? "").isEmpty }
-
-    // MARK: Input
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         if let (answer, regions) = offering.take(key) {
@@ -78,7 +71,7 @@ final class RecoverScreen: Screen {
             }
             return leaving
         }
-        // Minutes of reading, not saved anywhere else: leaving them is asked about.
+        // Minutes of reading, saved nowhere else.
         let unsaved = phase == .done && recovered && !saved
         switch (phase, key) {
         case (.intro, .enter):
@@ -100,55 +93,6 @@ final class RecoverScreen: Screen {
         return .none
     }
 
-    private func askToLeave(_ route: Route) {
-        asking = Question(
-            dialog: Dialog(
-                title: t("Leave the recovery"),
-                body: [
-                    t("The look read from this map is not saved: leaving drops it, and reading it again takes as long.")
-                ],
-                confirm: t("leave"),
-                cancel: t("stay")
-            ),
-            subject: route
-        )
-    }
-
-    /// As restoring a style asks: what was changed in it since is gone after.
-    private func askToSave() {
-        asking = Question(
-            dialog: Dialog(
-                title: t("Overwrite"),
-                body: [
-                    t(
-                        "%@ will be rewritten with this map's look. Everything changed in it since, and its reassignment list, is lost.",
-                        typ.deletingPathExtension().lastPathComponent
-                    )
-                ],
-                confirm: t("save"),
-                cancel: t("cancel"),
-                tone: .plain
-            ),
-            subject: nil
-        )
-    }
-
-    /// The style this was opened from becomes the recovered one; the untouched original
-    /// stays beside the library. The reassignment list went with the old file.
-    private func save(_ ctx: AppContext) {
-        do {
-            try TypLibrary.save(report?.style ?? "", to: typ)
-            if let stale = TypLibrary.sheet(of: typ) { FileTools.removeIfPresent(stale) }
-            saved = true
-            ctx.styles.rescanStyles()
-            message = t("%@ now draws this map's look", typ.deletingPathExtension().lastPathComponent)
-        } catch {
-            message = error.localizedDescription
-            messageIsError = true
-        }
-    }
-
-    /// A run cut short leaves an earlier one's result up.
     func stopped() {
         phase = report == nil ? .cancelled : .done
     }
@@ -172,8 +116,8 @@ final class RecoverScreen: Screen {
             do {
                 // Against the pristine rule stage, never against what the last build hid.
                 let settings = SettingsStore()
-                let catalog = StyleCatalog(settings: settings, toolchain: Toolchain(settings: settings))
-                let neutral = try await catalog.neutralRulesForRecovery(log: log, runner: runner)
+                let maker = StyleMaker(toolchain: Toolchain(settings: settings))
+                let neutral = try await maker.neutralRules(log: log, runner: runner)
                 defer { FileTools.removeIfPresent(neutral) }
                 let report = try await StyleRecovery.run(
                     img: img,
@@ -184,15 +128,13 @@ final class RecoverScreen: Screen {
                     anyGround: anyGround,
                     lookingForMore: !anyGround
                 )
-                // A region read for the codes it might settle that settled none: no more is
-                // offered. Found before the result shows, so the question does not come up
-                // under a key.
+                // The last region settled no code: no more is offered. Found before the result
+                // shows, so no question comes up under a key.
                 let gained = leftBefore.map { report.settled(of: $0) > 0 } ?? true
                 let more = gained ? await Self.groundToAdd(after: report, index: index) : nil
                 await MainActor.run {
                     self.report = report
                     self.phase = .done
-                    // Asked here, where Esc is handled: one pressed meanwhile gets no question.
                     if let more, self.work?.isCancelled != true, let left = report.remainder {
                         self.present(more.region, size: more.size, settling: more.codes, of: left)
                     }
@@ -202,12 +144,10 @@ final class RecoverScreen: Screen {
             } catch StyleRecovery.Trouble.noExtracts(let frame) {
                 await MainActor.run { self.offer(ctx, frame: frame, short: false) }
             } catch let trouble as StyleRecovery.Trouble where trouble.isTooLittleGround {
-                // The cached extracts graze the map: the right one is offered for download.
                 log.warn("\(trouble)")
                 let frame = RegionSuggestion.frame(of: img)
                 await MainActor.run { self.offer(ctx, frame: frame, short: true) }
             } catch  where Task.isCancelled {
-                // A killed reader or unpacker fails in words of its own.
                 await MainActor.run { self.stopped() }
             } catch {
                 await MainActor.run { self.fail(error) }
@@ -215,18 +155,11 @@ final class RecoverScreen: Screen {
         }
     }
 
-    /// Stops the reading, the matching loop and any download.
-    private func cancel() {
-        downloader?.cancel()
-        runner?.cancel()
-        work?.cancel()
-    }
-
     func fail(_ error: Error) {
         fail(saying: explain(error))
     }
 
-    /// What an earlier run read stays up, with the trouble said beside it.
+    /// What an earlier run read stays up.
     func fail(saying trouble: String) {
         guard report == nil else {
             message = trouble
@@ -238,7 +171,59 @@ final class RecoverScreen: Screen {
         phase = .failed
     }
 
-    /// A URL error describes the session's internals rather than what to do about it.
+    private func askToLeave(_ route: Route) {
+        asking = Question(
+            dialog: Dialog(
+                title: t("Leave the recovery"),
+                body: [
+                    t("The look read from this map is not saved: leaving drops it, and reading it again takes as long.")
+                ],
+                confirm: t("leave"),
+                cancel: t("stay")
+            ),
+            subject: route
+        )
+    }
+
+    /// What was changed in the style since is lost.
+    private func askToSave() {
+        asking = Question(
+            dialog: Dialog(
+                title: t("Overwrite"),
+                body: [
+                    t(
+                        "%@ will be rewritten with this map's look. Everything changed in it since, and its reassignment list, is lost.",
+                        typ.deletingPathExtension().lastPathComponent
+                    )
+                ],
+                confirm: t("save"),
+                cancel: t("cancel"),
+                tone: .plain
+            ),
+            subject: nil
+        )
+    }
+
+    /// Over the style this was opened from; the original stays beside the library.
+    private func save(_ ctx: AppContext) {
+        do {
+            try TypLibrary.save(report?.style ?? "", to: typ)
+            if let stale = TypLibrary.sheet(of: typ) { FileTools.removeIfPresent(stale) }
+            saved = true
+            message = t("%@ now draws this map's look", typ.deletingPathExtension().lastPathComponent)
+        } catch {
+            message = error.localizedDescription
+            messageIsError = true
+        }
+    }
+
+    private func cancel() {
+        downloader?.cancel()
+        runner?.cancel()
+        work?.cancel()
+    }
+
+    /// A URL error speaks of the session, not of what to do.
     private func explain(_ error: Error) -> String {
         let code = (error as NSError).domain == NSURLErrorDomain ? (error as NSError).code : nil
         switch code {
@@ -254,7 +239,7 @@ final class RecoverScreen: Screen {
         }
     }
 
-    /// A recovery's refusal in the screen's words: the CLI's name a flag to pass.
+    /// The CLI's words name a flag to pass.
     private static func explain(trouble error: Error) -> String? {
         guard let trouble = error as? StyleRecovery.Trouble else { return nil }
         switch trouble {

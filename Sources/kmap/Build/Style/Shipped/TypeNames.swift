@@ -1,7 +1,6 @@
 import Foundation
 
-/// The English and Russian names of the types the shipped styles draw, by kind and code.
-/// See Assets/styles/type-names.txt.
+/// By kind and code, from Assets/styles/type-names.txt.
 enum TypeNames {
     static let all = parse(StyleAssets.typeNames)
 
@@ -9,7 +8,7 @@ enum TypeNames {
         "\(kind.rawValue) 0x\(String(code, radix: 16))"
     }
 
-    /// `<kind> <code>|<English>|<Russian>` rows; a row it cannot read is left out.
+    /// `<kind> <code>|<English>|<Russian>`
     static func parse(_ text: String) -> [String: (english: String, russian: String)] {
         var out: [String: (english: String, russian: String)] = [:]
         for raw in text.components(separatedBy: "\n") {

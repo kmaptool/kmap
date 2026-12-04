@@ -1,30 +1,8 @@
 import Foundation
 
-/// The interface's translations, as compiled-in Swift rather than a resource bundle, so
-/// that kmap remains a single file.
-///
-/// English has no table: a key is its own English text. A new language needs a `Lang`
-/// case, a rule in `L10n.plural(_:in:)` and a table here.
+/// The translations, compiled in so kmap stays 1 file. A key is its own English text. A new
+/// language needs a `Lang` case, a rule in `L10n.plural(_:in:)` and a table here.
 enum Strings {
-    /// Returns the translation of `key` in `language`, or nil where English stands.
-    static func text(_ key: String, in language: Lang) -> String? {
-        switch language {
-        case .en: return nil
-        case .ru: return russian[key]
-        }
-    }
-
-    /// Returns the plural forms of `key`, keyed by CLDR category. English is present
-    /// here because a counted string cannot fall back to its key.
-    static func plural(_ key: String, in language: Lang) -> [String: String]? {
-        switch language {
-        case .en: return englishPlurals[key]
-        case .ru: return russianPlurals[key]
-        }
-    }
-
-    // MARK: - Russian
-
     private static let russian: [String: String] = [
         "#RRGGBB or none": "#RRGGBB или нет",
         "%1$@ exited with code %2$d": "%1$@ завершился с кодом %2$d",
@@ -84,7 +62,6 @@ enum Strings {
             "%@ записан в кодовой странице, которую kmap не поддерживает: символа «%@» в ней нет",
         "%@ is not a type code — write it as 0x2f01": "%@ — не код типа, его пишут как 0x2f01",
         "%@ is now the default": "%@ теперь по умолчанию",
-        "%@ looking for more on your drives": "%@ поиск на ваших дисках продолжается",
         "%@ missing": "%@ не найден",
         "%@ searching your drives…": "%@ поиск на ваших дисках…",
         "%@ will be rewritten from the binary kept when it was imported. Everything changed in it since is lost.":
@@ -267,6 +244,7 @@ enum Strings {
         "the source did not answer, so this is unmeasured": "источник не ответил, размер не измерен",
         "the style folder %@ is gone": "папка стиля %@ больше не существует",
         "%@ is already gone — another kmap deleted it": "%@ уже удалён — это сделал другой экземпляр kmap",
+        "the rules were not finished: %@ missing": "правила не доделаны: не хватает %@",
         "the reassignment sheet %@ cannot be read": "лист переназначений %@ не удалось прочитать",
         "%@ is not kmap's work: if an earlier kmap left it, remove it; otherwise pick another work folder":
             "%@ не похожа на рабочую папку kmap: если её оставил прежний kmap, удалите её, иначе выберите другую рабочую папку",
@@ -360,7 +338,6 @@ enum Strings {
         "add one": "добавить",
         "added %@ — it paints nothing until you use it": "добавлен %@ — он ничего не красит, пока им не воспользуетесь",
         "added a section for %@ — magenta until you draw it": "секция для %@ добавлена — пурпурная, пока не нарисуете",
-        // Deleting a section, in the type browser.
         "Delete the section": "Удалить секцию",
         "Its entry in the draw order will be deleted too.": "Строка этого типа в порядке отрисовки тоже будет удалена.",
         "The file is rewritten at once. A new section can be created with a, but the current colours and drawing will be lost.":
@@ -373,7 +350,6 @@ enum Strings {
         "section for %@ deleted — the device will draw this type its own way":
             "секция для %@ удалена — устройство будет рисовать этот тип по-своему",
         "type": "тип",
-        // The draw order screen.
         "%1$@ is now on level %2$d": "%1$@ теперь на уровне %2$d",
         "%d is not a draw-order level — the lowest is 1": "%d — не уровень отрисовки, самый нижний — 1",
         "a level down / up": "уровень ниже / выше",
@@ -1041,7 +1017,6 @@ enum Strings {
         "⏎ builds one map · c clears": "⏎ соберёт одну карту · c очистит",
         "⏎ to clear": "⏎ очистить",
 
-        // Zoom plans.
         "Zoom plan": "План зума",
         "Zoom plans": "Планы зума",
         "zoom plan": "план зума",
@@ -1193,7 +1168,7 @@ enum Strings {
         "needs root, press Enter on its row: %@": "устанавливается от root, Enter на строке пакета: %@"
     ]
 
-    /// Russian plural forms, by CLDR category: "one", "few", "many".
+    /// "one", "few", "many".
     private static let russianPlurals: [String: [String: String]] = [
         "%d free code(s) — ⏎ unfolds them": [
             "one": "%d свободный код — ⏎ развернёт",
@@ -1437,10 +1412,8 @@ enum Strings {
         ]
     ]
 
-    // MARK: - English
     //
     // Counted strings only; every other key is its own English text.
-
     private static let englishPlurals: [String: [String: String]] = [
         "%d free code(s) — ⏎ unfolds them": [
             "one": "%d free code — ⏎ unfolds it",
@@ -1635,4 +1608,19 @@ enum Strings {
             "other": "decompiled %d elements"
         ]
     ]
+
+    static func text(_ key: String, in language: Lang) -> String? {
+        switch language {
+        case .en: return nil
+        case .ru: return russian[key]
+        }
+    }
+
+    /// By CLDR category. English is here too, as a counted string cannot fall back to its key.
+    static func plural(_ key: String, in language: Lang) -> [String: String]? {
+        switch language {
+        case .en: return englishPlurals[key]
+        case .ru: return russianPlurals[key]
+        }
+    }
 }

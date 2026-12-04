@@ -1,6 +1,5 @@
 import Foundation
 
-/// Drawing the form: the rows, each field's value, and the open list.
 extension RecipeForm {
     private static let buttonWidth = 28
     private static let buttonInk = Color.xterm(233)
@@ -53,52 +52,13 @@ extension RecipeForm {
         }
     }
 
-    /// Rows the fields take, gaps and buttons included, and `scroll` moved so the
-    /// selected field is inside `visible` rows: a short terminal used to draw the bottom
-    /// of the form, the Build button included, nowhere at all.
-    @discardableResult
-    private func scrollToSelected(_ fields: [Field], visible: Int) -> Int {
-        var rowOf: [Int] = []
-        var rows = 0
-        for field in fields {
-            if field == .build || field == .save || startsGroup(field) { rows += 1 }
-            rowOf.append(rows)
-            rows += 1
-        }
-        let selected = rowOf[safe: list.selected] ?? 0
-        let shown = max(1, visible)
-        if selected < scroll { scroll = selected }
-        if selected >= scroll + shown { scroll = selected - shown + 1 }
-        scroll = max(0, min(scroll, max(0, rows - shown)))
-        return rows
-    }
-
-    private func drawButton(_ field: Field, into s: Surface, rect: Rect, y: Int, selected: Bool, theme: Theme) {
-        let bg = selected ? theme.accent : theme.raisedBg
-        let fg = selected ? Self.buttonInk : theme.text
-        let box = Rect(x: rect.x, y: y, w: min(Self.buttonWidth, rect.w), h: 1)
-        s.fill(box, Style(fg: fg, bg: bg))
-        s.text(box.x + 2, y, field == .build ? t("Build map") : t("Save profile"), Style(fg: fg, bg: bg, bold: true))
-        s.textRight(box.maxX - 2, y, Glyph.enter, Style(fg: fg, bg: bg))
-    }
-
-    /// Rows that open a group, with a blank line above them.
-    private func startsGroup(_ field: Field) -> Bool {
-        switch field {
-        case .style: return mode == .build
-        case .zoomPlan, .routable, .format: return true
-        default: return false
-        }
-    }
-
-    /// Opens a field's list, the way Enter does. For tests, which would otherwise count rows.
+    /// As Enter does. For tests, which would otherwise count rows.
     func openPicker(_ field: Field, _ ctx: AppContext) {
         guard let choice = choice(for: field, ctx), choice.listable, choice.options.count > 1 || field == .profile
         else { return }
         picking = (field, choice.options, choice.current)
     }
 
-    /// An overlay: the panel beside the form is painted after the form.
     func renderOverlay(into s: Surface, rect: Rect, ctx: AppContext) {
         guard let open = picking, let row = fieldRows[open.field] else { return }
         Widgets.optionList(s, within: rect, anchorRow: row, options: open.options, at: open.at, theme: ctx.theme)
@@ -112,9 +72,7 @@ extension RecipeForm {
             return isModified ? profile.name + "  ·  " + t("changed for this map only") : profile.name
         case .style:
             if let missing = missingStyleID { return t("%@ not found — pick a style", missing) }
-            return scanningStyles
-                ? recipe.style.name + "   " + t("%@ looking for more on your drives", String(Widgets.spinner(frame)))
-                : recipe.style.name
+            return recipe.style.name
         case .contours: return onOff(recipe.contours)
         case .interval: return recipe.contours ? t("%d m", recipe.contourInterval) : "—"
         case .dem: return onOff(recipe.demLayer)
@@ -163,7 +121,7 @@ extension RecipeForm {
                 : t("on") + "  ·  " + t("a .gpi alongside the map")
         case .hide:
             guard !recipe.hidden.isEmpty else { return t("nothing — ⏎ to choose") }
-            return HideableFeature.all.filter { recipe.hidden.contains($0.id) }.map(\.localizedName).joined(
+            return HideableFeatures.all.filter { recipe.hidden.contains($0.id) }.map(\.localizedName).joined(
                 separator: ", "
             )
         case .format: return recipe.format.label + "  ·  " + recipe.format.note
@@ -177,6 +135,41 @@ extension RecipeForm {
             return "\(n) · \(recipe.partNames(count: n, axis: axis).joined(separator: ", "))"
         case .output: return editing == .output ? draft + "▏" : Paths.display(recipe.outputDirectory)
         case .build, .save: return ""
+        }
+    }
+
+    /// Moves `scroll` so the selected field is on screen. Returns the rows the form takes.
+    @discardableResult
+    private func scrollToSelected(_ fields: [Field], visible: Int) -> Int {
+        var rowOf: [Int] = []
+        var rows = 0
+        for field in fields {
+            if field == .build || field == .save || startsGroup(field) { rows += 1 }
+            rowOf.append(rows)
+            rows += 1
+        }
+        let selected = rowOf[safe: list.selected] ?? 0
+        let shown = max(1, visible)
+        if selected < scroll { scroll = selected }
+        if selected >= scroll + shown { scroll = selected - shown + 1 }
+        scroll = max(0, min(scroll, max(0, rows - shown)))
+        return rows
+    }
+
+    private func drawButton(_ field: Field, into s: Surface, rect: Rect, y: Int, selected: Bool, theme: Theme) {
+        let bg = selected ? theme.accent : theme.raisedBg
+        let fg = selected ? Self.buttonInk : theme.text
+        let box = Rect(x: rect.x, y: y, w: min(Self.buttonWidth, rect.w), h: 1)
+        s.fill(box, Style(fg: fg, bg: bg))
+        s.text(box.x + 2, y, field == .build ? t("Build map") : t("Save profile"), Style(fg: fg, bg: bg, bold: true))
+        s.textRight(box.maxX - 2, y, Glyph.enter, Style(fg: fg, bg: bg))
+    }
+
+    private func startsGroup(_ field: Field) -> Bool {
+        switch field {
+        case .style: return mode == .build
+        case .zoomPlan, .routable, .format: return true
+        default: return false
         }
     }
 

@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// Telling a cached extract damaged on disk from a build that failed for its own reasons.
 final class ExtractRepairTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -41,12 +40,10 @@ final class ExtractRepairTests: XCTestCase {
         return BuildPipeline(
             recipe: recipe,
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(settings: settings, toolchain: toolchain)
+            toolchain: toolchain
         )
     }
 
-    /// An extract as the download stage leaves it: the bytes and a stamp with their MD5.
     private func cachedExtract(_ name: String, stamped: Bool = true) throws -> URL {
         let url = directory.appendingPathComponent(name)
         try FileTools.write(Data(repeating: 7, count: 4096), to: url)
@@ -84,12 +81,11 @@ final class ExtractRepairTests: XCTestCase {
     }
 
     func testAnExtractWithNoRecordedChecksumIsFetchedAgain() throws {
-        // Nothing to compare against, so fetching it again is the only check there is.
+        // Only fetching it again can tell.
         let unknown = try cachedExtract("no-md5.osm.pbf", stamped: false)
         XCTAssertEqual(pipeline().damagedExtracts(among: [unknown]), [unknown])
     }
 
-    /// A copy put aside comes back with its stamp, or goes where a fresh one came.
     func testACopyPutAsideIsSettled() throws {
         let alone = directory.appendingPathComponent("alone.osm.pbf")
         try FileTools.write(Data("kept".utf8), to: alone.appendingPathExtension("suspect"))
@@ -97,7 +93,6 @@ final class ExtractRepairTests: XCTestCase {
         try FileTools.move(CacheStamp.url(for: alone), to: BuildPipeline.keptStamp(besides: alone))
         BuildPipeline.settleSuspect(besides: alone)
         XCTAssertEqual(try Data(contentsOf: alone), Data("kept".utf8))
-        // Undated: it vouches for nothing.
         XCTAssertEqual(CacheStamp.read(besides: alone), CacheStamp(size: 4, lastModified: nil, md5: "abc"))
         XCTAssertFalse(FileTools.exists(alone.appendingPathExtension("suspect")))
         XCTAssertFalse(FileTools.exists(BuildPipeline.keptStamp(besides: alone)))
@@ -114,7 +109,6 @@ final class ExtractRepairTests: XCTestCase {
         XCTAssertFalse(FileTools.exists(BuildPipeline.keptStamp(besides: fresh)))
     }
 
-    /// A damaged copy goes aside with its stamp.
     func testADamagedCopyGoesAsideWithItsStamp() throws {
         let extract = directory.appendingPathComponent("aside.osm.pbf")
         try FileTools.write(Data("bad".utf8), to: extract)
@@ -126,7 +120,7 @@ final class ExtractRepairTests: XCTestCase {
         XCTAssertEqual(CacheStamp.read(at: BuildPipeline.keptStamp(besides: extract))?.md5, "abc")
     }
 
-    /// Any stamp beside a copy put back loses its date; one unreadable leaves a marker.
+    /// One that cannot be read leaves a marker.
     func testAnyStampBesideACopyPutBackStopsVouching() throws {
         let stray = directory.appendingPathComponent("stray.osm.pbf")
         try FileTools.write(Data("kept".utf8), to: stray.appendingPathExtension("suspect"))

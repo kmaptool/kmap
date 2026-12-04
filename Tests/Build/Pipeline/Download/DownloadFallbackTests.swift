@@ -3,8 +3,6 @@ import XCTest
 
 @testable import kmap
 
-/// A failed download falls back on a stale copy, never on a damaged one or one put back
-/// during the fetch.
 final class DownloadFallbackTests: XCTestCase {
     private static let modified = "Tue, 06 Oct 2026 20:00:00 GMT"
     private var server: LoopbackServer!
@@ -12,7 +10,7 @@ final class DownloadFallbackTests: XCTestCase {
     private let failing = Locked(false)
     private let headFails = Locked(false)
     private let md5Fails = Locked(false)
-    /// Run once as the first extract request arrives: what another kmap does meanwhile.
+    /// What another kmap does as the first request arrives.
     private let meanwhile = Locked<(@Sendable () -> Void)?>(nil)
     private let region = "test/fallback-\(UUID().uuidString.prefix(8))"
 
@@ -88,12 +86,10 @@ final class DownloadFallbackTests: XCTestCase {
         return BuildPipeline(
             recipe: BuildRecipe(region: place, style: style, outputDirectory: Paths.root.appendingPathComponent("out")),
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(settings: settings, toolchain: toolchain)
+            toolchain: toolchain
         )
     }
 
-    /// Fetched whole, then the given bytes and stamp in its place.
     private func cached(_ bytes: Data, stamp: CacheStamp) async throws {
         let fetched = try await pipeline().downloadExtracts()
         XCTAssertEqual(fetched, [extract])
@@ -144,7 +140,6 @@ final class DownloadFallbackTests: XCTestCase {
         )
     }
 
-    /// A copy hashed and found stale leaves the whole bar to the download that follows.
     func testAStaleHashedCopyLeavesTheBarToTheDownload() async throws {
         try await cached(damaged, stamp: CacheStamp(size: Int64(body.count), lastModified: nil, md5: nil))
         let again = pipeline()
@@ -157,7 +152,7 @@ final class DownloadFallbackTests: XCTestCase {
         XCTAssertEqual(atFetch.withLock { $0 } ?? 1, 0, accuracy: 1e-9)
     }
 
-    /// The stamp cannot vouch for the copy: a hash that confirms it fills the stage.
+    /// The stamp cannot vouch for it.
     func testACopyThatIsHashedFillsTheStage() async throws {
         try await cached(body, stamp: CacheStamp(size: Int64(body.count), lastModified: nil, md5: nil))
         let again = pipeline()
@@ -176,8 +171,7 @@ final class DownloadFallbackTests: XCTestCase {
         } catch {}
     }
 
-    /// Found damaged against the checksum while the mirror gives no date, the copy loses the
-    /// date on its stamp: the next build hashes it rather than trusting it.
+    /// The copy loses the date of its stamp, so the next build hashes it.
     func testACopyFoundDamagedStopsVouching() async throws {
         let published = MD5.hex(of: body)
         try await cached(
@@ -197,7 +191,7 @@ final class DownloadFallbackTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: fetched[0]), body)
     }
 
-    /// A copy moves aside or back whole: another kmap waits rather than meeting it half moved.
+    /// Another kmap would meet it half moved.
     func testSettlingWaitsForAPutAsideUnderWay() throws {
         Paths.ensure(extract.deletingLastPathComponent())
         Paths.ensure(Paths.locks)
@@ -227,7 +221,6 @@ final class DownloadFallbackTests: XCTestCase {
         XCTAssertEqual(fallen, [extract])
     }
 
-    /// A copy put back during the fetch is no fallback.
     func testACopyPutBackMeanwhileIsNotTheFallback() async throws {
         let published = MD5.hex(of: body)
         try await cached(
@@ -246,8 +239,7 @@ final class DownloadFallbackTests: XCTestCase {
         XCTAssertNil(CacheStamp.read(besides: extract)?.lastModified, "put back, its stamp vouches for nothing")
     }
 
-    /// A stale copy put aside and back by another kmap during the fetch is not the copy the
-    /// check saw: no fallback.
+    /// It is not the copy the check saw.
     func testACopyReplacedMeanwhileIsNotTheFallback() async throws {
         try await cached(
             damaged,

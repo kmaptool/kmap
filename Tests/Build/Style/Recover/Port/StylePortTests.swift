@@ -2,9 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Covers what travels when a borrowed look is ported onto kmap's own numbers.
 final class StylePortTests: XCTestCase {
-    /// Two rungs of one road, six pixels wide and one, painted the same.
     private let ladder = """
         ; -*- coding: UTF-8 -*-
         [_line]
@@ -28,7 +26,6 @@ final class StylePortTests: XCTestCase {
         [end]
         """
 
-    /// The block written for our number, without the section markers.
     private func block(_ text: String, code: Int) -> [String] {
         let lines = text.components(separatedBy: "\n")
         guard let at = lines.firstIndex(of: String(format: "Type=0x%02x", code)),
@@ -61,9 +58,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertTrue(drawn.contains("String=0x04,Highway"))
     }
 
-    /// A number with no rung above it keeps its picture exactly as their file had it.
-    /// Their style paints no ground: ours is still drawn, on its own levels. A day-only
-    /// style gets a day-only ground, so night stays theirs to leave alone.
     func testAStyleWithNoGroundStillGetsTheLandDrawn() {
         let theirs = TypSource.parse(ladder)
         let out = StylePort.typ(
@@ -86,8 +80,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertNotEqual(levels[0x4b], levels[0x27], "the background keeps its own level")
     }
 
-    /// A TYP has no night-only mode: a style made for the dark carries it in the day
-    /// slot, and the ground under it must be dark too.
+    /// A TYP has no night-only mode.
     func testADarkDayStyleGetsADarkGround() {
         let theirs = TypSource.parse(
             """
@@ -124,7 +117,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(source.section(.polygon, 0x32)?.xpm?.colours, [StylePort.seaBlueAtNight])
     }
 
-    /// A style drawn for night too gets a ground with a night colour of its own.
     func testANightStyleGetsANightGround() {
         let theirs = TypSource.parse(
             """
@@ -188,8 +180,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertTrue(block(out, code: 0x03).contains("LineWidth=6"))
     }
 
-    /// A width wider than the picture's own is not taken on: narrowing is the only
-    /// thing a carried width is for.
     func testAWiderFarRungIsNotTakenOn() {
         let theirs = TypSource.parse(ladder)
         let ported = StylePort.Ported(
@@ -210,9 +200,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertTrue(block(out, code: 0x03).contains("LineWidth=1"))
     }
 
-    // MARK: Which of their pictures a number of ours takes
-
-    /// Writes rule files into a throwaway directory and indexes them.
     private func index(
         lines: String = "",
         polygons: String = "",
@@ -233,12 +220,10 @@ final class StylePortTests: XCTestCase {
         return try XCTUnwrap(RuleSetIndex.read(styleDirectory: dir))
     }
 
-    /// A reserve lies on forest, so their forest was seen inside its outlines: the
-    /// picture with nothing else under it wins, however often the forest was counted.
+    /// A reserve lies on forest, so their forest was seen inside it.
     func testAPictureTheMeaningOnlyLiesOnIsNotTakenForIt() throws {
         let rules = try index(polygons: "leisure=nature_reserve [0x16 resolution 18]\n")
-        // The shares the real map gave: their forest was seen inside a few dozen reserve
-        // outlines, a hundredth of a percent of the forest it draws.
+        // As a real map had them.
         let evidence = [
             "leisure=nature_reserve": ["A0d": 119, "A52": 38],
             "natural=wood": ["A52": 139_104]
@@ -251,8 +236,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.ours == 0x16 })?.theirs, 0x0d)
     }
 
-    /// One number of ours for two meanings of theirs: the fill covering more ground
-    /// wins the picture. Fields are few and wide, lawns many and small.
     func testASharedNumberWearsTheFillThatCoversMoreGround() throws {
         let rules = try index(
             polygons: """
@@ -278,9 +261,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(byGround.first(where: { $0.ours == 0x1c })?.theirs, 0x24)
     }
 
-    /// A `key=*` fallback is answered only by the values no rule of ours names: a
-    /// hotel has its own number and never reaches `tourism=*`, so their hotel is no
-    /// look for the tourist site.
+    /// A hotel has a number of its own and never reaches `tourism=*`.
     func testAFamilyFallbackIsAnsweredByTheValuesNoRuleNames() throws {
         let rules = try index(
             points: """
@@ -300,9 +281,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.ours == 0x2b02 })?.theirs, 0x2b02)
     }
 
-    /// Where their code for one of the meanings is our number, the vocabularies agree
-    /// on it, and that settles the number whatever the counts say: the other meaning
-    /// has a number of its own to wear its picture on.
+    /// The other meaning has another number for its picture.
     func testTheirOwnUseOfOurNumberSettlesIt() throws {
         let rules = try index(
             points: """
@@ -319,8 +298,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.ours == 0x2c02 })?.theirs, 0x2c02)
     }
 
-    /// A meaning our number alone draws has nowhere else to go: their 445 pitches are
-    /// not painted as the 13 sports centres whose number happens to be ours.
+    /// 445 pitches are not painted as 13 sports centres.
     func testANamesakeDoesNotOutvoteAMeaningWithNoOtherNumber() throws {
         let rules = try index(
             polygons: """
@@ -334,7 +312,6 @@ final class StylePortTests: XCTestCase {
         ]
         let ported = StylePort.map(codesByTag: evidence, rules: rules)
         XCTAssertEqual(ported.first(where: { $0.ours == 0x19 })?.theirs, 0x41)
-        // With a number of its own to wear its picture on, the pitch leaves ours to the namesake.
         let housed = try index(
             polygons: """
                 leisure=pitch [0x41 resolution 21]
@@ -348,8 +325,7 @@ final class StylePortTests: XCTestCase {
         )
     }
 
-    /// The picture that overrules the namesake takes the number, not a heavier one
-    /// with nothing at stake: their marker for attractions has a number of ours.
+    /// Their marker for attractions is heavier, but has a number of ours.
     func testThePictureWithMostAtStakeTakesTheNumberFromTheNamesake() throws {
         let rules = try index(
             points: """
@@ -369,9 +345,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.ours == 0x2c0d })?.theirs, 0x6600)
     }
 
-    /// Only what a rival alone stands to lose is weighed against the namesake: 400
-    /// streams with a number of their own do not count, 10 weirs with none do not
-    /// outweigh 30.
+    /// 400 streams have a number of their own; 10 weirs have none, and 30 outweigh them.
     func testOnlyTheMeaningsWithNoOtherNumberAreAtStake() throws {
         let rules = try index(
             lines: """
@@ -392,9 +366,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(StylePort.map(codesByTag: more, rules: rules).first(where: { $0.ours == 0x26 })?.theirs, 0x18)
     }
 
-    /// The layer over a building another rule claims takes the picture their map draws
-    /// such buildings with, and none where the evidence found no such picture: neither
-    /// their building's nor their amenity's lands on it by its tags.
     func testTheClaimedBuildingLayerTakesOnlyThePictureOfClaimedBuildings() throws {
         let rules = try index(
             polygons: """
@@ -406,26 +377,23 @@ final class StylePortTests: XCTestCase {
         let plain = ["building=*": ["A13": 500], "amenity=*": ["A23": 60]]
         let without = StylePort.map(codesByTag: plain, rules: rules)
         XCTAssertEqual(without.first(where: { $0.ours == 0x13 })?.theirs, 0x13)
-        XCTAssertNil(without.first { $0.ours == StyleCatalog.claimedBuildingCode })
+        XCTAssertNil(without.first { $0.ours == ClaimedBuildingPass.code })
 
         let theirLayer = StylePort.map(
             codesByTag: plain.merging([StylePort.claimedBuilding: ["A36": 40]]) { $1 },
             rules: rules
         )
-        XCTAssertEqual(theirLayer.first(where: { $0.ours == StyleCatalog.claimedBuildingCode })?.theirs, 0x36)
+        XCTAssertEqual(theirLayer.first(where: { $0.ours == ClaimedBuildingPass.code })?.theirs, 0x36)
         XCTAssertEqual(theirLayer.first(where: { $0.ours == 0x23 })?.theirs, 0x23)
 
-        // Their map draws the building first: its picture is the layer's too.
         let buildingFirst = StylePort.map(
             codesByTag: plain.merging([StylePort.claimedBuilding: ["A13": 40]]) { $1 },
             rules: rules
         )
-        XCTAssertEqual(buildingFirst.first(where: { $0.ours == StyleCatalog.claimedBuildingCode })?.theirs, 0x13)
+        XCTAssertEqual(buildingFirst.first(where: { $0.ours == ClaimedBuildingPass.code })?.theirs, 0x13)
         XCTAssertEqual(buildingFirst.first(where: { $0.ours == 0x13 })?.theirs, 0x13)
     }
 
-    /// Claimed buildings are few among all their building code draws, and told from
-    /// the sources: not the stray a few sightings of another meaning would be.
     func testAFewClaimedBuildingsAmongManyAreNoStray() throws {
         let rules = try index(
             polygons: """
@@ -448,11 +416,10 @@ final class StylePortTests: XCTestCase {
             rules: rules,
             theirTyp: theirs
         )
-        XCTAssertEqual(ported.first(where: { $0.ours == StyleCatalog.claimedBuildingCode })?.theirs, 0x13)
+        XCTAssertEqual(ported.first(where: { $0.ours == ClaimedBuildingPass.code })?.theirs, 0x13)
     }
 
-    /// A building their map leaves to the receiver: the layer is not declared left to
-    /// it, so the build takes the layer away and the building falls to its own number.
+    /// The build takes the layer away, and the building falls to its own number.
     func testALayerIsNeverLeftToTheReceiver() throws {
         let rules = try index(
             polygons: """
@@ -471,8 +438,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(unstyled[.polygon], [0x13])
     }
 
-    /// Their number equal to ours settles nothing where their number mostly draws a
-    /// meaning ours does not carry: their 0x2f08 is a bus stop, our 0x2f08 a station.
+    /// Their 0x2f08 is a bus stop, ours a station.
     func testTheirNumberAgreesOnlyWhereItMeansTheSame() throws {
         let rules = try index(
             points: """
@@ -493,8 +459,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.ours == 0x2f17 })?.theirs, 0x2f08)
     }
 
-    /// 2 meanings drawn with 1 picture are counted together: rail and disused rail
-    /// outweigh the tram that shares our number.
+    /// Rail and disused rail outweigh the tram on our number.
     func testOnePictureForSeveralMeaningsCountsThemAll() throws {
         let rules = try index(lines: "(railway=rail | railway=disused | railway=tram) [0x14 resolution 22]\n")
         let evidence = [
@@ -508,8 +473,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(rail.witnesses, 12_400)
     }
 
-    /// The meanings drawn with 1 picture are summed before the contest, whatever their
-    /// order: rail and subway outweigh light rail though light rail comes first.
     func testThePictureSeenMostWinsWhateverTheTagOrder() throws {
         let rules = try index(lines: "(railway=light_rail | railway=rail | railway=subway) [0x14 resolution 22]\n")
         let evidence = [
@@ -523,9 +486,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(rail.meaning, "railway=rail")
     }
 
-    /// Their number drawn mostly for a value only our `key=*` fallback catches still
-    /// agrees with our number for that fallback, against a picture seen more whose
-    /// meaning another number of ours takes whole.
     func testTheirNumberAgreesWithOurFallback() throws {
         let rules = try index(
             points: """
@@ -542,8 +502,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.ours == 0x2c0d })?.theirs, 0x2c0d)
     }
 
-    /// A grade split off the via ferrata wears the via ferrata's picture, not a further
-    /// rung of their ladder.
     func testAGradeWearsItsParentsPicture() throws {
         let rules = try index(
             lines: """
@@ -561,7 +519,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first { $0.ours == 0x3a }?.theirs, parent.theirs)
     }
 
-    /// Their climber marks the ends of a via ferrata where their map marks none.
     func testTheirClimberMarksTheViaFerrataEnds() throws {
         let rules = try index(
             points: "sport=climbing [0x2c0e resolution 24]\nkmap:ferrata_end=yes [0x660a resolution 22 continue]\n"
@@ -570,7 +527,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first { $0.ours == 0x660a }?.theirs, 0x2c0e)
     }
 
-    /// A sports centre's picture that won our climbing number is no climber.
     func testASportsCentreIsNoClimberForTheEnds() throws {
         let rules = try index(
             points: """
@@ -582,8 +538,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertNil(ported.first { $0.ours == 0x660a })
     }
 
-    /// A point icon that shows nothing is their look for it: the name alone. It is
-    /// ported, so the rule is not silenced for want of a picture.
+    /// The name alone is their look, and an unported rule would be silenced.
     func testABlankPointIconIsStillTheirLook() throws {
         let rules = try index(points: "natural=bay & name=* [0x6503 resolution 20]\n")
         let theirs = TypSource.parse(
@@ -606,10 +561,8 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.ours == 0x6503 })?.theirs, 0x6503)
     }
 
-    /// Their map draws a building site as nothing. Ours stands on a number of its own
-    /// that goes back to the industrial ground's where unpainted: the blank picture is
-    /// ported, so the site is not drawn as an estate. A blank number beside a drawn one
-    /// is a routing number, and no look.
+    /// Unpainted, a building site would be drawn as an estate. A blank number beside a drawn one
+    /// is for routing.
     func testAMeaningTheirMapDrawsBlankIsDrawnBlank() throws {
         let rules = try index(
             lines: "highway=track [0x0a resolution 22]\n",
@@ -660,8 +613,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.kind == .line && $0.ours == 0x0a })?.theirs, 0x10e0a)
     }
 
-    /// The receiver draws by number. A living street their map leaves to it on the
-    /// minor road's number is declared on that number, so the build sends our rule back.
+    /// The receiver draws by number: a living street on that of the minor road.
     func testAMeaningLeftToTheReceiverKeepsTheNumberItIsDrawnBy() throws {
         let rules = try index(
             lines: """
@@ -674,14 +626,11 @@ final class StylePortTests: XCTestCase {
             StylePort.leftToTheDevice(codesByTag: evidence, rules: rules, theirTyp: theirs, ported: [])[.line]
         }
         XCTAssertEqual(unstyled(["highway=living_street": ["L6": 8]]), [0x06])
-        // The number that drew it most decides, not a few sightings on another.
         XCTAssertEqual(unstyled(["highway=living_street": ["L6": 800, "L8": 3]]), [0x06])
-        // Drawn by another number of the receiver's, ours is the nearest there is.
         XCTAssertEqual(unstyled(["highway=living_street": ["L7": 8]]), [0x10])
     }
 
-    /// A bay their map draws with a number their TYP never paints is the receiver's
-    /// own label: our rule for it is declared unstyled, not silenced.
+    /// The rule is declared unstyled, not silenced.
     func testWhatTheirMapLeavesToTheReceiverIsDeclaredUnstyled() throws {
         let rules = try index(points: "natural=bay & name=* [0x6503 resolution 20]\n")
         let theirs = TypSource.parse(ladder)
@@ -705,8 +654,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(TypSource.parse(out).deliberatelyUnstyled[.point], [0x6503])
     }
 
-    /// A class drawn at every zoom takes a width the overview can carry, and no class
-    /// below it is left wider.
     func testNoRoadIsDrawnWiderThanTheClassAboveIt() throws {
         let rules = try index(
             lines: """
@@ -758,8 +705,7 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(residential?.width, 2)
     }
 
-    /// A garden really is drawn as a park: a picture seen over hundreds of a meaning
-    /// is its own, however small a fraction of that number's work it is.
+    /// A garden is drawn as a park: hundreds were seen, however small a share.
     func testASharedPictureIsBelievedWhenItWasSeenOftenEnough() throws {
         let rules = try index(polygons: "leisure=garden [0x20 resolution 22]\n")
         let evidence = [
@@ -774,8 +720,6 @@ final class StylePortTests: XCTestCase {
         XCTAssertEqual(ported.first(where: { $0.ours == 0x20 })?.theirs, 0x17)
     }
 
-    /// A picture ported onto a ground number is not drawn, the ground taking its own, so it
-    /// is uncovered; the picture the ground does take is not.
     func testAPortOntoTheGroundLeavesItsPictureUncovered() throws {
         let rules = try index(polygons: "building=yes [0x13 resolution 24]\n")
         let theirs = TypSource.parse(

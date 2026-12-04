@@ -2,8 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A profile opened and left is saved as it was: its own zoom plan and its style kept,
-/// whatever the form could find of them.
 @MainActor
 final class ProfileEditScreenTests: XCTestCase {
     private var ctx: AppContext!
@@ -23,11 +21,10 @@ final class ProfileEditScreenTests: XCTestCase {
         return profile
     }
 
-    /// Ticks a form until its style scan is over.
     private func scanned(_ tick: () -> Void, _ form: () -> RecipeForm?) {
         for _ in 0..<500 {
             tick()
-            if let form = form(), !form.scanningStyles, !form.styleChoices.isEmpty { return }
+            if let form = form(), !form.styleChoices.isEmpty { return }
             Thread.sleep(forTimeInterval: 0.01)
         }
     }
@@ -74,16 +71,11 @@ final class ProfileEditScreenTests: XCTestCase {
         XCTAssertTrue(form.value(for: .style).contains("typ:gone-away"))
 
         let screen = ProfileEditScreen(profile: alps, settings: ctx.settings, hasSeamPatch: false)
-        for _ in 0..<500 where ctx.styles.styles().scanning {
-            screen.tick(ctx)
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
         screen.tick(ctx)
         _ = screen.handle(.esc, ctx: ctx)
         XCTAssertEqual(ctx.settings.profile(alps.id)?.choices.styleID, "typ:gone-away")
     }
 
-    /// ^C leaves the profile saved, even with a drop-down list open.
     func testQuittingFromAnOpenListSavesTheProfile() async throws {
         let alps = profile(BuildChoices())
         let screen = ProfileEditScreen(profile: alps, settings: ctx.settings, hasSeamPatch: false)
@@ -98,7 +90,7 @@ final class ProfileEditScreenTests: XCTestCase {
         XCTAssertEqual(ctx.settings.profile(alps.id)?.choices.routable, false, "the change was saved")
     }
 
-    /// A save the file refuses keeps the screen; only the same key, straight away, leaves.
+    /// Only the same key again, straight away, leaves.
     func testARefusedSaveLeavesOnlyOnTheSameKeyAgain() async throws {
         let alps = profile(BuildChoices())
         let screen = ProfileEditScreen(profile: alps, settings: ctx.settings, hasSeamPatch: false)

@@ -2,8 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// Zoom plans as the settings keep them: the two that ship cannot be touched, and a name
-/// is never held twice.
 final class ZoomPlanStoreTests: XCTestCase {
     private func store() -> SettingsStore {
         let store = SettingsStore()
@@ -15,7 +13,7 @@ final class ZoomPlanStoreTests: XCTestCase {
         let settings = store()
         XCTAssertEqual(settings.zoomPlans.prefix(2).map(\.id), ZoomPlan.builtins.map(\.id))
         var edited = ZoomPlan.asMeasured
-        edited.windows["trails"] = ZoomPlan.Window(finest: 0, coarsest: 1)
+        edited.windows["trails"] = ZoomWindow(finest: 0, coarsest: 1)
         settings.saveZoomPlan(edited)
         XCTAssertEqual(settings.zoomPlan(ZoomPlan.asMeasured.id)?.windows, [:])
         XCTAssertFalse(settings.deleteZoomPlan(ZoomPlan.asMeasured.id))
@@ -27,7 +25,7 @@ final class ZoomPlanStoreTests: XCTestCase {
         XCTAssertFalse(copy.isBuiltin)
         XCTAssertNotEqual(copy.id, ZoomPlan.asMeasured.id)
 
-        copy.windows["trails"] = ZoomPlan.Window(finest: 0, coarsest: 2)
+        copy.windows["trails"] = ZoomWindow(finest: 0, coarsest: 2)
         settings.saveZoomPlan(copy)
         XCTAssertEqual(settings.zoomPlan(copy.id)?.windows["trails"]?.count, 3)
         XCTAssertEqual(settings.zoomPlans.filter { $0.id == copy.id }.count, 1, "updated, not added again")
@@ -66,7 +64,6 @@ final class ZoomPlanStoreTests: XCTestCase {
     }
 
     func testAPlanForAnotherLadderFallsBackToWhatShips() {
-        // A window is a pair of indexes into one ladder, and means nothing on the other.
         let settings = store()
         let smooth = settings.copyZoomPlan(.asMeasured, named: "Smooth one")
         XCTAssertEqual(settings.zoomPlan(smooth.id, forLevels: LevelsProfile.smooth.id).id, smooth.id)
@@ -82,7 +79,7 @@ final class ZoomPlanStoreTests: XCTestCase {
     }
 
     func testAPlanFromAnOlderSettingsFileStillLoads() throws {
-        // `shifts` and no `windows`, no id: one throw here would lose every plan in the file.
+        // 1 throw would lose every plan in the file.
         let old = Data(#"{"name": "Old plan", "shifts": {"trails": 1}}"#.utf8)
         let plan = try JSONDecoder().decode(ZoomPlan.self, from: old)
         XCTAssertEqual(plan.name, "Old plan")

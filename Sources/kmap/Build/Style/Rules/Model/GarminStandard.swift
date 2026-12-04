@@ -1,14 +1,8 @@
 import Foundation
 
-/// The conventional Garmin type vocabulary - what receivers and the classic maps
-/// expect a code to stand for. The rules are the authority wherever they speak; this
-/// table answers for the codes they do not name, so a free slot in the type list is
-/// picked with its convention in view rather than blind. A TYP may repurpose any of
-/// these, which is exactly what the list then shows instead.
+/// What receivers expect a code to stand for.
 enum GarminStandard {
-    /// The settlement points, 0x0100 to 0x1100: a receiver draws these with glyphs and
-    /// sizes of its own, and no TYP paints them. A style that leaves them unpainted
-    /// leaves them to the receiver, as every style does.
+    /// Settlements, which a receiver draws itself and no TYP paints.
     static let cityTypes: Set<Int> = Set((0x01...0x11).map { $0 << 8 })
 
     private static let table: [String: (ru: String, en: String)] = {
@@ -22,9 +16,7 @@ enum GarminStandard {
         return out
     }()
 
-    /// The universal meaning of a code, or nil where the vocabulary is silent. A
-    /// point is looked up with its subtype first - the house vocabulary names exact
-    /// codes - and by its type family second.
+    /// A point by its subtype first, then by its type.
     static func meaning(_ kind: MapElementKind, _ code: Int, russian: Bool) -> String? {
         if kind == .point {
             let exactKey = "P\(String(format: "%04x", code > 0xFF ? code : code << 8))"
@@ -38,9 +30,7 @@ enum GarminStandard {
         return russian ? found.ru : found.en
     }
 
-    /// The meaning only where the vocabulary names this exact code - for a point, the
-    /// entry carrying its subtype, never the family: "Food & drink" is not a name for
-    /// one dish in it. What the name column may use; the family stays a hint.
+    /// Not by the type of a point alone: "Food & drink" is no name for 1 dish.
     static func exactMeaning(
         _ kind: MapElementKind,
         _ code: Int,

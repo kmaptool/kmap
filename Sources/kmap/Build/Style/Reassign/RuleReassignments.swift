@@ -1,12 +1,8 @@
 import Foundation
 
-/// Reassignments the user has made, kept where they can be read and edited by hand. Stored
-/// in the same `@@ file` / `- old` / `+ new` form as the shipped substitutions and applied
-/// by the same code, so a line that no longer matches the installed mkgmap is reported in
-/// the build log rather than silently skipped.
+/// The rules a person moved, in the format of the shipped substitutions and applied by the same
+/// code, so one that no longer matches is said in the log.
 enum RuleReassignments {
-    static var file: URL { Paths.root.appendingPathComponent("reassignments.txt") }
-
     private static let header = """
         # Type reassignments you have made.
         #
@@ -21,18 +17,14 @@ enum RuleReassignments {
 
         """
 
-    // MARK: Reading
+    static var file: URL { Paths.root.appendingPathComponent("reassignments.txt") }
 
-    /// - Parameter file: passed only by tests, to point at a throwaway file.
+    /// - Parameter file: for tests.
     static func text(in file: URL = RuleReassignments.file) -> String {
         (try? String(contentsOf: file, encoding: .utf8)) ?? ""
     }
 
-    /// One recorded substitution. `SubstitutionSheet` is where the format lives.
-    typealias Entry = SubstitutionSheet.Entry
-
-    /// The substitutions, parsed back out, for listing and undoing.
-    static func entries(in file: URL = RuleReassignments.file) -> [Entry] {
+    static func entries(in file: URL = RuleReassignments.file) -> [SubstitutionEntry] {
         SubstitutionSheet.parse(text(in: file))
     }
 
@@ -40,8 +32,7 @@ enum RuleReassignments {
         entries(in: file).isEmpty
     }
 
-    /// A short stamp of the current contents, for the materialized style's identity: without
-    /// it, a build would reuse a style materialized before the reassignment was made.
+    /// Part of the identity of the rules, so a new reassignment makes them again.
     static func fingerprint(in file: URL = RuleReassignments.file) -> String {
         let list = entries(in: file)
         guard !list.isEmpty else { return "" }
@@ -54,81 +45,46 @@ enum RuleReassignments {
         return "+reassign-\(list.count)-" + String(hash & 0xFFFFFF, radix: 16)
     }
 
-    // MARK: Writing
-
-    enum StoreError: LocalizedError {
-        case alreadyMoved(String)
-        case failed(String)
-
-        var errorDescription: String? {
-            switch self {
-            case .alreadyMoved(let line):
-                return t("that rule has already been reassigned: %@", truncate(line, to: 60))
-            case .failed(let why): return why
-            }
-        }
-    }
-
-    /// Records a reassignment, appending to whatever is already there.
     static func add(
         _ reassignment: RuleReassignment,
         to file: URL = RuleReassignments.file
     ) throws {
-        // Two substitutions with the same `-` line would fight: the first applies and the
-        // second then reports itself as missed.
+        // Of 2 entries with the same `-` line the second would find nothing.
         let old = reassignment.oldLines
         guard !entries(in: file).contains(where: { $0.old == old }) else {
-            throw StoreError.alreadyMoved(old.first ?? "")
+            throw RuleReassignmentError.alreadyMoved(old.first ?? "")
         }
 
-        // A file that will not read as UTF-8 is still the user's: written over, every
-        // entry in it would go.
+        // Written over, every entry in it would go.
         if FileTools.exists(file), (try? String(contentsOf: file, encoding: .utf8)) == nil {
-            throw StoreError.failed(t("%@ is not UTF-8 text, so it is left as it is", Paths.display(file)))
+            throw RuleReassignmentError.failed(t("%@ is not UTF-8 text, so it is left as it is", Paths.display(file)))
         }
         var body = text(in: file)
         if body.isEmpty { body = header }
-        // In the line ends the file already has, which a hand edit may have changed.
+        // A hand edit may have changed the line ends.
         let newline = newline(of: body)
         var block = ["", "@@ \(reassignment.file)"]
-        // One marker per line, since a rule can span two of them and the applier joins the
-        // replacement back together with newlines.
         block += old.map { "- " + $0 }
         block += reassignment.newLines.map { "+ " + $0 }
         body += block.dropFirst().reduce(block[0]) { $0 + newline + $1 } + newline
         try write(body, to: file)
     }
 
-    /// Drops 1 substitution, putting that rule back where mkgmap had it. Only its own
-    /// `@@`, `-` and `+` lines go: the file is the user's to annotate, and every comment
-    /// stays where it was.
-    static func remove(_ entry: Entry, from file: URL = RuleReassignments.file) throws {
-        let all = entries(in: file)
-        guard all.contains(entry) else { return }
+    /// Only its own lines go: the comments are the user's.
+    static func remove(_ entry: SubstitutionEntry, from file: URL = RuleReassignments.file) throws {
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return }
-
         var lines = TextLines.keepingTrailingBlank(text)
-        // Each entry's own lines, read as the sheet is read: a block can hold several.
-        let runs = SubstitutionSheet.entryLines(lines)
-        guard let at = SubstitutionSheet.parse(text).firstIndex(of: entry), at < runs.count else { return }
-        var going = Set(runs[at].lines)
-        // Its header too, where no other entry is left under it.
-        if let header = runs[at].header,
-            !runs.enumerated().contains(where: { $0.offset != at && $0.element.header == header })
-        {
-            going.insert(header)
-        }
+        let located = SubstitutionSheet.located(in: lines)
+        guard let at = located.firstIndex(where: { $0.entry == entry }) else { return }
+        var going = Set(located[at].lines)
+        // A block can hold several.
+        if let header = located[at].header, located.filter({ $0.header == header }).count == 1 { going.insert(header) }
         for index in going.sorted(by: >) { lines.remove(at: index) }
         try write(lines.joined(separator: newline(of: text)), to: file)
     }
 
-    /// The line end a text uses: Windows' where it has any, else the plain one.
     private static func newline(of text: String) -> String {
         text.contains("\r\n") ? "\r\n" : "\n"
-    }
-
-    static func removeAll(at file: URL = RuleReassignments.file) throws {
-        FileTools.removeIfPresent(file)
     }
 
     private static func write(_ body: String, to file: URL) throws {
@@ -136,7 +92,7 @@ enum RuleReassignments {
         do {
             try FileTools.write(body, to: file)
         } catch {
-            throw StoreError.failed(error.localizedDescription)
+            throw RuleReassignmentError.failed(error.localizedDescription)
         }
     }
 }

@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// The stages of a build, written by the run and by progress monitors on their own tasks.
 final class StageBoardTests: XCTestCase {
     func testEveryStageStartsPendingInTheOrderTheyRun() {
         let board = StageBoard()
@@ -29,7 +28,7 @@ final class StageBoardTests: XCTestCase {
     func testAStageSkippedOnceBegunKeepsItsTime() {
         let board = StageBoard()
         board.set(.download, .running, "checking for a newer extract")
-        // Back to back, the 2 calls can read the same instant on Windows.
+        // On Windows the 2 calls can read the same instant.
         Thread.sleep(forTimeInterval: 0.01)
         board.set(.download, .skipped, "cached")
         board.set(.dataUpdate, .skipped, "up to date")
@@ -64,7 +63,7 @@ final class StageBoardTests: XCTestCase {
     }
 
     func testAClosedBoardKeepsItsStagesAsTheBuildLeftThem() {
-        // The elevation may still wind down after a failed build ends.
+        // The elevation may go on a little after a build fails.
         let board = StageBoard()
         board.set(.elevationBuild, .running)
         board.stop("failed")
@@ -83,7 +82,7 @@ final class StageBoardTests: XCTestCase {
     }
 
     func testAMonitorOnItsOwnTaskWritesWhatTheReaderSees() async {
-        // What the board exists for: held by a task that does not hold the build.
+        // The task does not hold the build.
         let board = StageBoard()
         board.set(.download, .running)
         let monitor = Task {
@@ -134,8 +133,7 @@ final class StageBoardTests: XCTestCase {
                 outputDirectory: URL(fileURLWithPath: NSTemporaryDirectory())
             ),
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(settings: settings, toolchain: toolchain)
+            toolchain: toolchain
         )
         build.set(.download, .running, "from the pipeline")
         XCTAssertEqual(build.board.detail(of: .download), "from the pipeline")
@@ -143,8 +141,6 @@ final class StageBoardTests: XCTestCase {
         XCTAssertEqual(build.snapshot().stages.first { $0.id == .download }?.detail, "from a monitor")
         XCTAssertEqual(build.status(of: .download), .running)
     }
-
-    // MARK: Waiting on another stage
 
     private func split(_ board: StageBoard) -> BuildPipeline.Stage {
         board.stages.first { $0.id == .split }!
@@ -188,7 +184,6 @@ final class StageBoardTests: XCTestCase {
             }
         }
         for gate in asked { _ = await gate.value }
-        // Another lane reporting its work does not hide the wait.
         board.detail(.split, "region 2: scanned")
         XCTAssertTrue(split(board).isWaiting)
         first.open(1)
@@ -285,8 +280,6 @@ final class StageBoardTests: XCTestCase {
     }
 
     func testTheSplitWaitsOnlyWhenEveryRegionAtWorkWaits() {
-        // 2 regions annotated side by side: 1 waiting for the elevation while the other
-        // still scans is work, not a wait.
         let board = StageBoard()
         board.set(.elevation, .done)
         board.set(.split, .running, "reading the extract")
@@ -298,7 +291,6 @@ final class StageBoardTests: XCTestCase {
         XCTAssertTrue(split(board).isHeld(among: board.stages), "both wait")
         board.endWaiting(.split)
         board.endLane(.split)
-        // The scanning region finished; the one left waits, and so the stage does.
         XCTAssertTrue(split(board).isHeld(among: board.stages))
         board.endWaiting(.split)
         XCTAssertFalse(split(board).isHeld(among: board.stages))

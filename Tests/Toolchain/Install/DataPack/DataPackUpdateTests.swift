@@ -2,8 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// When a build asks whether the 2 data packs have moved on: only what it reads, only
-/// what is installed, only as often as Settings says.
 final class DataPackUpdateTests: XCTestCase {
     private var folder: URL!
 
@@ -14,7 +12,6 @@ final class DataPackUpdateTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: self.folder) }
     }
 
-    /// A pack of a given size on disk, with the file date a real install would leave.
     private func pack(bytes: Int = 2_000_000, downloaded: Date = Date()) throws -> DataPack {
         let file = folder.appendingPathComponent("pack.zip")
         try FileTools.write(Data(repeating: 0, count: bytes), to: file)
@@ -41,8 +38,6 @@ final class DataPackUpdateTests: XCTestCase {
         }
     }
 
-    // MARK: What counts as news
-
     func testAStampThatMatchesTheServerIsTheEndOfIt() async throws {
         let pack = try pack()
         CacheStamp(size: 2_000_000, lastModified: "Fri, 04 Sep 2026 12:27:24 GMT", md5: nil)
@@ -68,7 +63,7 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertEqual(news.published, DataPack.date(of: "Fri, 04 Sep 2026 12:27:24 GMT"))
     }
 
-    /// Packs installed before kmap stamped them: the file's own date stands in.
+    /// The date of the file stands in.
     func testAPackWithNoStampIsJudgedByItsOwnDate() async throws {
         let downloaded = DataPack.date(of: "Sun, 30 Aug 2026 00:00:00 GMT")!
         let old = try pack(downloaded: downloaded)
@@ -88,7 +83,7 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertNotNil(newer, "published after it was fetched — a newer one exists")
     }
 
-    /// A mirror with no date and the same size has said nothing worth 2 GB.
+    /// It is no reason to fetch 2 GB.
     func testASilentServerIsNotNews() async throws {
         let pack = try pack()
         let news = await pack.newer(probe: serving(size: 2_000_000, modified: nil))
@@ -125,8 +120,6 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertFalse(asked, "an uninstalled pack is a choice, not an omission")
     }
 
-    // MARK: Which packs a build reads at all
-
     private func build(sea: Bool, index: Bool) -> BuildPipeline {
         let settings = SettingsStore()
         let toolchain = Toolchain(settings: settings)
@@ -158,24 +151,20 @@ final class DataPackUpdateTests: XCTestCase {
         return BuildPipeline(
             recipe: recipe,
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(settings: settings, toolchain: toolchain)
+            toolchain: toolchain
         )
     }
 
-    /// The boundaries reach mkgmap through the index options alone; with no index the map
-    /// carries no address, and nothing would read them.
+    /// Only the index options read them.
     func testABuildWithNoSearchIndexNeverAsksAboutTheBoundaries() {
         XCTAssertFalse(build(sea: true, index: false).dataPacksInUse.contains(.bounds))
         XCTAssertFalse(build(sea: false, index: false).dataPacksInUse.contains(.bounds))
     }
 
-    /// The coastlines are read only where the build draws its own sea.
     func testABuildThatDrawsNoSeaNeverAsksAboutTheCoastlines() {
         XCTAssertFalse(build(sea: false, index: true).dataPacksInUse.contains(.sea))
     }
 
-    /// Nothing uninstalled is ever asked about.
     func testOnlyInstalledPacksAreEverAsked() {
         for pack in build(sea: true, index: true).dataPacksInUse {
             XCTAssertTrue(pack.isInstalled, pack.id)
@@ -183,7 +172,6 @@ final class DataPackUpdateTests: XCTestCase {
     }
 
     #if !os(Windows)
-    /// A pack kept on another disk behind a link is installed: the build reads it.
     func testAPackBehindALinkIsInstalled() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pack-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -199,8 +187,6 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertTrue(pack.isInstalled)
     }
     #endif
-
-    // MARK: How often the question is asked
 
     func testEveryBuildAsksEveryTimeAndNeverAsksNever() {
         let now = Date()
@@ -229,7 +215,6 @@ final class DataPackUpdateTests: XCTestCase {
                 now: now
             )
         )
-        // Never asked before is not the same as asked long ago, but it asks the same way.
         XCTAssertFalse(cadence.stillGood(checked: nil, now: now))
     }
 
@@ -239,7 +224,6 @@ final class DataPackUpdateTests: XCTestCase {
             ToolchainUpdates.allCases.map(\.interval),
             [0, 7 * day, 30 * day, 182 * day, 365 * day, nil]
         )
-        // The order the dropdown lists them in: most often first, never last.
         XCTAssertEqual(
             ToolchainUpdates.allCases.map(\.rawValue),
             ["everyBuild", "weekly", "monthly", "halfYear", "year", "never"]
@@ -257,7 +241,6 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertEqual(back.dataChecked["sea"], Date(timeIntervalSince1970: 1_000_000))
     }
 
-    /// A settings file written before this setting existed still reads.
     func testAFileFromBeforeTheSettingReadsAsTheDefault() throws {
         let older = Data(#"{"outputDirectory":"/tmp","maxNodesPerTile":1200000}"#.utf8)
         let read = try XCTUnwrap(SettingsStore.decode(older))
@@ -265,10 +248,7 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertTrue(read.dataChecked.isEmpty)
     }
 
-    // MARK: A pack the build asks for and does not have
-
-    /// The packs follow the recipe, installed or not: a fresh machine has neither, and
-    /// that is exactly when they are wanted.
+    /// A new machine has neither.
     func testTheRecipeDecidesWhichPacksABuildWants() {
         XCTAssertEqual(build(sea: true, index: true).dataPacksWanted, [.sea, .bounds])
         XCTAssertEqual(build(sea: true, index: false).dataPacksWanted, [.sea])
@@ -292,9 +272,8 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertEqual(stage.detail, "test pack: " + t("not downloaded"))
     }
 
-    // The loopback server is POSIX sockets: not on Windows.
+    // The loopback server is of POSIX sockets.
     #if !os(Windows)
-    /// A pack served from this machine, and how many times it was asked for.
     private func served(_ body: Data) throws -> (LoopbackServer, Locked<Int>) {
         let gets = Locked(0)
         let server = try LoopbackServer { request in
@@ -344,8 +323,6 @@ final class DataPackUpdateTests: XCTestCase {
     }
     #endif
 
-    // MARK: The stage
-
     func testTheStageIsMarkedDoneWithNothingToDoRatherThanLeftPending() async throws {
         let build = build(sea: false, index: false)
         try await build.updateDataPacks()
@@ -353,8 +330,7 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertEqual(stage?.status, .skipped, "this build reads neither pack")
     }
 
-    /// A fetching stage is a running stage: without that it draws as a pending dot with a
-    /// bar under it and no spinner, however much is moving.
+    /// It would be drawn as pending.
     func testTheStageRunsWhileItFetchesAndSaysSoWhenItCannot() async throws {
         let build = build(sea: false, index: false)
         let unreachable = DataPack(
@@ -381,8 +357,6 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertEqual(stage.detail, t("kept what was already here"))
     }
 
-    /// Ctrl+C during the fetch ends the build, and the stage is crossed out rather than
-    /// dashed: the axe fell on it.
     func testCancellingDuringTheFetchStopsTheBuildAndCrossesTheStageOut() async throws {
         let build = build(sea: false, index: false)
         build.set(.dataUpdate, .running, "fetching")
@@ -408,8 +382,7 @@ final class DataPackUpdateTests: XCTestCase {
         XCTAssertEqual(after.stages.first { $0.id == .dataUpdate }?.status, .failed)
     }
 
-    /// A cancelled build stops at the next stage boundary, even after a stage that ended
-    /// early for its own reasons, a killed tool or a dropped download.
+    /// Also after a stage that ended early.
     func testACancelledBuildStopsAtTheNextStageBoundary() throws {
         let build = build(sea: false, index: false)
         XCTAssertNoThrow(try build.stopIfCancelled())
@@ -431,8 +404,7 @@ final class DataPackUpdateTests: XCTestCase {
         )
     }
 
-    /// A pack another kmap brought while this one waited for the lock is not fetched
-    /// again: the address here answers nothing, so a fetch would throw.
+    /// The address answers nothing, so a fetch would throw.
     func testAPackAlreadyBroughtMeanwhileIsNotFetchedAgain() async throws {
         let here = try pack()
         CacheStamp(size: 2_000_000, lastModified: "Mon, 05 Oct 2026 10:00:00 GMT", md5: nil).write(besides: here.file)

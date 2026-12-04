@@ -2,9 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Every key a screen advertises in its footer does something: each is pressed against a
-/// settled screen. `@MainActor` because the screens are, and every test is `async` because
-/// Linux's generated test list cannot name a synchronous main-actor method.
+/// `async` throughout: the test list of Linux cannot name a synchronous main-actor method.
 @MainActor
 final class ScreenKeysTests: XCTestCase {
     private var library: URL!
@@ -12,13 +10,11 @@ final class ScreenKeysTests: XCTestCase {
     private var ctx: AppContext!
 
     override func setUpWithError() throws {
-        // On Linux `setUp` is nonisolated, so the isolation has to be stated to reach
-        // this class's own properties.
+        // `setUp` is nonisolated on Linux.
         try MainActor.assumeIsolated {
             ctx = AppContext()
 
-            // These screens drive the real library, so both folders are swept afterwards:
-            // an original is not a style, but the import screen compares against it.
+            // The screens drive the real library.
             let originals = TypLibrary.originalsDirectory()
             let before = Set(
                 (TypLibrary.contents() + TypLibrary.contents(in: originals))
@@ -43,8 +39,7 @@ final class ScreenKeysTests: XCTestCase {
         for _ in 0..<steps { _ = screen.handle(.down, ctx: ctx) }
     }
 
-    /// Renders `screen` once: several build their row list lazily, and a key pressed
-    /// against an unrendered screen reaches nothing.
+    /// Several screens build their rows when drawn.
     private func settle(_ screen: Screen, width: Int = 110, height: Int = 40) {
         let surface = Surface()
         surface.resize(width, height)
@@ -62,9 +57,6 @@ final class ScreenKeysTests: XCTestCase {
         return nil
     }
 
-    // MARK: The styles list
-
-    /// Enter opens the style under the cursor.
     func testEnterOpensAStyleFromTheList() async throws {
         let screen = StyleListScreen()
         settle(screen)
@@ -79,8 +71,7 @@ final class ScreenKeysTests: XCTestCase {
         let screen = StyleListScreen()
         settle(screen)
 
-        // `i` and `n` navigate; `/`, `r`, `d` and `m` change the screen's own state. Each
-        // is pressed on a fresh screen so one does not mask another.
+        // Each on a new screen, so 1 does not mask another.
         XCTAssertTrue(
             pushed(StyleListScreen().alsoSettled(self).handle(.char("i"), ctx: ctx))
                 is ImportTypScreen,
@@ -92,7 +83,6 @@ final class ScreenKeysTests: XCTestCase {
             "n creates a style and opens it"
         )
 
-        // The state-changing ones show in the footer.
         let searching = StyleListScreen().alsoSettled(self)
         _ = searching.handle(.char("/"), ctx: ctx)
         XCTAssertTrue(
@@ -100,8 +90,7 @@ final class ScreenKeysTests: XCTestCase {
             "/ should start a search"
         )
 
-        // Both refuse a style that is not editable, so the cursor has to be on the
-        // fixture adopted in `setUp`.
+        // Both refuse a style that is not editable.
         let deleting = StyleListScreen().alsoSettled(self)
         selectOwnStyle(in: deleting)
         _ = deleting.handle(.char("d"), ctx: ctx)
@@ -119,7 +108,6 @@ final class ScreenKeysTests: XCTestCase {
         )
     }
 
-    /// Copying a style adds one entry and leaves the file it was copied from in place.
     func testCopyingAStyleLeavesTheOriginalAlone() async throws {
         let screen = StyleListScreen()
         settle(screen)
@@ -150,18 +138,15 @@ final class ScreenKeysTests: XCTestCase {
         selectLibraryStyle(screen, named: imported.name)
         _ = screen.handle(.char("o"), ctx: ctx)
 
-        // The question is up, and nothing has happened yet.
         XCTAssertTrue(screen.footerHints.contains { $0.key == "←→" }, "o should ask first")
         XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("edited since"))
 
-        // The cursor starts on the answer that changes nothing.
         _ = screen.handle(.enter, ctx: ctx)
         XCTAssertTrue(
             try String(contentsOf: file, encoding: .utf8).contains("edited since"),
             "leaning on Enter must not overwrite somebody's work"
         )
 
-        // Agreed to, it goes back to what was imported.
         _ = screen.handle(.char("o"), ctx: ctx)
         _ = screen.handle(.right, ctx: ctx)
         _ = screen.handle(.enter, ctx: ctx)
@@ -169,7 +154,7 @@ final class ScreenKeysTests: XCTestCase {
     }
 
     func testRestoringSaysSoWhereThereIsNothingKeptToGoBackTo() async throws {
-        // This entry was adopted rather than imported, so no binary is kept beside it.
+        // Adopted, so no binary is kept beside it.
         XCTAssertNil(TypLibrary.original(of: library))
 
         let screen = StyleListScreen()
@@ -195,7 +180,6 @@ final class ScreenKeysTests: XCTestCase {
         )
     }
 
-    /// Narrows the list to the entry this test created and puts the cursor on it.
     private func selectLibraryStyle(_ screen: StyleListScreen, named name: String? = nil) {
         settle(screen)
         _ = screen.handle(.char("/"), ctx: ctx)
@@ -204,8 +188,7 @@ final class ScreenKeysTests: XCTestCase {
         settle(screen)
     }
 
-    /// A style with the original binary kept beside it. Imported rather than adopted,
-    /// because only an import keeps one.
+    /// Only an import keeps the original binary.
     private func importedStyle() throws -> MapStyle {
         var bytes = [UInt8](repeating: 0, count: 0x60)
         bytes[0] = 0x5B
@@ -223,15 +206,12 @@ final class ScreenKeysTests: XCTestCase {
 
     func testTheStylesListReachesItsCommandsFromARussianLayout() async {
         let screen = StyleListScreen().alsoSettled(self)
-        // `ш` sits where `i` does.
         XCTAssertTrue(pushed(screen.handle(.char("ш"), ctx: ctx)) is ImportTypScreen)
     }
 
-    /// Walks the cursor to the style this test adopted.
     private func selectOwnStyle(in screen: StyleListScreen) {
-        let styles = ctx.styles.styles().list
-        // By resolved path: the temporary directory is reached through a symlink, and both
-        // spellings of it occur.
+        let styles = ctx.styles.availableStyles()
+        // The temporary folder is behind a symlink.
         let wanted = library.resolvingSymlinksInPath()
         guard
             let index = styles.firstIndex(where: {
@@ -241,8 +221,6 @@ final class ScreenKeysTests: XCTestCase {
         select(screen, steps: index)
     }
 
-    // MARK: The type browser
-
     func testEnterOpensATypeThatHasASection() async throws {
         let document = StyleDocument.load(style)
         _ = try XCTUnwrap(
@@ -250,8 +228,7 @@ final class ScreenKeysTests: XCTestCase {
             "the fixture must style at least one polygon"
         )
 
-        // Walked with the screen's own keys rather than by row index: the screen folds
-        // runs of anonymous codes, so its list is shorter than the document's.
+        // The screen folds runs of codes, so rows are not those of the document.
         let screen = TypeBrowserScreen(document: document, kind: .polygon)
         settle(screen)
         var opened = false
@@ -265,7 +242,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertTrue(opened, "some styled polygon should open the editor")
     }
 
-    /// `x` on a free code opens the inverse flow: pick a feature to bind here.
     func testReassignOnAFreeCodeAsksWhichFeatureToBindThere() async throws {
         let document = StyleDocument.load(style)
         let rows = document.rows(.polygon)
@@ -276,8 +252,7 @@ final class ScreenKeysTests: XCTestCase {
         let screen = TypeBrowserScreen(document: document, kind: .polygon)
         settle(screen)
         _ = free
-        // Walk to the bottom; `x` on a fold unfolds it first, so a few tries reach a
-        // concrete free row whatever the folding did.
+        // `x` on a fold unfolds it first.
         var opened: Screen?
         for _ in 0..<5 {
             _ = screen.handle(.end, ctx: ctx)
@@ -286,14 +261,9 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertTrue(opened is ReassignScreen)
     }
 
-    /// Enter refuses a type the TYP does not style.
     func testEnterOnAnUnstyledTypeSaysToAddASectionInstead() async throws {
-        // Needs a materialized rule set to compare the TYP against, which is built on
-        // first use.
-        try XCTSkipUnless(
-            FileTools.exists(Paths.styles.appendingPathComponent("points")),
-            "no materialized style — build once first"
-        )
+        // The rules tell which types the TYP misses.
+        _ = try await RealBaseStyle.directory()
         let document = StyleDocument.load(style)
         let rows = document.rows(.polygon)
         let index = try XCTUnwrap(
@@ -315,7 +285,6 @@ final class ScreenKeysTests: XCTestCase {
         _ = searching.handle(.char("/"), ctx: ctx)
         XCTAssertTrue(searching.footerHints.contains { $0.label == "clear" }, "/")
 
-        // The pane under the list, which starts closed.
         let preview = TypeBrowserScreen(document: document, kind: .polygon)
         settle(preview)
         let closed = preview.footerHints.first { $0.key == "p" }?.label
@@ -336,7 +305,7 @@ final class ScreenKeysTests: XCTestCase {
             "l should swap the language"
         )
 
-        // `x` reassigns a rule, which needs a code the rule set emits.
+        // It needs a code the rules emit.
         let reassign = TypeBrowserScreen(document: document, kind: .polygon)
         settle(reassign)
         if document.rules != nil {
@@ -348,7 +317,6 @@ final class ScreenKeysTests: XCTestCase {
         }
     }
 
-    /// `d` asks first; the file is untouched until the answer.
     func testDeletingASectionAsksFirstAndThenTakesItOut() async throws {
         let document = StyleDocument.load(style)
         let rows = document.rows(.polygon)
@@ -387,13 +355,9 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertEqual(after.drawOrder.map(\.code), [0x4b, 0x51])
     }
 
-    // MARK: The draw order
-
-    /// The arrows move the polygon under the cursor a level at a time.
     func testTheArrowsMoveAPolygonBetweenLevels() async throws {
         let screen = DrawOrderScreen(document: StyleDocument.load(style))
         settle(screen)
-        // The cursor starts on 0x4b, alone on level 1.
         XCTAssertEqual(screen.rows[safe: 1], .polygon(code: 0x4b, level: 1))
 
         _ = screen.handle(.right, ctx: ctx)
@@ -405,12 +369,11 @@ final class ScreenKeysTests: XCTestCase {
             "it joins its new level after the others there"
         )
 
-        // Still under the cursor: the next press puts it on a level of its own.
+        // The next press puts it on a level of its own.
         _ = screen.handle(.right, ctx: ctx)
         order = TypSource.parse(try String(contentsOf: library, encoding: .utf8)).drawOrder
         XCTAssertEqual(order.first { $0.code == 0x4b }?.level, 3)
 
-        // No higher than one above the top.
         _ = screen.handle(.right, ctx: ctx)
         order = TypSource.parse(try String(contentsOf: library, encoding: .utf8)).drawOrder
         XCTAssertEqual(order.first { $0.code == 0x4b }?.level, 3)
@@ -422,8 +385,7 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertEqual(order.first { $0.code == 0x4b }?.level, 1, "and nothing under 1")
     }
 
-    /// A page up from the first polygon stays at the top: the caption above it is not a
-    /// way round to the bottom.
+    /// The caption above is no way round to the bottom.
     func testAPageUpAtTheTopStaysThere() async throws {
         let screen = DrawOrderScreen(document: StyleDocument.load(style))
         settle(screen)
@@ -432,7 +394,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertEqual(screen.rows[safe: screen.list.selected], .polygon(code: 0x4b, level: 1))
     }
 
-    /// Enter takes a level by number; one outside the table is refused.
     func testATypedLevelMovesThePolygonStraightThere() async throws {
         let screen = DrawOrderScreen(document: StyleDocument.load(style))
         settle(screen)
@@ -450,14 +411,12 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertEqual(again.first { $0.code == 0x4b }?.level, 2, "9 is out of the table")
     }
 
-    /// A missing polygon heads the list; the arrow puts it in at level 1.
     func testAForgottenPolygonIsListedFirstAndTheArrowPutsItIn() async throws {
         let source = TypSource.parse(try String(contentsOf: library, encoding: .utf8))
         try TypLibrary.save(
             try TypEdit.addSection(in: source, kind: .polygon, code: 0x4d),
             to: library
         )
-        // Taken out of the table by hand.
         let text = try String(contentsOf: library, encoding: .utf8)
             .replacingOccurrences(of: "; added by kmap\nType=0x4d,2\n", with: "")
         try TypLibrary.save(text, to: library)
@@ -482,8 +441,7 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertTrue(screen.title.contains("point"), screen.title)
     }
 
-    /// Every field that holds a path offers the browse key, and only where a file dialog
-    /// is available.
+    /// Only where there is a file dialog.
     func testThePathFieldsOfferBrowsingWhereThereIsSomethingToBrowseWith() async {
         let importer = ImportTypScreen()
         settle(importer)
@@ -505,17 +463,12 @@ final class ScreenKeysTests: XCTestCase {
     }
 
     func testABrowseKeyIsNotOfferedWhereAPathIsNotWanted() async {
-        // The language is a choice from a list, not a place on the disk.
         let settings = SettingsScreen()
         settle(settings)
         _ = settings.handle(.enter, ctx: ctx)  // opens the language list
         XCTAssertFalse(settings.footerHints.contains { $0.key == "^O" })
     }
 
-    // MARK: Settings
-
-    /// The language field opens the list of languages rather than cycling through them,
-    /// and a choice applies at once and is stored.
     func testTheLanguageFieldOpensAListToPickFrom() async {
         let was = L10n.current
         let stored = ctx.settings.settings.uiLanguage
@@ -535,13 +488,11 @@ final class ScreenKeysTests: XCTestCase {
             "⏎ on the language should open the list"
         )
 
-        // Escape leaves the language where it was; the list is a choice, not a change.
         _ = screen.handle(.down, ctx: ctx)
         _ = screen.handle(.esc, ctx: ctx)
         XCTAssertEqual(L10n.current, was)
         XCTAssertFalse(screen.footerHints.contains { $0.label == "choose" })
 
-        // Choosing applies it at once, and the field's own label is drawn in it.
         _ = screen.handle(.enter, ctx: ctx)
         _ = screen.handle(.down, ctx: ctx)
         _ = screen.handle(.enter, ctx: ctx)
@@ -553,14 +504,11 @@ final class ScreenKeysTests: XCTestCase {
         )
     }
 
-    /// Every setting whose answer is one of a handful opens the same list; a field holding
-    /// a path does not.
     func testTheNumericSettingsOpenTheSameListAsTheLanguage() async {
         let stored = ctx.settings.settings
         let settings = ctx.settings
         addTeardownBlock { @MainActor in settings.update { $0 = stored } }
 
-        // Down from the language: output, work, streams. Walk to the streams field.
         let screen = SettingsScreen()
         settle(screen)
         var steps = 0
@@ -573,7 +521,6 @@ final class ScreenKeysTests: XCTestCase {
         }
         _ = screen.handle(.esc, ctx: ctx)
 
-        // Streams, heap and nodes-per-tile all offer a list.
         for field in [
             SettingsScreen.Field.connections, .toolchainUpdates, .heap,
             .maxNodes, .keepWork
@@ -583,24 +530,18 @@ final class ScreenKeysTests: XCTestCase {
                 "\(field) should offer a list"
             )
         }
-        // A folder is typed, not chosen from one.
         XCTAssertNil(SettingsScreen().dropdownForTesting(.output, ctx))
         XCTAssertNil(SettingsScreen().dropdownForTesting(.mkgmapJar, ctx))
     }
 
-    // MARK: Updating a data pack by hand
-
-    /// A coastline pack in this run's own root, so the list has a row to press keys on.
-    /// The real one lives under the real ~/.kmap and is never touched by a test.
+    /// In the root of this run.
     private func installFakeSeaPack() throws {
         Paths.ensure(Paths.tools)
         try FileTools.write(Data(repeating: 0, count: 2_000_000), to: Paths.seaData)
         addTeardownBlock { FileTools.removeIfPresent(Paths.seaData) }
     }
 
-    /// A toolchain list of the test's own, in place of a probe. What `u` does depends on
-    /// the row, not on what this machine has installed, and probing runs every tool for its
-    /// version: seconds alone, far longer on a machine busy with other builds.
+    /// A probe runs every tool for its version, which takes seconds.
     private func knownToolchain() -> ToolchainScreen {
         func tool(_ id: String, _ name: String) -> ToolStatus {
             ToolStatus(id: id, name: name, detail: "", state: .ready, installable: true)
@@ -611,16 +552,14 @@ final class ScreenKeysTests: XCTestCase {
             tool("sea", "coastlines"),
             tool("bounds", "boundaries")
         ])
-        // Before the first tick, which asks the mirrors about the installed packs: a
-        // probe still in flight when the process exits crashed it inside libcurl.
+        // Before the first tick, which asks the mirrors: a probe in flight at the exit crashed the
+        // process.
         ctx.useForTesting(packNews: [:])
         let screen = ToolchainScreen()
         screen.tick(ctx)
         return screen
     }
 
-    /// `u` is for the two packs that go out of date while installed. Everything else in
-    /// the list is a program with a version, and kmap does not chase those.
     func testUpdatingSomethingThatIsNotADataPackSaysSo() async {
         let screen = knownToolchain()
         ctx.useForTesting(packNews: [:])
@@ -632,8 +571,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertEqual(screen.messageForTesting, t("%@ is not something kmap updates", "mkgmap"))
     }
 
-    /// A pack the mirror still publishes as it is: nothing is fetched, and the screen says
-    /// why rather than going quiet.
     func testUpdatingAPackWithNoNewsFetchesNothing() async throws {
         try installFakeSeaPack()
         let screen = knownToolchain()
@@ -651,7 +588,6 @@ final class ScreenKeysTests: XCTestCase {
         )
     }
 
-    /// And one the mirror has moved on from: the fetch starts.
     func testUpdatingAPackWithNewsStartsTheFetch() async throws {
         try installFakeSeaPack()
         let screen = knownToolchain()
@@ -663,11 +599,10 @@ final class ScreenKeysTests: XCTestCase {
             )
         ])
         let row = try XCTUnwrap(ctx.tools.firstIndex { $0.id == "sea" })
-        // The decision, not the download: pressing the key here would fetch 344 MB.
+        // The key itself would fetch 344 MB.
         XCTAssertEqual(screen.updateAction(for: ctx.tools[row], ctx), .fetch)
     }
 
-    /// Choosing from the list writes the value, and the list shows where it already is.
     func testChoosingFromTheListSetsTheValue() async {
         let stored = ctx.settings.settings
         let settings = ctx.settings
@@ -683,7 +618,6 @@ final class ScreenKeysTests: XCTestCase {
         screen.chooseForTesting(.maxNodes, at: 3, ctx)
         XCTAssertEqual(ctx.settings.settings.maxNodesPerTile, SettingsScreen.nodeChoices[3])
 
-        // The toolchain cadence is a list of six, and choosing writes the one chosen.
         settings.update { $0.toolchainUpdates = .monthly }
         XCTAssertEqual(screen.dropdownForTesting(.toolchainUpdates, ctx)?.labels.count, 6)
         XCTAssertEqual(
@@ -712,7 +646,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertFalse(ctx.settings.settings.keepWorkFiles)
     }
 
-    /// The list is drawn over the form, against the field it belongs to.
     func testTheOpenLanguageListIsOnScreen() async {
         let was = L10n.current
         let stored = ctx.settings.settings.uiLanguage
@@ -732,7 +665,7 @@ final class ScreenKeysTests: XCTestCase {
         surface.clear(ctx.theme.base)
         let rect = Rect(x: 2, y: 2, w: 106, h: 36)
         screen.render(into: surface, rect: rect, ctx: ctx)
-        // Both passes, the way the app draws: an open list is an overlay.
+        // An open list is an overlay.
         screen.renderOverlay(into: surface, rect: rect, ctx: ctx)
         let drawn = surface.compose()
         for language in Lang.allCases {
@@ -742,8 +675,6 @@ final class ScreenKeysTests: XCTestCase {
             )
         }
     }
-
-    // MARK: The type editor
 
     func testEnterOnTheDrawingRowOpensSomethingToChooseADrawingWith() async {
         let screen = TypeEditScreen(style: style, kind: .point, code: 0x2a00, onEdited: {})
@@ -758,8 +689,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertTrue(pushed(screen.handle(.enter, ctx: ctx)) is PixelEditorScreen)
     }
 
-    /// Left and right choose which half of a colour pair is being worked on, and the footer
-    /// says so only while the cursor is on one.
     func testTheEditorOffersDayAndNightOnAColourRow() async {
         let screen = TypeEditScreen(style: style, kind: .line, code: 0x07, onEdited: {})
         settle(screen)
@@ -770,8 +699,6 @@ final class ScreenKeysTests: XCTestCase {
             "\(screen.footerHints.map(\.label))"
         )
     }
-
-    // MARK: The pixel editor
 
     func testSpacePaintsAndUndoPutsItBack() async throws {
         let screen = try XCTUnwrap(
@@ -793,7 +720,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertFalse(screen.title.hasSuffix("·"), "u should undo it")
     }
 
-    /// Adding a colour and changing one both take a hex, and both offer the palette picker.
     func testThePixelEditorOffersAPickerWhereAColourIsWanted() async throws {
         let screen = try XCTUnwrap(
             PixelEditorScreen(
@@ -823,7 +749,6 @@ final class ScreenKeysTests: XCTestCase {
         )
     }
 
-    /// The size prompt does not offer the colour picker.
     func testThePickerIsNotOfferedWhereAColourIsNotWanted() async throws {
         let screen = try XCTUnwrap(
             PixelEditorScreen(
@@ -838,8 +763,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertFalse(screen.footerHints.contains { $0.key == "^P" })
     }
 
-    /// A pointer move moves the cursor without painting, so the readout under the canvas
-    /// can be aimed at a pixel.
     func testMovingThePointerMovesTheCursorWithoutPainting() async throws {
         let screen = try XCTUnwrap(
             PixelEditorScreen(
@@ -860,7 +783,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertFalse(screen.title.hasSuffix("·"), "hovering must not change the picture")
     }
 
-    /// The cursor and the colour list both take the arrow keys; tab says which has them.
     func testTabMovesBetweenThePictureAndTheColourList() async throws {
         let screen = try XCTUnwrap(
             PixelEditorScreen(
@@ -879,7 +801,6 @@ final class ScreenKeysTests: XCTestCase {
             "tab should hand the arrows to the colour list"
         )
 
-        // There the arrows change the colour rather than moving the cursor.
         _ = screen.handle(.down, ctx: ctx)
         _ = screen.handle(.tab, ctx: ctx)
         XCTAssertTrue(
@@ -898,8 +819,7 @@ final class ScreenKeysTests: XCTestCase {
             )
         )
         settle(screen)
-        // Colour 1 is already under the cursor in the fixture, so painting with it would
-        // change nothing. Take the next one.
+        // Colour 1 is there already, so painting with it would change nothing.
         _ = screen.handle(.tab, ctx: ctx)
         _ = screen.handle(.down, ctx: ctx)
         _ = screen.handle(.tab, ctx: ctx)
@@ -907,9 +827,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertTrue(screen.title.hasSuffix("·"), "the colour in hand should be painted")
     }
 
-    // MARK: Profiles
-
-    /// Every key the profile list advertises does something.
     func testTheProfileListAdvertisesNoKeyThatDoesNothing() async {
         let settings = ctx.settings
         let profiles = settings.settings.profiles
@@ -934,7 +851,6 @@ final class ScreenKeysTests: XCTestCase {
             "⏎ is advertised as \"open\" and must open something"
         )
 
-        // n asks for a name and opens what it made.
         let making = ProfilesScreen()
         settle(making)
         _ = making.handle(.char("n"), ctx: ctx)
@@ -966,7 +882,6 @@ final class ScreenKeysTests: XCTestCase {
         _ = searching.handle(.char("/"), ctx: ctx)
         XCTAssertTrue(searching.footerHints.contains { $0.label == "clear" }, "/")
 
-        // m moves which profile the build screen opens on.
         let choosing = ProfilesScreen()
         settle(choosing)
         _ = choosing.handle(.down, ctx: ctx)
@@ -974,13 +889,11 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertNotEqual(settings.currentProfile.id, "a")
     }
 
-    /// The same commands from a Cyrillic layout, where `d` arrives as `в`.
     func testTheProfileListReachesItsCommandsFromARussianLayout() async {
         let screen = ProfilesScreen()
         settle(screen)
         _ = screen.handle(.char("в"), ctx: ctx)
-        // Either it asked, or it refused because there is only one profile; both are the
-        // delete command answering.
+        // Asked, or refused with 1 profile: either is an answer.
         XCTAssertTrue(
             screen.footerHints.contains { $0.label == "keep it" }
                 || ctx.settings.profiles.count == 1
@@ -997,7 +910,7 @@ final class ScreenKeysTests: XCTestCase {
             )
         )
         XCTAssertTrue(screen.wantsMouse)
-        // The lists do not: mouse reporting takes text selection away from the terminal.
+        // Mouse reporting takes text selection away from the terminal.
         XCTAssertFalse(StyleListScreen().wantsMouse)
         XCTAssertFalse(TypeBrowserScreen(document: StyleDocument.load(style)).wantsMouse)
     }
@@ -1013,7 +926,7 @@ final class ScreenKeysTests: XCTestCase {
         )
         settle(screen)
         _ = screen.handle(.char("]"), ctx: ctx)
-        // The canvas starts three columns in and one row down from the rect it was given.
+        // The canvas starts 3 columns in and 1 row down.
         let event = MouseEvent(
             action: .press,
             x: 2 + 3 + 4 * 2,
@@ -1026,7 +939,6 @@ final class ScreenKeysTests: XCTestCase {
 }
 
 private extension StyleListScreen {
-    /// Renders once before its keys are pressed.
     func alsoSettled(_ test: ScreenKeysTests) -> StyleListScreen {
         test.settleForTests(self)
         return self
@@ -1036,14 +948,13 @@ private extension StyleListScreen {
 extension ScreenKeysTests {
     func settleForTests(_ screen: Screen) { settle(screen) }
 
-    /// A typo's number would stop every later build: only numbers mkgmap takes are kept.
     func testOnlyANumberTheKindCanCarryIsTaken() async {
         XCTAssertTrue(ReassignScreen.isNumber(0x2f03, for: .point))
         XCTAssertTrue(ReassignScreen.isNumber(0x10f04, for: .polygon))
         XCTAssertFalse(ReassignScreen.isNumber(0x2f03, for: .line))
         XCTAssertFalse(ReassignScreen.isNumber(0x80, for: .polygon))
         XCTAssertFalse(ReassignScreen.isNumber(0x2_0000, for: .point))
-        // As mkgmap's GType.checkType refuses them.
+        // As GType.checkType of mkgmap.
         XCTAssertFalse(ReassignScreen.isNumber(0x2f, for: .point))
         XCTAssertFalse(ReassignScreen.isNumber(0x0b01, for: .point))
         XCTAssertTrue(ReassignScreen.isNumber(0x0b00, for: .point))
@@ -1060,8 +971,6 @@ extension ScreenKeysTests {
         XCTAssertFalse(ReassignScreen.isNumber(0x0301, for: .polygon))
     }
 
-    /// The night is the day's drawing in its own colours: day edits carry over, a colour
-    /// the day gained keeps its day colour, and the size is the day's.
     func testTheNightFollowsTheDaysPixels() async {
         let day = XpmBlock(
             width: 2,
@@ -1085,8 +994,6 @@ extension ScreenKeysTests {
         XCTAssertEqual(joined.palette.map(\.colour), ["#110000", "#001100", "#0000FF"])
     }
 
-    /// A night with the day's pixels but its colours listed in another order is paired by
-    /// the pixels; one drawn apart from the day is not paired at all.
     func testANightIsPairedWithTheDayByItsPixels() async {
         let day = XpmBlock(
             width: 2,
@@ -1136,7 +1043,6 @@ extension ScreenKeysTests {
         XCTAssertNil(PixelEditorScreen.aligned(night, to: split), "1 day colour under 2 night ones")
     }
 
-    /// A stroke pressed off the canvas and dragged onto it is still undone on its own.
     func testAStrokeStartedOffTheCanvasHasItsOwnUndo() async throws {
         let screen = try XCTUnwrap(
             PixelEditorScreen(style: style, kind: .point, code: 0x2a00, onSaved: {})
@@ -1145,7 +1051,7 @@ extension ScreenKeysTests {
         _ = screen.handle(.char("]"), ctx: ctx)
         let before = try XCTUnwrap(screen.grid())
         _ = screen.handle(.mouse(MouseEvent(action: .press, x: 0, y: 0, isPrimary: true)), ctx: ctx)
-        // 2 pixels: 1 would be undone even pixel by pixel.
+        // 1 would be undone even pixel by pixel.
         for column in [4, 5] {
             _ = screen.handle(
                 .mouse(MouseEvent(action: .drag, x: 2 + 3 + column * 2, y: 2 + 1 + 1 + 3, isPrimary: true)),

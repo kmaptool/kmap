@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A cache is not emptied under a build or a download another kmap is running.
 @MainActor
 final class SettingsCacheTests: XCTestCase {
     func testAHeldBuildOrDownloadLockKeepsTheCache() async throws {
@@ -11,7 +10,7 @@ final class SettingsCacheTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: locks) }
         XCTAssertFalse(SettingsScreen.buildOrDownloadRunning(in: locks))
 
-        // Left behind by runs that ended: no one holds them.
+        // No run holds them.
         for name in ["work-old.lock", "download-pbf-x.lock", "tools-in-use.lock"] {
             try FileTools.write("", to: locks.appendingPathComponent(name))
         }
@@ -43,7 +42,6 @@ final class SettingsCacheTests: XCTestCase {
         return (asked, CacheClearing.clear(cache, elevation: elevation))
     }
 
-    /// The names kmap writes, where it writes them, and only those.
     func testOnlyKmapsOwnNamesAreItsOwn() async {
         let own: [(CacheFolderKind, [String])] = [
             (.elevationTop, ["viewfinderHgtIndex_1.txt", "hgtIndex_1_v3.0.txt"]),
@@ -101,7 +99,6 @@ final class SettingsCacheTests: XCTestCase {
         }
     }
 
-    /// The usual layout clears whole, and the question says what goes.
     func testTheUsualCacheClearsWhole() async throws {
         let hgt = try folder("hgt").appendingPathComponent("hgt")
         var bytes: Int64 = 0
@@ -125,7 +122,7 @@ final class SettingsCacheTests: XCTestCase {
         XCTAssertEqual(CacheClearing.preview(hgt, elevation: true).bytes, 0)
     }
 
-    /// The Settings row counts what a clear deletes; a link back to the cache is no source.
+    /// A link back to the cache is no source.
     func testTheRowCountsWhatTheClearDeletes() async throws {
         let root = try folder("cache")
         let hgt = root.appendingPathComponent("hgt")
@@ -136,7 +133,7 @@ final class SettingsCacheTests: XCTestCase {
         #if !os(Windows)
         try FileManager.default.createSymbolicLink(at: hgt.appendingPathComponent("FAB1"), withDestinationURL: hgt)
         #endif
-        let row = AppContext.Overview.Elevation.sample(hgt)
+        let row = ElevationOverview.sample(hgt)
         let asked = CacheClearing.preview(hgt, elevation: true)
         XCTAssertEqual(row.tiles, asked.files)
         XCTAssertEqual(row.bytes, asked.bytes)
@@ -146,7 +143,7 @@ final class SettingsCacheTests: XCTestCase {
         XCTAssertEqual(gone.bytes, row.bytes)
     }
 
-    /// A source folder in another case is cleared where the disk ignores case.
+    /// Where the disk ignores case.
     func testASourceFolderInAnotherCase() async throws {
         let hgt = try folder("hgt").appendingPathComponent("hgt")
         try write("12", hgt.appendingPathComponent("cop1/N01E001.hgt"))
@@ -156,7 +153,6 @@ final class SettingsCacheTests: XCTestCase {
         XCTAssertEqual(FileTools.exists(hgt.appendingPathComponent("cop1/N01E001.hgt")), !ignoresCase)
     }
 
-    /// Extracts go with their stamps, parts and kept stamps; anything else stays.
     func testTheExtractCacheLosesItsExtracts() async throws {
         let pbf = try folder("cache").appendingPathComponent("pbf")
         try write("12345", pbf.appendingPathComponent("a.osm.pbf"))
@@ -176,7 +172,7 @@ final class SettingsCacheTests: XCTestCase {
         XCTAssertTrue(FileTools.exists(pbf.appendingPathComponent("old/2019/france.osm.pbf")))
     }
 
-    /// A bare extract under a region's name from the Geofabrik index is kmap's; another stays.
+    /// By the names in the Geofabrik index.
     func testABareExtractOfAKnownRegionGoes() async throws {
         let root = try folder("cache")
         let pbf = root.appendingPathComponent("pbf")
@@ -193,7 +189,6 @@ final class SettingsCacheTests: XCTestCase {
         XCTAssertEqual(FileTools.contents(of: pbf).map(\.lastPathComponent), ["france.osm.pbf"])
     }
 
-    /// GeoTIFFs and chunks beside the tiles go too, by the names kmap gives them.
     func testDownloadsBesideTheTilesGoToo() async throws {
         let root = try folder("cache")
         let hgt = root.appendingPathComponent("hgt")
@@ -219,7 +214,6 @@ final class SettingsCacheTests: XCTestCase {
     }
 
     #if !os(Windows)
-    /// Through a link, a bare extract goes only with its stamp.
     func testALinkedExtractCacheKeepsUnstampedExtracts() async throws {
         let root = try folder("cache")
         let downloads = root.appendingPathComponent("Downloads")
@@ -234,8 +228,7 @@ final class SettingsCacheTests: XCTestCase {
         XCTAssertEqual(FileTools.contents(of: downloads).map(\.lastPathComponent), ["planet-latest.osm.pbf"])
     }
 
-    /// A linked source loses its tiles alone. Links to the cache or above it, dangling links
-    /// and linked staging are left.
+    /// Links to the cache or above it, dangling links and linked staging stay.
     func testALinkedSourceLosesOnlyItsTiles() async throws {
         let root = try folder("hgt")
         let kmap = root.appendingPathComponent("kmap")
@@ -280,7 +273,6 @@ final class SettingsCacheTests: XCTestCase {
         XCTAssertEqual(CacheClearing.preview(hgt, elevation: true).bytes, 0)
     }
 
-    /// A cache linked to a home folder keeps the person's tiles.
     func testACacheLinkedToAHomeFolderKeepsThePersonsTiles() async throws {
         let root = try folder("hgt")
         let home = root.appendingPathComponent("home")
@@ -299,7 +291,6 @@ final class SettingsCacheTests: XCTestCase {
         XCTAssertTrue(FileTools.isDirectory(cache))
     }
 
-    /// What will not go is not said to have gone.
     func testWhatStaysIsNotCounted() async throws {
         try XCTSkipIf(getuid() == 0, "root deletes in a read-only folder")
         let hgt = try folder("hgt").appendingPathComponent("hgt")
@@ -314,7 +305,6 @@ final class SettingsCacheTests: XCTestCase {
     #endif
 
     #if os(Windows)
-    /// Junctions lead only to kmap's files: behind a source, a cache or a staging folder.
     func testJunctionsLeadOnlyToKmapsFiles() async throws {
         func junction(_ link: URL, _ target: URL) throws {
             let process = Process()

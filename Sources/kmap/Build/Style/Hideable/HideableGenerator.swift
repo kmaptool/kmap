@@ -1,14 +1,9 @@
 import Foundation
 
-/// Builds the catalogue of things kmap can leave off the map, from the rule lines of the
-/// style it will actually be applied to.
-///
-/// A hide is an exact-line substitution, so the catalogue and the style must agree line
-/// for line. The rules are therefore read at the point in materialization where a hide is
-/// applied: before the POI zoom shift rewrites `resolution 24`, and before the labels are
-/// translated.
+/// Makes the catalogue of what can be hidden. A hide replaces an exact line, so this reads the
+/// rules as they are when hides are applied: before the zoom shift and the translation.
 enum HideableGenerator {
-    /// The keys worth offering to hide, in the order the catalogue presents them.
+    /// In the order the catalogue shows them.
     static let categories: [(key: String, name: String)] = [
         ("barrier", "Barriers and gates"),
         ("amenity", "Amenities"),
@@ -31,35 +26,20 @@ enum HideableGenerator {
         ("internet_access", "Internet access")
     ]
 
-    /// Names where the value alone says little.
     static let names: [String: String] = [
         "internet_access-wlan": "Wi-Fi",
         "internet_access-wifi": "Wi-Fi (tagged wifi)",
         "internet_access-yes": "Internet access"
     ]
 
-    /// Keys never offered, since hiding them would empty the map.
+    /// Hidden, they would empty the map.
     static let protectedKeys: Set<String> = ["place"]
 
-    struct Result {
-        var text: String
-        var features: Int
-        var keys: Int
-    }
-
-    /// One rule of the form `key=value ... [0x...]`, as far as this cares.
-    struct Rule {
-        let key: String
-        let value: String
-        let line: String
-    }
-
-    /// Reads one line of a points file, or nil where it is not a rule that can be offered:
-    /// the line must be `key=value`, carry a `[0x...]` type, and set no tags.
-    static func rule(from raw: String) -> Rule? {
+    /// Nil where the line is no `key=value` with a type, or sets tags.
+    static func rule(from raw: String) -> HideableRule? {
         let line = raw.trimmingCharacters(in: .whitespaces)
         guard !line.isEmpty, !line.hasPrefix("#") else { return nil }
-        // A condition continued on the next line cannot be removed on its own.
+        // It cannot be removed on its own.
         guard !line.hasSuffix("|") else { return nil }
 
         var at = line.startIndex
@@ -83,31 +63,27 @@ enum HideableGenerator {
 
         let rest = String(line[at...])
         guard let type = rest.range(of: "[0x") else { return nil }
-        // Everything between the condition and the type: the actions.
+        // The actions.
         let middle = String(rest[rest.startIndex..<type.lowerBound])
         guard !middle.contains("{set "), !middle.contains("{add mkgmap:") else { return nil }
-        // `[0x` has to be followed by at least one hex digit to be a type.
         let after = rest[type.upperBound...]
         guard let digit = after.first, digit.isHexDigit else { return nil }
 
-        return Rule(key: key, value: value, line: raw.trimmingCharacters(in: .whitespaces))
+        return HideableRule(key: key, value: value, line: raw.trimmingCharacters(in: .whitespaces))
     }
 
-    /// `picnic_site` -> `Picnic site`.
     static func humanised(_ value: String) -> String {
         let spaced = value.replacingOccurrences(of: "_", with: " ")
         guard let first = spaced.first else { return spaced }
         return first.uppercased() + spaced.dropFirst()
     }
 
-    /// The identifier a hide is named by on the command line and in a profile.
     static func identifier(key: String, value: String) -> String {
         "\(key)-\(value.replacingOccurrences(of: ":", with: "-"))"
     }
 
-    static func catalogue(fromPoints text: String) -> Result {
-        // Insertion order, as the file has them: two rules for the same key and value are
-        // both listed, in the order they are applied.
+    static func catalogue(fromPoints text: String) -> GeneratedCatalogue {
+        // 2 rules for 1 key and value are both listed, in the order they are applied.
         var order: [String] = []
         var byPair: [String: [String]] = [:]
         var keysSeen: Set<String> = []
@@ -141,20 +117,18 @@ enum HideableGenerator {
             let group = order.filter { $0.hasPrefix(key + "\u{0}") }
             guard !group.isEmpty else { continue }
             lines.append("@@ \(category)")
-            // By value, compared byte for byte so the order does not depend on a locale.
             for pair in group.sorted(by: { valueOf($0).utf8.lexicographicallyPrecedes(valueOf($1).utf8) }) {
                 let value = valueOf(pair)
                 let id = identifier(key: key, value: value)
                 lines.append("[\(id)] \(names[id] ?? humanised(value))")
-                // The OSM tag this entry stands for, so the same choice can be applied to
-                // the custom-POI file as well as to the map.
+                // For the custom POI file.
                 lines.append("tag: \(key)=\(value)")
                 for rule in byPair[pair] ?? [] { lines.append("points: \(rule)") }
                 count += 1
             }
             lines.append("")
         }
-        return Result(
+        return GeneratedCatalogue(
             text: lines.joined(separator: "\n") + "\n",
             features: count,
             keys: keysSeen.count

@@ -1,8 +1,43 @@
 import Foundation
 
-/// Moves one rule onto a different Garmin type. The unit moved is a rule and not a
-/// code, since one code commonly carries several meanings.
 final class ReassignScreen: Screen {
+    /// Outside the POI category range a receiver draws the point but offers no card.
+    static let poiCardRange = 0x29...0x30
+    private static let noteLength = 50
+
+    let document: StyleDocument
+    let kind: MapElementKind
+    var code: Int
+    /// A free code the feature is bound to, when the target came first.
+    let fixedTarget: Int?
+    private let onReassigned: () -> Void
+
+    var stage: ReassignStage = .rule
+    var chosen: TypeRule?
+    var typing = false
+    var typed = ""
+    var filter = TypedFilter()
+    var notice = Notice()
+
+    private var cachedRows: [StyleTypeRow]?
+
+    init(document: StyleDocument, kind: MapElementKind, code: Int, onReassigned: @escaping () -> Void) {
+        self.document = document
+        self.kind = kind
+        self.code = code
+        self.fixedTarget = nil
+        self.onReassigned = onReassigned
+    }
+
+    init(document: StyleDocument, kind: MapElementKind, bindingTo target: Int, onReassigned: @escaping () -> Void) {
+        self.document = document
+        self.kind = kind
+        self.code = target
+        self.fixedTarget = target
+        self.onReassigned = onReassigned
+        self.stage = .source
+    }
+
     var page: Page {
         let subject: String
         switch stage {
@@ -39,62 +74,15 @@ final class ReassignScreen: Screen {
         }
     }
 
-    enum Stage { case source, rule, target }
-
-    /// Outside the POI category range a receiver draws the point but offers no card.
-    static let poiCardRange = 0x29...0x30
-    private static let noteLength = 50
-
-    let document: StyleDocument
-    let kind: MapElementKind
-    /// The code whose rule is being moved: fixed in the forward gesture, chosen at the
-    /// `.source` stage in the inverse one.
-    var code: Int
-    /// The inverse gesture's destination: a free code the feature is bound to.
-    let fixedTarget: Int?
-    private let onReassigned: () -> Void
-
-    var stage: Stage = .rule
-    var chosen: TypeMeaning.Rule?
-    var typing = false
-    var typed = ""
-    /// The list and its filter, shared by every stage and reset between them.
-    var filter = TypedFilter()
-    var notice = Notice()
-
-    init(document: StyleDocument, kind: MapElementKind, code: Int, onReassigned: @escaping () -> Void) {
-        self.document = document
-        self.kind = kind
-        self.code = code
-        self.fixedTarget = nil
-        self.onReassigned = onReassigned
-    }
-
-    init(document: StyleDocument, kind: MapElementKind, bindingTo target: Int, onReassigned: @escaping () -> Void) {
-        self.document = document
-        self.kind = kind
-        self.code = target
-        self.fixedTarget = target
-        self.onReassigned = onReassigned
-        self.stage = .source
-    }
-
-    var rules: [TypeMeaning.Rule] {
+    var rules: [TypeRule] {
         document.rules?.meaning(kind, code)?.rules ?? []
     }
 
-    /// The kind never changes while this screen is open.
-    private var cachedRows: [StyleTypeRow]?
     var rows: [StyleTypeRow] {
         if let cachedRows { return cachedRows }
         let read = document.rows(kind)
         cachedRows = read
         return read
-    }
-
-    private func filtered(_ candidates: [StyleTypeRow]) -> [StyleTypeRow] {
-        guard !filter.isEmpty else { return candidates }
-        return candidates.filter { filter.matches([$0.hex, $0.name(preferringRussian: true)] + $0.tags) }
     }
 
     /// What can be bound here: every code some rule emits.
@@ -106,14 +94,49 @@ final class ReassignScreen: Screen {
         filtered(rows.filter { $0.code != code })
     }
 
-    // MARK: Input
-
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         switch stage {
         case .source: return handleSource(key)
         case .rule: return handleRule(key)
         case .target: return handleTarget(key)
         }
+    }
+
+    static func parseCode(_ text: String) -> Int? {
+        var t = text.trimmingCharacters(in: .whitespaces).lowercased()
+        if t.hasPrefix("0x") { t.removeFirst(2) }
+        guard !t.isEmpty, let value = Int(t, radix: 16), value > 0 else { return nil }
+        return value
+    }
+
+    /// As GType.checkType of mkgmap: another number would stop every later build.
+    static func isNumber(_ code: Int, for kind: MapElementKind) -> Bool {
+        let code = spelled(code, for: kind)
+        if (0x10000...0x1ffff).contains(code) { return code & 0xff <= 0x1f }
+        switch kind {
+        case .line: return (0x01...0x3f).contains(code)
+        case .polygon: return (0x01...0x7f).contains(code) && code != 0x4a
+        case .point:
+            guard (0x0100...0x7fff).contains(code) else { return false }
+            let subtype = code & 0xff
+            // A city takes no subtype; these 3 ranges may be indexed, which leaves 5 bits.
+            if code < 0x1100 { return subtype == 0 }
+            if (0x1600..<0x1e00).contains(code) || (0x2a00..<0x3100).contains(code)
+                || (0x6400..<0x6700).contains(code)
+            {
+                return subtype <= 0x1f
+            }
+            return subtype <= 0x3f
+        }
+    }
+
+    static func spelled(_ code: Int, for kind: MapElementKind) -> Int {
+        kind == .polygon && (0x100..<0x10000).contains(code) && code & 0xff == 0 ? code >> 8 : code
+    }
+
+    private func filtered(_ candidates: [StyleTypeRow]) -> [StyleTypeRow] {
+        guard !filter.isEmpty else { return candidates }
+        return candidates.filter { filter.matches([$0.hex, $0.name(preferringRussian: true)] + $0.tags) }
     }
 
     private func handleSource(_ key: KeyEvent) -> Route {
@@ -143,7 +166,7 @@ final class ReassignScreen: Screen {
                 return .none
             }
             chosen = rule
-            // The inverse gesture already knows where.
+            // Opened from the target.
             if let fixedTarget { return commit(to: fixedTarget) }
             go(to: .target)
         case .esc:
@@ -158,22 +181,21 @@ final class ReassignScreen: Screen {
         return .none
     }
 
-    private func go(to next: Stage) {
+    private func go(to next: ReassignStage) {
         stage = next
         filter.list = ListState()
         notice.clear()
     }
 
-    /// A reassignment substitutes one exact line: a rule absent from the file, or present
-    /// more than once, is refused.
-    private func objection(to rule: TypeMeaning.Rule) -> String? {
-        let url = (document.style.styleDirectory ?? StyleCatalog.baseStyleDirectory).appendingPathComponent(
+    /// A reassignment replaces 1 exact line, so a rule absent or there twice is refused.
+    private func objection(to rule: TypeRule) -> String? {
+        let url = (document.style.styleDirectory ?? StyleFolders.base).appendingPathComponent(
             kind.ruleFile
         )
         guard let text = try? String(contentsOf: url, encoding: .utf8) else {
             return t("the rule set has not been unpacked yet — run a build once")
         }
-        switch RuleSetIndex.occurrences(of: rule.raw, in: text) {
+        switch RuleText.occurrences(of: rule.raw, in: text) {
         case 0:
             return t(
                 "this rule is not in %@ as written — it may come from an include, which cannot be substituted",
@@ -217,40 +239,6 @@ final class ReassignScreen: Screen {
         return .none
     }
 
-    static func parseCode(_ text: String) -> Int? {
-        var t = text.trimmingCharacters(in: .whitespaces).lowercased()
-        if t.hasPrefix("0x") { t.removeFirst(2) }
-        guard !t.isEmpty, let value = Int(t, radix: 16), value > 0 else { return nil }
-        return value
-    }
-
-    /// Whether `code` is a number mkgmap takes for `kind`, as its GType.checkType: one
-    /// a typo makes otherwise would stop every later build.
-    static func isNumber(_ code: Int, for kind: MapElementKind) -> Bool {
-        let code = spelled(code, for: kind)
-        if (0x10000...0x1ffff).contains(code) { return code & 0xff <= 0x1f }
-        switch kind {
-        case .line: return (0x01...0x3f).contains(code)
-        case .polygon: return (0x01...0x7f).contains(code) && code != 0x4a
-        case .point:
-            guard (0x0100...0x7fff).contains(code) else { return false }
-            let subtype = code & 0xff
-            // A city takes no subtype; these 3 ranges may be indexed, which leaves 5 bits.
-            if code < 0x1100 { return subtype == 0 }
-            if (0x1600..<0x1e00).contains(code) || (0x2a00..<0x3100).contains(code)
-                || (0x6400..<0x6700).contains(code)
-            {
-                return subtype <= 0x1f
-            }
-            return subtype <= 0x3f
-        }
-    }
-
-    /// The number as mkgmap reads it: a polygon may be written `0xYY00` for `0xYY`.
-    static func spelled(_ code: Int, for kind: MapElementKind) -> Int {
-        kind == .polygon && (0x100..<0x10000).contains(code) && code & 0xff == 0 ? code >> 8 : code
-    }
-
     private func commit(to target: Int) -> Route {
         let target = Self.spelled(target, for: kind)
         guard let rule = chosen else { return .none }
@@ -262,7 +250,6 @@ final class ReassignScreen: Screen {
             notice.say(t("that is the type it has already"), error: true)
             return .none
         }
-        // A record on disk, so it stays English whatever the interface speaks.
         let note =
             "was \(TypeMeaning.hex(code))"
             + (rule.condition.isEmpty ? "" : " · \(truncate(rule.condition, to: Self.noteLength))")

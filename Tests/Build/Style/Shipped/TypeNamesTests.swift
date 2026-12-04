@@ -20,10 +20,9 @@ final class TypeNamesTests: XCTestCase {
         XCTAssertEqual(names[TypeNames.key(.polygon, 0x4b)]?.russian, "Фон")
     }
 
-    /// Every section a shipped TYP draws is named in Russian.
     func testEveryShippedSectionHasARussianName() throws {
-        for shipped in StyleCatalog.shippedPalettes {
-            let source = TypSource.parse(try StyleCatalog.shippedTypText(of: shipped))
+        for shipped in ShippedPalette.all {
+            let source = TypSource.parse(try shipped.typText())
             for section in source.sections {
                 let russian = section.lines.contains { number in
                     guard let (key, value) = TypSource.entry(of: source.lines[number]),

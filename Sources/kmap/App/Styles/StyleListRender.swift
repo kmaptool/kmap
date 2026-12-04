@@ -1,8 +1,6 @@
 import Foundation
 
-/// Drawing the styles list and the note about the selected one.
 extension StyleListScreen {
-    /// Rows kept under the list for the summary and the last line.
     private static let summaryRows = 6
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
@@ -45,7 +43,7 @@ extension StyleListScreen {
         let listTop = y
         for index in list.window(count: shown.count, visible: listHeight) {
             let style = shown[index]
-            let isDefault = StyleCatalog.names(defaultID, style)
+            let isDefault = StyleCatalog.isID(defaultID, of: style)
             let inLibrary = libraryFile(of: style) != nil
             Widgets.row(
                 s,
@@ -71,12 +69,11 @@ extension StyleListScreen {
         if let style = shown[safe: list.selected], y + 2 < rect.maxY {
             drawSelected(style, into: s, rect: rect, y: y + 1, theme: theme)
         }
-        // Whatever the height: a question or a prompt takes the keys, so it must be seen.
+        // A question or a prompt takes the keys, so it must be seen.
         drawFooterLine(s, rect: rect, theme: theme)
         asking?.render(into: s, rect: rect, theme: theme)
     }
 
-    /// The summary of the selected style under a rule, and where its file is.
     private func drawSelected(_ style: MapStyle, into s: Surface, rect: Rect, y: Int, theme: Theme) {
         s.hline(rect.x, y, rect.w, Glyph.h, Style(fg: theme.rule, bg: theme.appBg))
         let after = s.paragraph(

@@ -1,11 +1,9 @@
 import Foundation
 
 extension StyleRecovery {
-    /// Which codes this map was seen drawing each meaning with, and over how much ground.
-    /// A building a rule of ours claims by 1 of `claimants` is a meaning of its own,
-    /// `StylePort.claimedBuilding`, under the code that draws such buildings.
-    /// - Returns: that code's key where their map has one, how many claimed buildings it
-    ///   draws, and how many were identified in all.
+    /// How often and over how much ground each meaning is drawn with each code. A building claimed
+    /// by 1 of `claimants` is a meaning of its own.
+    /// - Returns: the code of claimed buildings, how many it draws, and how many were found.
     @discardableResult
     static func ledger(
         _ evidence: Evidence,
@@ -13,8 +11,7 @@ extension StyleRecovery {
         claimedBy claimants: Set<String> = [],
         stop: StopFlag = StopFlag()
     ) throws -> (code: String?, drawn: Int, buildings: Int) {
-        // Each code tallied on its own, over every core: a code's areas add up in its own
-        // order, as they always have, so the sums come out the same.
+        // In the order of the code, so the sums are the same on any number of cores.
         let codes = Array(evidence.codes)
         let layer = claimedBuildingCode(in: codes, claimedBy: claimants, stop: stop)
         let order = claimOrder(claimants)
@@ -27,7 +24,6 @@ extension StyleRecovery {
             for (id, tags) in code.sources {
                 read += 1
                 if read % StyleRecovery.progressStride == 0, stop.isRaised { break }
-                // The building's picture is no part of what claims the building.
                 let claimed = draws && claimant(of: tags, among: order) != nil
                 guard let tag = claimed ? StylePort.claimedBuilding : DefaultRuleBook.meaning(of: tags) else {
                     continue
@@ -37,7 +33,6 @@ extension StyleRecovery {
             }
             return (counts, areas)
         }
-        // A code left part-tallied on a stop is thrown away with the rest.
         if stop.isRaised { throw CancellationError() }
         for (at, (key, _)) in codes.enumerated() {
             for (tag, count) in tallies[at].0 { report.codesByTag[tag, default: [:]][key] = count }
@@ -47,8 +42,7 @@ extension StyleRecovery {
         return layer
     }
 
-    /// The TYP the map carries, for the silencing gate: only a code their TYP
-    /// paints can paint the wrong thing. A map without a TYP silences nothing.
+    /// Only a code their TYP paints can paint the wrong thing.
     static func typDefined(in img: URL) -> [ElementDumper.Kind: Set<Int>] {
         var typDefined: [ElementDumper.Kind: Set<Int>] = [:]
         let typScratch = FileManager.default.temporaryDirectory
@@ -64,11 +58,8 @@ extension StyleRecovery {
         return typDefined
     }
 
-    /// Their look on kmap's numbers, as a TYP source. The pictures come from the TYP
-    /// the map carries; which lands on which of our numbers is the evidence's to say.
-    /// Silent where there is nothing to recover, or no rules of ours to put it on.
-    /// Our numbers are read from the neutral rules where given: the last build's own
-    /// set carries its hides, and a hidden number would come out unpainted.
+    /// Their look on kmap's numbers. Those come from the neutral rules where given, as the rules
+    /// of the last build lack what it hid.
     static func recoverStyle(
         from img: URL,
         into report: inout Report,
@@ -87,13 +78,12 @@ extension StyleRecovery {
         let theirs = TypSource.parse(TypDecompiler.source(binary))
         guard
             let rules = RuleSetIndex.read(
-                styleDirectory: rulesDirectory ?? StyleCatalog.baseStyleDirectory
+                styleDirectory: rulesDirectory ?? StyleFolders.base
             )
         else {
             log.warn("kmap's own rules are not materialized yet — build once, then recover")
             return
         }
-        // The zooms each code was seen at, so a ladder of theirs lands on ours.
         var zooms: [String: [Int: Int]] = [:]
         for (key, outcome) in report.outcomes { zooms[key] = outcome.resolutions }
         let ported = StylePort.map(
@@ -118,8 +108,7 @@ extension StyleRecovery {
             ),
             twinsAs: StylePort.twinsAs(StylePort.drawn(ported), rules: rules)
         )
-        // Counted as the TYP has them: a port onto a ground number is drawn from the
-        // ground's own section, and its picture is one no number of ours carries.
+        // The picture of a ground number is drawn by the ground.
         let drawn = StylePort.drawn(ported)
         report.ported = Dictionary(grouping: drawn, by: \.kind).mapValues(\.count)
         report.contested = drawn.filter { !$0.rivals.isEmpty }

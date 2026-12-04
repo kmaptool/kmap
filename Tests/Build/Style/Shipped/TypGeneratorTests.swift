@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// The names the generator writes into every section of a shipped TYP.
 final class TypGeneratorTests: XCTestCase {
     private let names = TypeNames.parse(
         """
@@ -20,7 +19,7 @@ final class TypGeneratorTests: XCTestCase {
     func testAGeneratedSectionTakesTheTablesNamesOverThePalettes() throws {
         let text = TypGenerator.text(
             from: try palette("poly 0x13 1 #d9d0c9  Bldg\nline 0x16 2 #fa8072  Footway"),
-            fid: 1,
+            familyID: 1,
             names: names
         )
         for wanted in ["String=0x00,Building", "String=0x19,Здание", "String=0x00,Path", "String=0x19,Тропа"] {
@@ -30,18 +29,16 @@ final class TypGeneratorTests: XCTestCase {
     }
 
     func testACodeTheTableLacksKeepsThePalettesEnglishAndGetsNoRussian() throws {
-        let text = TypGenerator.text(from: try palette("line 0x17 2 #bbbbbb  Breakwater"), fid: 1, names: names)
+        let text = TypGenerator.text(from: try palette("line 0x17 2 #bbbbbb  Breakwater"), familyID: 1, names: names)
         XCTAssertTrue(text.contains("String=0x00,Breakwater"))
         XCTAssertFalse(text.contains("String=0x19"))
     }
 
-    /// A borrowed drawing's own labels name its meaning in its own style: the table's
-    /// English and Russian replace them, after its type.
     func testABorrowedSectionTakesTheTablesNamesInPlaceOfItsOwn() throws {
         let graphics = "[_line]\nType=0x16\nString=0x02,Fussweg\nXpm=\"0 0 1 0\"\n\"1 c #000000\"\n[end]"
         let text = TypGenerator.text(
             from: try palette("line 0x16 2 #fa8072  Footway"),
-            fid: 1,
+            familyID: 1,
             graphics: graphics,
             names: names
         )
@@ -55,26 +52,24 @@ final class TypGeneratorTests: XCTestCase {
         let graphics = "[_line]\nType=0x17\nString=0x02,Zaun\n[end]"
         let text = TypGenerator.text(
             from: try palette("line 0x17 2 #bbbbbb  Barrier"),
-            fid: 1,
+            familyID: 1,
             graphics: graphics,
             names: names
         )
         XCTAssertTrue(text.contains("Type=0x17\nString=0x00,Barrier\nString=0x02,Zaun"))
     }
 
-    /// A line the palette lacks is appended from the graphics, named from the table.
     func testAnAppendedLineSectionIsNamedFromTheTable() throws {
         let graphics = "[_line]\nType=0x16\nXpm=\"0 0 1 0\"\n\"1 c #000000\"\n[end]"
-        let text = TypGenerator.text(from: try palette(""), fid: 1, graphics: graphics, names: names)
+        let text = TypGenerator.text(from: try palette(""), familyID: 1, graphics: graphics, names: names)
         XCTAssertTrue(text.contains("Type=0x16\nString=0x00,Path\nString=0x19,Тропа"))
     }
 
-    /// A Russian label of the section's own is kept where the table has no name to give.
     func testARussianLabelIsKeptWhereTheTableLacksTheCode() throws {
         let graphics = "[_line]\nType=0x17\nString=0x19,Забор\n[end]"
         let text = TypGenerator.text(
             from: try palette("line 0x17 2 #bbbbbb  Barrier"),
-            fid: 1,
+            familyID: 1,
             graphics: graphics,
             names: names
         )
@@ -82,14 +77,12 @@ final class TypGeneratorTests: XCTestCase {
         XCTAssertTrue(text.contains("String=0x00,Barrier"))
     }
 
-    /// An icon written as a short type and a subtype is named by both, as mkgmap reads them.
     func testAnIconWithAShortTypeAndASubtypeIsNamed() throws {
         let points = "[_point]\nType=0x2a\nSubType=0x00\nDayXpm=\"1 1 1 1\"\n\"a c #000000\"\n\"a\"\n[end]"
-        let text = TypGenerator.text(from: try palette(""), fid: 1, points: points, names: names)
+        let text = TypGenerator.text(from: try palette(""), familyID: 1, points: points, names: names)
         XCTAssertTrue(text.contains("SubType=0x00\nString=0x00,Restaurant\nString=0x19,Ресторан"))
     }
 
-    /// Icons come with no names; each gets the table's, by its type and subtype.
     func testEveryIconIsNamedByItsCode() throws {
         let points = """
             [_point]
@@ -107,8 +100,19 @@ final class TypGeneratorTests: XCTestCase {
             "a"
             [end]
             """
-        let text = TypGenerator.text(from: try palette(""), fid: 1, points: points, names: names)
+        let text = TypGenerator.text(from: try palette(""), familyID: 1, points: points, names: names)
         XCTAssertTrue(text.contains("Type=0x2a00\nString=0x00,Restaurant\nString=0x19,Ресторан"))
         XCTAssertTrue(text.contains("SubType=0x08\nString=0x00,Tower\nString=0x19,Башня"))
+    }
+
+    func testABorrowedSectionWithEnglishGetsNoSecond() throws {
+        let text = TypGenerator.text(
+            from: try palette("line 0x17 2 #bbbbbb  Barrier"),
+            familyID: 1,
+            graphics: "[_line]\nType=0x17\nString=0x00,Fence\n[end]",
+            names: names
+        )
+        XCTAssertTrue(text.contains("Type=0x17\nString=0x00,Fence\n[end]"), text)
+        XCTAssertFalse(text.contains("Barrier"))
     }
 }

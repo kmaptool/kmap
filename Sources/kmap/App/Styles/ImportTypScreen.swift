@@ -1,8 +1,28 @@
 import Foundation
 
-/// Imports a third-party TYP into the library, from a scan of the Garmin folders on every
-/// mounted volume or from a typed path. The original is never written to.
+/// Imports a TYP from the Garmin folders of every volume, or from a path. The original is never
+/// written to.
 final class ImportTypScreen: Screen {
+    typealias Pending = (url: URL, detail: [(label: String, value: String)])
+
+    var mode: ImportTypMode = .found
+    var candidates: [TypCandidate] = []
+    var scanning = true
+    private var started = false
+    private var scan: Task<Void, Never>?
+    var filter = TypedFilter()
+    var path = ""
+    var notice = Notice()
+
+    /// A bare TYP leaves the rules out. Asked before the rights.
+    var warning: Question<Pending>?
+    var asking: Question<Pending>?
+    /// After a `.img`. Asked, as reading a map takes minutes.
+    var offering: Question<(img: URL, typ: URL)>?
+
+    /// By fingerprint and by product.
+    var held = TypLibrary.Held()
+
     var page: Page {
         Page(t("import a TYP"), subject: mode == .found ? nil : t("by path"), keys: keys)
     }
@@ -29,38 +49,12 @@ final class ImportTypScreen: Screen {
         }
     }
 
-    enum Mode { case found, path }
-
-    /// What the questions say about a file, so the second can repeat it.
-    typealias Pending = (url: URL, detail: [(label: String, value: String)])
-
-    var mode: Mode = .found
-    var candidates: [TypCandidate] = []
-    var scanning = true
-    private var started = false
-    /// The scan of the volumes, stopped when the screen is left.
-    private var scan: Task<Void, Never>?
-    var filter = TypedFilter()
-    var path = ""
-    var notice = Notice()
-
-    /// For a bare TYP: what importing it alone leaves out. Asked before the rights.
-    var warning: Question<Pending>?
-    /// The rights question, once per import.
-    var asking: Question<Pending>?
-    /// After an import from a `.img`: recover the style from it? Offered, not done,
-    /// since reading a map takes minutes.
-    var offering: Question<(img: URL, typ: URL)>?
-
-    /// What the library already holds, by fingerprint and by product.
-    var held = TypLibrary.Held()
-
     var visible: [TypCandidate] {
         guard !filter.isEmpty else { return candidates }
         return candidates.filter { filter.matches([$0.name, $0.location, "\($0.familyID)"]) }
     }
 
-    /// The scan reaches into every mounted volume, so it runs off the render loop.
+    /// Off the render loop: the scan reaches into every volume.
     func tick(_ ctx: AppContext) {
         guard !started else { return }
         started = true
@@ -80,8 +74,6 @@ final class ImportTypScreen: Screen {
         held = TypLibrary.held()
     }
 
-    // MARK: Input
-
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         if let (answer, pair) = offering.take(key) {
             return answer == .confirmed ? .push(RecoverScreen(img: pair.img, typ: pair.typ)) : .none
@@ -96,7 +88,7 @@ final class ImportTypScreen: Screen {
         }
         if let (answer, pending) = asking.take(key) {
             switch answer {
-            case .confirmed: take(pending.url, ctx: ctx)
+            case .confirmed: take(pending.url)
             case .cancelled: notice.say(t("nothing was imported"))
             case .none: break
             }

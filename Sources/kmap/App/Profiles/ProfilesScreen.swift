@@ -1,8 +1,15 @@
 import Foundation
 
-/// Named sets of build choices. A profile fills the build form in; it is rewritten only
-/// from here. `/` opens search, leaving letters as keys.
 final class ProfilesScreen: Screen {
+    var profiles: [BuildProfile] = []
+    var styles: [MapStyle]?
+    var list = ListState()
+    var notice = Notice()
+    var search = SearchPrompt()
+    var naming: ProfileNaming?
+    var name = TextPrompt()
+    var confirming: BuildProfile?
+
     var page: Page { Page(t("profiles"), subject: search.subject, keys: keys) }
 
     private var keys: [Hint] {
@@ -26,24 +33,6 @@ final class ProfilesScreen: Screen {
         ]
     }
 
-    /// What the name being typed is for.
-    enum Naming {
-        case fresh
-        case copy(BuildProfile)
-        case rename(String)
-    }
-
-    var profiles: [BuildProfile] = []
-    /// For naming a profile's style, which it holds by id.
-    var styles: [MapStyle]?
-    var list = ListState()
-    var notice = Notice()
-    var search = SearchPrompt()
-    var naming: Naming?
-    var name = TextPrompt()
-    /// The profile a delete is waiting on a yes for.
-    var confirming: BuildProfile?
-
     var filtered: [BuildProfile] {
         guard !search.query.isEmpty else { return profiles }
         let q = search.query.lowercased()
@@ -51,12 +40,9 @@ final class ProfilesScreen: Screen {
     }
 
     func tick(_ ctx: AppContext) {
-        // Every frame: edits made on the editor screen land here.
         profiles = ctx.settings.profiles
-        if styles == nil { styles = ctx.styles.styles().list }
+        if styles == nil { styles = ctx.styles.availableStyles() }
     }
-
-    // MARK: Input
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         if search.open { return search.take(key, list: &list) }
@@ -156,8 +142,8 @@ final class ProfilesScreen: Screen {
         return .none
     }
 
-    /// Whether the settings file refused the change just made, said in red if so: this run
-    /// holds it, the next start will not.
+    /// Says in red where the settings file refused the change: this run holds it, the next will
+    /// not.
     private func saidUnsaved(_ ctx: AppContext) -> Bool {
         guard let failure = ctx.settings.saveFailure else { return false }
         notice.say(t("could not save the settings: %@", failure.localizedDescription), error: true)
@@ -170,7 +156,6 @@ final class ProfilesScreen: Screen {
             confirming = nil
             let wasCurrent = ctx.settings.currentProfile.id == profile.id
             guard ctx.settings.deleteProfile(profile.id) else {
-                // Another kmap deleted it, or left it the last one: the list shows the file.
                 profiles = ctx.settings.profiles
                 list.jump(to: min(list.selected, filtered.count - 1), count: filtered.count)
                 notice.say(

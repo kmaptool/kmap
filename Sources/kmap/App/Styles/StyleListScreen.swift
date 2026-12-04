@@ -1,8 +1,16 @@
 import Foundation
 
-/// The styles kmap can build with: the built-ins and the TYP library. Letters are
-/// commands and `/` starts a search.
 final class StyleListScreen: Screen {
+    var styles: [MapStyle] = []
+    var list = ListState()
+    var notice = Notice()
+    var scanned = false
+    var search = SearchPrompt()
+    var renaming = false
+    var name = TextPrompt()
+    var confirming: MapStyle?
+    var asking: Question<MapStyle>?
+
     var page: Page { Page(t("styles"), subject: search.subject, keys: keys) }
 
     private var keys: [Hint] {
@@ -29,18 +37,6 @@ final class StyleListScreen: Screen {
         ]
     }
 
-    var styles: [MapStyle] = []
-    var list = ListState()
-    var notice = Notice()
-    var scanned = false
-    var search = SearchPrompt()
-    var renaming = false
-    var name = TextPrompt()
-    /// The style a delete is waiting on a yes for.
-    var confirming: MapStyle?
-    /// The overwrite question, about the style being restored.
-    var asking: Question<MapStyle>?
-
     var filtered: [MapStyle] {
         guard !search.query.isEmpty else { return styles }
         let q = search.query.lowercased()
@@ -49,18 +45,16 @@ final class StyleListScreen: Screen {
         }
     }
 
-    /// Where a style's file is, when it is one kmap may act on.
     func libraryFile(of style: MapStyle) -> URL? {
         guard let url = style.typURL, TypLibrary.mayWrite(to: url) else { return nil }
         return url
     }
 
-    /// Read again on coming back from any screen it opened, which may have copied,
-    /// imported or saved a style; the cursor stays on the style it was on.
+    /// Read again after any screen it opened, which may have changed the list.
     func tick(_ ctx: AppContext) {
         guard !scanned else { return }
         let was = filtered[safe: list.selected]?.typURL
-        styles = ctx.styles.styles().list
+        styles = ctx.styles.availableStyles()
         scanned = true
         if let was, let at = filtered.firstIndex(where: { $0.typURL?.sameFile(as: was) == true }) {
             list.selected = at
@@ -68,17 +62,13 @@ final class StyleListScreen: Screen {
     }
 
     func reload(_ ctx: AppContext, select url: URL? = nil) {
-        ctx.styles.rescanStyles()
-        styles = ctx.styles.styles().list
+        styles = ctx.styles.availableStyles()
         guard let url else { return }
-        // The cursor counts the list as shown, with the search applied; a style the
-        // search hides is shown by clearing it.
+        // A style the search hides is shown by clearing it.
         if !filtered.contains(where: { $0.typURL?.sameFile(as: url) == true }) { search.query = "" }
         guard let index = filtered.firstIndex(where: { $0.typURL?.sameFile(as: url) == true }) else { return }
         list.selected = index
     }
-
-    // MARK: Input
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         if let (answer, style) = asking.take(key) {

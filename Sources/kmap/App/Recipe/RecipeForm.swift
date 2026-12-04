@@ -1,62 +1,37 @@
 import Foundation
 
-/// The build form: the rows, their values, and what the arrows and Enter do to them. Shared by the
-/// build screen and the profile editor; `Mode` selects the rows and what the button commits.
+/// The build form, shared by the build screen and the profile editor.
 @MainActor
 final class RecipeForm {
-    enum Mode {
-        /// A map about to be built: the profile row, the family id, the folder, and Build.
-        case build
-        /// A profile being edited: without those rows, and Save.
-        case profile
-    }
-
-    /// What the screen has to act on itself.
-    enum Outcome {
-        case none
-        case route(Route)
-        /// Build, or Save.
-        case commit
-        /// A different profile was chosen; the form has already applied it.
-        case profileChosen(String)
-    }
-
     let intervals = [5, 10, 20, 25, 50]
     private let codePages = [CodePage.westernEuropean, CodePage.cyrillic, CodePage.centralEuropean, CodePage.utf8]
 
-    let mode: Mode
-    /// Whether the compiler can draw past a tile frame; the overlap rows need it.
+    let mode: RecipeFormMode
+    /// The overlap rows need it.
     let hasSeamPatch: Bool
     var recipe: BuildRecipe
-    /// What the region asks for where a profile leaves the code page open. Zero in
-    /// profile mode.
     let regionCodePage: Int
 
-    /// Offered at the top in build mode, in the order shown.
     var profiles: [BuildProfile] = []
     var currentProfileID = ""
 
     var list = ListState()
-    /// The first form row on screen, in rows the fields take with their gaps.
     var scroll = 0
     private(set) var styleChoices: [MapStyle] = []
-    private(set) var scanningStyles = false
-    /// The style asked for, kept while the disk scan is still finding it.
+    /// Also where no style has it.
     private(set) var wantedStyleID: String?
     /// Refreshed as the form draws; `value(for:)` has no context to ask with.
     var madePlanCount = 0
     var message: String?
-    /// The row whose text is being typed: the folder or the map name.
     var editing: Field?
     var draft = ""
-    var frame = 0
-    /// The list a field opens on Enter; picking applies through the same `Choice` the arrows steps.
+    /// Opened on Enter; a pick applies as an arrow does.
     var picking: (field: Field, options: [String], at: Int)?
-    /// Where each field was last drawn, so its list opens against it.
+    /// An open list hangs against its field.
     var fieldRows: [Field: Int] = [:]
 
     init(
-        mode: Mode,
+        mode: RecipeFormMode,
         recipe: BuildRecipe,
         regionCodePage: Int = 0,
         askedStyleID: String? = nil,
@@ -69,7 +44,6 @@ final class RecipeForm {
         self.wantedStyleID = askedStyleID
     }
 
-    /// The rows on offer, in the order drawn.
     var fields: [Field] {
         switch mode {
         case .build:
@@ -78,13 +52,6 @@ final class RecipeForm {
             return Field.allCases.filter {
                 $0 != .profile && $0 != .familyID && $0 != .output && $0 != .build && shows($0)
             }
-        }
-    }
-
-    private func shows(_ field: Field) -> Bool {
-        switch field {
-        case .overlap, .landOverlap: return hasSeamPatch
-        default: return true
         }
     }
 
@@ -106,27 +73,21 @@ final class RecipeForm {
         ]
     }
 
-    // MARK: The profile at the top
-
     var selectedField: Field? { fields[safe: list.selected] }
 
     var currentProfile: BuildProfile? {
         profiles.first { $0.id == currentProfileID } ?? profiles.first
     }
 
-    /// The style asked for where the finished scan found none of that id.
     var missingStyleID: String? {
-        guard !scanningStyles, !styleChoices.isEmpty, let wantedStyleID,
+        guard !styleChoices.isEmpty, let wantedStyleID,
             StyleCatalog.find(wantedStyleID, in: styleChoices) == nil
         else { return nil }
         return wantedStyleID
     }
 
-    /// The style to save: the one asked for, kept while it is still being looked for or
-    /// not found, rather than the stand-in shown.
     var savedStyleID: String { wantedStyleID ?? recipe.style.id }
 
-    /// Whether the form has moved away from the profile it was filled in from.
     var isModified: Bool {
         guard let profile = currentProfile else { return false }
         return !recipe.matches(
@@ -136,7 +97,20 @@ final class RecipeForm {
         )
     }
 
-    /// Fills the form in from a profile, leaving the map's own things alone.
+    var sourceChoices: [String] {
+        var choices = [
+            BuildRecipe.recommendedDEMSources, "copernicus1", "copernicus3", "fabdem1,copernicus1,copernicus3",
+            "gedtm1,copernicus1,copernicus3", "view1,view3", "view1", "view3"
+        ]
+        // A profile's own list stays offered.
+        if !choices.contains(recipe.demSources) { choices.append(recipe.demSources) }
+        return choices
+    }
+
+    var codePageChoices: [Int] {
+        mode == .profile ? [0] + codePages : codePages
+    }
+
     func use(_ profile: BuildProfile, _ ctx: AppContext) {
         currentProfileID = profile.id
         wantedStyleID = profile.choices.styleID
@@ -150,9 +124,7 @@ final class RecipeForm {
         message = nil
     }
 
-    // MARK: Input
-
-    func handle(_ key: KeyEvent, ctx: AppContext) -> Outcome {
+    func handle(_ key: KeyEvent, ctx: AppContext) -> RecipeFormOutcome {
         if editing == .output { return handleOutput(key) }
         if editing == .productName { return handleProductName(key) }
         if picking != nil { return handlePicking(key, ctx) }
@@ -171,7 +143,34 @@ final class RecipeForm {
         return .none
     }
 
-    private func handleOutput(_ key: KeyEvent) -> Outcome {
+    static func codePageLabel(_ page: Int) -> String {
+        page == 0
+            ? t("by region") + "  ·  " + t("1251 for Cyrillic names, 1252 for the rest")
+            : alphabet(page).map { "\(page)  ·  " + $0 } ?? "\(page)"
+    }
+
+    static func alphabet(_ page: Int) -> String? {
+        switch page {
+        case CodePage.westernEuropean: return t("western Europe")
+        case CodePage.cyrillic: return t("Cyrillic")
+        case CodePage.centralEuropean: return t("central Europe")
+        case CodePage.utf8: return t("Unicode")
+        default: return nil
+        }
+    }
+
+    func tick(_ ctx: AppContext) {
+        refreshStyles(ctx)
+    }
+
+    private func shows(_ field: Field) -> Bool {
+        switch field {
+        case .overlap, .landOverlap: return hasSeamPatch
+        default: return true
+        }
+    }
+
+    private func handleOutput(_ key: KeyEvent) -> RecipeFormOutcome {
         switch key {
         case .ctrl("o"):
             if let chosen = FilePicker.choose(
@@ -194,9 +193,8 @@ final class RecipeForm {
         return .none
     }
 
-    /// Typing the map name: a character the name cannot hold is not taken, and the
-    /// message says why.
-    private func handleProductName(_ key: KeyEvent) -> Outcome {
+    /// A character the name cannot hold is not taken, and the message says why.
+    private func handleProductName(_ key: KeyEvent) -> RecipeFormOutcome {
         func take(_ text: String) {
             for c in text {
                 guard BuildRecipe.isProductNameCharacter(c) else {
@@ -215,7 +213,6 @@ final class RecipeForm {
         }
         switch key {
         case .enter:
-            // Emptied, the row is the default again.
             let name = BuildRecipe.storedProductName(draft)
             if BuildRecipe.isProductName(name) {
                 recipe.productName = name
@@ -236,7 +233,7 @@ final class RecipeForm {
         return .none
     }
 
-    private func handlePicking(_ key: KeyEvent, _ ctx: AppContext) -> Outcome {
+    private func handlePicking(_ key: KeyEvent, _ ctx: AppContext) -> RecipeFormOutcome {
         guard var open = picking, !open.options.isEmpty else {
             picking = nil
             return .none
@@ -259,8 +256,8 @@ final class RecipeForm {
         return .none
     }
 
-    /// Enter: start the build, open the row's own screen, or open the list it cycles.
-    private func open(_ field: Field, _ ctx: AppContext) -> Outcome {
+    /// Starts the build, or opens the row's screen or list.
+    private func open(_ field: Field, _ ctx: AppContext) -> RecipeFormOutcome {
         switch field {
         case .build, .save:
             return .commit
@@ -282,7 +279,6 @@ final class RecipeForm {
                 )
             )
         case .style:
-            // A screen of its own: TYPs found inside maps make the list too long to cycle.
             refreshStyles(ctx)
             return .route(
                 .push(
@@ -293,11 +289,10 @@ final class RecipeForm {
                 )
             )
         case .zoomPlan where ctx.settings.settings.zoomPlans.isEmpty:
-            // Only the plans that ship: Enter opens where one of the user's is made.
+            // Only the plans that ship: Enter opens where a person makes one.
             return .route(.push(ZoomPlansScreen()))
         default:
-            // The profile list opens for 1 profile too: picking it is how the map's own
-            // changes are dropped.
+            // With 1 profile too: picking it drops the map's own changes.
             if let choice = choice(for: field, ctx), choice.listable, !choice.options.isEmpty,
                 choice.options.count > 1 || field == .profile
             {
@@ -308,17 +303,15 @@ final class RecipeForm {
         }
     }
 
-    private func adjust(_ field: Field?, by delta: Int, _ ctx: AppContext) -> Outcome {
+    private func adjust(_ field: Field?, by delta: Int, _ ctx: AppContext) -> RecipeFormOutcome {
         guard let field else { return .none }
         message = nil
         switch field {
         case .profile where isModified:
-            // An arrow would drop this map's own changes unasked: the list, on Enter, is
-            // the deliberate way.
+            // An arrow would drop the map's own changes unasked.
             message = t("this map has changes of its own — ⏎ picks a profile and drops them")
             return .none
         case .style:
-            // Not a `Choice`: styles arrive as the scan finds them.
             refreshStyles(ctx)
             guard !styleChoices.isEmpty else { return .none }
             let at = styleChoices.firstIndex { $0.id == recipe.style.id } ?? 0
@@ -342,47 +335,11 @@ final class RecipeForm {
         }
     }
 
-    /// The elevation sources on offer.
-    var sourceChoices: [String] {
-        var choices = [
-            BuildRecipe.recommendedDEMSources, "copernicus1", "copernicus3", "fabdem1,copernicus1,copernicus3",
-            "gedtm1,copernicus1,copernicus3", "view1,view3", "view1", "view3"
-        ]
-        // A profile's own list stays offered.
-        if !choices.contains(recipe.demSources) { choices.append(recipe.demSources) }
-        return choices
-    }
-
-    /// Profile mode adds 0, meaning the region decides.
-    var codePageChoices: [Int] {
-        mode == .profile ? [0] + codePages : codePages
-    }
-
-    static func codePageLabel(_ page: Int) -> String {
-        page == 0
-            ? t("by region") + "  ·  " + t("1251 for Cyrillic names, 1252 for the rest")
-            : alphabet(page).map { "\(page)  ·  " + $0 } ?? "\(page)"
-    }
-
-    /// Nil for a page the form does not offer, set from the command line.
-    static func alphabet(_ page: Int) -> String? {
-        switch page {
-        case CodePage.westernEuropean: return t("western Europe")
-        case CodePage.cyrillic: return t("Cyrillic")
-        case CodePage.centralEuropean: return t("central Europe")
-        case CodePage.utf8: return t("Unicode")
-        default: return nil
-        }
-    }
-
-    /// Whatever the catalogue offers now: only the built-ins while the scan runs, which
-    /// is enough to show the screen and to build with.
     private func refreshStyles(_ ctx: AppContext) {
-        guard styleChoices.isEmpty || scanningStyles else { return }
+        guard styleChoices.isEmpty else { return }
         if wantedStyleID == nil { wantedStyleID = ctx.settings.settings.defaultStyleID }
 
-        let (list, scanning) = ctx.styles.styles()
-        scanningStyles = scanning
+        let list = ctx.styles.availableStyles()
         guard !list.isEmpty else { return }
         styleChoices = list
 
@@ -391,10 +348,5 @@ final class RecipeForm {
         } else if !list.contains(where: { $0.id == recipe.style.id }) {
             recipe.style = list[0]
         }
-    }
-
-    func tick(_ ctx: AppContext) {
-        frame &+= 1
-        refreshStyles(ctx)
     }
 }

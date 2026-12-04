@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Which line covers which: the ranks kmap reads out of a style's own road rules and
-/// hands to mkgmap. A wrong rank is not a crash — it is a river drawn over a motorway.
 final class LineDrawOrderTests: XCTestCase {
-    /// Indexes a `lines` file written into a throwaway directory.
     private func index(
         _ lines: String,
         file: StaticString = #filePath,
@@ -40,8 +37,7 @@ final class LineDrawOrderTests: XCTestCase {
     }
 
     func testTheHighestClaimOnACodeWins() throws {
-        // One code drawn for two roads at once: it is drawn the same either way, so it
-        // takes the rank of the more important of them.
+        // It is drawn the same for either.
         let index = try index(
             """
             highway=track [0x0a resolution 24]
@@ -71,13 +67,10 @@ final class LineDrawOrderTests: XCTestCase {
         )
     }
 
-    /// A rule that narrows a road with a second condition still names the road.
     func testANarrowedRoadRuleStillCounts() throws {
         let index = try index("highway=secondary & bridge=yes [0x11f15 resolution 24]\n")
         XCTAssertEqual(LineDrawOrder.ranks(in: index)[0x11f15], 4)
     }
-
-    // MARK: A map with contours
 
     private let contours: Set<Int> = [0x20, 0x21, 0x22]
 
@@ -95,8 +88,7 @@ final class LineDrawOrderTests: XCTestCase {
     }
 
     func testContoursStayAtTheBottomAndEverythingElseIsLiftedOverThem() throws {
-        // Folded into the extract last, they arrive last, and among the unranked that
-        // paints them over a reserve's edge.
+        // They arrive last, so unranked they would cover the edge of a reserve.
         let ranks = LineDrawOrder.ranks(in: try mapWithContours(), overContours: contours)
         XCTAssertNil(ranks[0x20], "a contour is left unnamed, which is the bottom")
         XCTAssertNil(ranks[0x22])
@@ -119,8 +111,6 @@ final class LineDrawOrderTests: XCTestCase {
     }
 
     func testAMapWithoutContoursIsOrderedAsItAlwaysWas() throws {
-        // No contours, nothing to lift: the extra tier would cost a branch of
-        // subdivisions and buy nothing.
         let index = try mapWithContours()
         XCTAssertEqual(LineDrawOrder.option(in: index), "--x-line-draw-order=0x01:7,0x16:1")
         XCTAssertEqual(
@@ -135,7 +125,7 @@ final class LineDrawOrderTests: XCTestCase {
     }
 
     func testTheContourCodesAreTheTypesTheStyleDrawsThemWith() {
-        XCTAssertEqual(StyleCatalog.contourLineCodes, [0x20, 0x21, 0x22])
-        XCTAssertEqual(StyleCatalog.contourLineCodes.count, StyleCatalog.contourLineTypes.count)
+        XCTAssertEqual(ContourLines.codes, [0x20, 0x21, 0x22])
+        XCTAssertEqual(ContourLines.codes.count, ContourLines.types.count)
     }
 }

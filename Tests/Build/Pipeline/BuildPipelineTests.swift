@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A stage is several pieces of work in a row, each counting from its own beginning.
 final class BuildPipelineTests: XCTestCase {
     private func stage(
         _ id: BuildPipeline.StageID,
@@ -15,7 +14,6 @@ final class BuildPipelineTests: XCTestCase {
         return out
     }
 
-    /// The stages' shares added up, as the table has them.
     private func share(_ ids: BuildPipeline.StageID...) -> Double {
         ids.reduce(0) { $0 + BuildPipeline.StageWeights.measured[$1] }
     }
@@ -31,8 +29,6 @@ final class BuildPipelineTests: XCTestCase {
             finishedAt: nil
         )
     }
-
-    // MARK: One stage
 
     func testTheBarOnlyEverMovesForwards() {
         var one = stage(.elevation, .running)
@@ -53,7 +49,7 @@ final class BuildPipelineTests: XCTestCase {
     }
 
     func testAStageThatHasNotSaidAnythingYetShowsNoPercentage() {
-        // nil shows a spinner; 0 reads as stuck.
+        // 0 would read as stuck.
         XCTAssertNil(stage(.download, .running).fraction)
         var one = stage(.download, .running)
         one.advance(to: 0)
@@ -65,7 +61,6 @@ final class BuildPipelineTests: XCTestCase {
             XCTAssertFalse(id.title.isEmpty, id.rawValue)
         }
         XCTAssertEqual(BuildPipeline.StageID.allCases.count, 8)
-        // The order the build runs in, which is the order they are drawn.
         XCTAssertEqual(
             BuildPipeline.StageID.allCases.map(\.rawValue),
             [
@@ -74,8 +69,6 @@ final class BuildPipelineTests: XCTestCase {
             ]
         )
     }
-
-    // MARK: The whole build
 
     func testNothingStartedIsNoProgressAndEverythingDoneIsAllOfIt() {
         XCTAssertEqual(snapshot(BuildPipeline.StageID.allCases.map { stage($0) }).overall, 0)
@@ -87,7 +80,6 @@ final class BuildPipelineTests: XCTestCase {
         )
     }
 
-    /// Every stage, pending unless `statuses` says otherwise.
     private func build(_ statuses: [BuildPipeline.StageID: BuildPipeline.StageStatus]) -> [BuildPipeline.Stage] {
         BuildPipeline.StageID.allCases.map { stage($0, statuses[$0] ?? .pending) }
     }
@@ -97,7 +89,6 @@ final class BuildPipelineTests: XCTestCase {
             stage($0, $0 == .download || $0 == .elevation ? .skipped : .done)
         }
         XCTAssertEqual(snapshot(done).overall, 1, accuracy: 1e-9)
-        // The cache is not progress.
         let started = build([.preflight: .done, .dataUpdate: .skipped, .download: .skipped, .elevation: .skipped])
         XCTAssertEqual(
             snapshot(started).overall,
@@ -172,9 +163,7 @@ final class BuildPipelineTests: XCTestCase {
         )
     }
 
-    // MARK: The extract a build reads
-
-    /// Whatever another kmap moves into the cache meanwhile; the hold goes with the build.
+    /// Whatever another kmap moves into the cache meanwhile.
     func testABuildReadsTheExtractItStartedWith() throws {
         let build = PipelineFixture.pipeline(workRoot: try scratchFolder())
         let cache = try scratchFolder()
@@ -193,8 +182,6 @@ final class BuildPipelineTests: XCTestCase {
         XCTAssertFalse(FileTools.exists(pinned))
         XCTAssertEqual(try String(contentsOf: cached, encoding: .utf8), "new")
     }
-
-    // MARK: Putting the outputs in place
 
     func testANewFolderTakesTheEarlierOnesPlaceAndNothingIsLeftBeside() throws {
         let folder = try scratchFolder()
@@ -217,7 +204,6 @@ final class BuildPipelineTests: XCTestCase {
         )
     }
 
-    /// The swap's own way back is tested in `FileWriteTests`.
     func testANewOutputThatCannotBeWrittenLeavesTheEarlierOneWhole() throws {
         #if os(Windows)
         throw XCTSkip("a read-only folder still takes new files here")
@@ -240,7 +226,7 @@ final class BuildPipelineTests: XCTestCase {
         #endif
     }
 
-    /// Otherwise a receiver would show the new first part beside the earlier second one.
+    /// A receiver would show the new first part beside the old second.
     func testASetIsPutInWholeOrNotAtAll() throws {
         let folder = try scratchFolder()
         let build = PipelineFixture.pipeline()
@@ -261,77 +247,5 @@ final class BuildPipelineTests: XCTestCase {
             Set(try FileManager.default.contentsOfDirectory(atPath: folder.path)),
             ["p1.img", "p2.img", "fresh-1.img"]
         )
-    }
-}
-
-/// The build's bar counts only what was measured, and never goes back.
-final class OverallProgressTests: XCTestCase {
-    func testOverallNeverMovesBackwards() {
-        let settings = SettingsStore()
-        let toolchain = Toolchain(settings: settings)
-        let region = Region(
-            id: "continent/small-region",
-            name: "Small Region",
-            parentID: nil,
-            pbfURL: nil,
-            bbox: .empty,
-            boxes: []
-        )
-        let style = MapStyle(
-            id: "plain",
-            name: "Plain",
-            summary: "",
-            origin: .builtin,
-            styleDirectory: nil,
-            typURL: nil,
-            familyID: 6300,
-            productID: 1
-        )
-        let recipe = BuildRecipe(
-            region: region,
-            style: style,
-            outputDirectory: URL(fileURLWithPath: NSTemporaryDirectory())
-        )
-        let pipeline = BuildPipeline(
-            recipe: recipe,
-            settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(
-                settings: settings,
-                toolchain: toolchain
-            )
-        )
-        pipeline.set(.preflight, .done)
-        pipeline.set(.download, .done)
-        pipeline.set(.elevation, .skipped)
-        pipeline.set(.elevationBuild, .skipped)
-        pipeline.set(.split, .running, "cutting")
-        pipeline.detail(.split, "cutting", fraction: 0.8)
-        let cut = pipeline.snapshot().overall
-        // A re-split starts the split's bar over.
-        pipeline.set(.split, .done)
-        pipeline.set(.split, .running, "starting")
-        let again = pipeline.snapshot()
-        XCTAssertLessThan(again.rawOverall, cut, "the dip this test is about")
-        XCTAssertGreaterThanOrEqual(again.overall, cut, "the bar must not move backwards")
-
-        pipeline.set(.split, .done)
-        pipeline.set(.compile, .running, "preparing style")
-        let preparing = pipeline.snapshot().overall
-        pipeline.detail(.compile, "0/13 tile(s)", fraction: 0)
-        XCTAssertEqual(pipeline.snapshot().overall, preparing, "nothing measured, nothing counted")
-        pipeline.detail(.compile, "13/13 tile(s)", fraction: 0.9)
-        XCTAssertGreaterThan(pipeline.snapshot().overall, preparing)
-    }
-
-    /// Boxes overlap along a border; a shared degree is traced once, over both pieces.
-    func testADegreeTwoRegionsShareIsOneContourCell() {
-        let south = BBox(minLon: 30, minLat: 45.0, maxLon: 31, maxLat: 45.52)
-        let north = BBox(minLon: 30, minLat: 45.28, maxLon: 31, maxLat: 46)
-        let elsewhere = BBox(minLon: 31, minLat: 45, maxLon: 32, maxLat: 46)
-        let cells = BuildPipeline.oneCellPerDegree([south, north, elsewhere])
-        XCTAssertEqual(cells.count, 2)
-        XCTAssertEqual(cells.first?.minLat, 45.0)
-        XCTAssertEqual(cells.first?.maxLat, 46)
     }
 }

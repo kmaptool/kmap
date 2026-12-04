@@ -1,8 +1,7 @@
 import Foundation
 
-/// The questions before an import, the import itself, and the offer after it.
 extension ImportTypScreen {
-    /// A file already held byte for byte is named instead of copied again.
+    /// A file already held is named instead of copied again.
     func ask(about url: URL, candidate: TypCandidate?) {
         var detail: [(label: String, value: String)] = [
             (t("file"), url.lastPathComponent),
@@ -12,12 +11,12 @@ extension ImportTypScreen {
             detail.append((t("size"), Fmt.bytes(candidate.size)))
             detail.append((t("family"), "\(candidate.familyID) · \(candidate.productID)"))
         }
-        // Checked before any question, through links. A pipe or a device is no file to read.
+        // Through links. A pipe or a device is no file to read.
         guard FileTools.isRegularFile(FileTools.resolvingLinks(url)) else {
             notice.say(t("%@: no such file", Paths.display(url)), error: true)
             return
         }
-        // Asked first: a file of gigabytes that is neither is not read through to say so.
+        // First: a file of gigabytes that is neither is not read through to say so.
         guard ImgContainer.isImg(url) || TypInfo.read(url) != nil else {
             notice.say(t("%@ is neither a TYP nor a Garmin .img", url.lastPathComponent), error: true)
             return
@@ -79,9 +78,8 @@ extension ImportTypScreen {
         )
     }
 
-    /// Copies the TYP into the library, lifted out of a `.img` and decompiled where
-    /// there is one to decompile.
-    func take(_ url: URL, ctx: AppContext) {
+    /// Lifted out of a `.img`, and decompiled where it can be.
+    func take(_ url: URL) {
         do {
             let result = try TypLibrary.take(at: url)
             TypLibrary.recordImport(
@@ -93,8 +91,6 @@ extension ImportTypScreen {
             notice.say(describe(result, from: url))
             path = ""
             refreshHeld()
-            ctx.styles.rescanStyles()
-            // The map holds the other half of the style: which code stands for what.
             if ImgContainer.isImg(url) { offerRecovery(img: url, typ: result.url) }
         } catch {
             notice.say(error.localizedDescription, error: true)
@@ -123,7 +119,6 @@ extension ImportTypScreen {
         )
     }
 
-    /// Where the copy landed and how completely the source was decoded.
     private func describe(_ result: TypLibrary.Imported, from url: URL) -> String {
         var parts: [String] = []
         if ImgContainer.isImg(url) {

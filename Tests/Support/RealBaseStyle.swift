@@ -3,19 +3,15 @@ import XCTest
 
 @testable import kmap
 
-/// Prepared in the test root from this machine's mkgmap.jar, never the style a past build
-/// left in the home directory, which can be months older than the code and fail a sound
-/// test.
+/// Made by this code in the test root: the style of a past build can be months old.
 enum RealBaseStyle {
-    /// Returns at once when nothing changed. Skips the test where there is no mkgmap.
     static func directory() async throws -> URL {
         try RealMkgmap.install()
         let settings = SettingsStore()
         let toolchain = Toolchain(settings: settings)
-        let catalog = StyleCatalog(settings: settings, toolchain: toolchain)
-        let plain = try XCTUnwrap(catalog.style(id: "plain"))
-        try await catalog.prepare(plain, log: Log(), runner: ProcessRunner())
-        return StyleCatalog.baseStyleDirectory
+        let plain = try XCTUnwrap(StyleCatalog().style(id: "plain"))
+        try await StyleMaker(toolchain: toolchain).prepare(plain, log: Log(), runner: ProcessRunner())
+        return StyleFolders.base
     }
 
     static func preparedDirectory() throws -> URL {

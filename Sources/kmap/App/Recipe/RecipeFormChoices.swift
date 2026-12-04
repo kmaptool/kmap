@@ -1,21 +1,9 @@
 import Foundation
 
-/// What each row cycles through, and what choosing writes into the recipe.
 extension RecipeForm {
-    /// the arrows steps through `options` from `current`; Enter opens them as a list. Nil for rows
-    /// that are not a choice.
-    struct Choice {
-        let options: [String]
-        let current: Int
-        /// Whether Enter may open the list. False for an inert row, such as the interval
-        /// while contours are off.
-        var listable = true
-        let choose: (Int) -> Outcome
-    }
-
-    func choice(for field: Field, _ ctx: AppContext) -> Choice? {
-        func toggle(_ read: Bool, _ write: @escaping (Bool) -> Void) -> Choice {
-            Choice(options: [t("on"), t("off")], current: read ? 0 : 1) { at in
+    func choice(for field: Field, _ ctx: AppContext) -> RecipeFormChoice? {
+        func toggle(_ read: Bool, _ write: @escaping (Bool) -> Void) -> RecipeFormChoice {
+            RecipeFormChoice(options: [t("on"), t("off")], current: read ? 0 : 1) { at in
                 write(at == 0)
                 return .none
             }
@@ -26,8 +14,12 @@ extension RecipeForm {
             label: (T) -> String,
             listable: Bool = true,
             write: @escaping (T) -> Void
-        ) -> Choice {
-            Choice(options: values.map(label), current: values.firstIndex(of: current) ?? 0, listable: listable) { at in
+        ) -> RecipeFormChoice {
+            RecipeFormChoice(
+                options: values.map(label),
+                current: values.firstIndex(of: current) ?? 0,
+                listable: listable
+            ) { at in
                 write(values[at])
                 return .none
             }
@@ -35,7 +27,7 @@ extension RecipeForm {
 
         switch field {
         case .profile:
-            return Choice(
+            return RecipeFormChoice(
                 options: profiles.map(\.name),
                 current: profiles.firstIndex { $0.id == currentProfileID } ?? 0
             ) { [self] at in
@@ -69,7 +61,7 @@ extension RecipeForm {
             ) { self.recipe.demSources = $0 }
         case .zoomPlan:
             return among(ctx.settings.zoomPlans, current: recipe.zoomPlan, label: RecipeForm.planLabel) { plan in
-                // A plan's numbers are rungs of its own ladder, so the two go together.
+                // Its numbers are rungs of its own ladder.
                 self.recipe.zoomPlan = plan
                 self.recipe.levels = LevelsProfile.all.first { $0.id == plan.levelsID } ?? .smooth
             }
@@ -97,20 +89,20 @@ extension RecipeForm {
         case .format:
             return among(OutputFormat.allCases, current: recipe.format, label: \.label) { self.recipe.format = $0 }
         case .splitMode:
-            // Inert while no card file is written: a folder is never cut.
+            // A folder is never cut.
             guard recipe.format.writesCardFiles else { return nil }
             let modes: [SplitMode] = [
                 .fitCard, .perRegion, .perCountry,
                 .count(recipe.splitMode.fileCount > 0 ? recipe.splitMode.fileCount : 2)
             ]
             let at = modes.firstIndex { $0.settingsID == recipe.splitMode.settingsID } ?? 0
-            return Choice(options: modes.map(\.label), current: at) { at in
+            return RecipeFormChoice(options: modes.map(\.label), current: at) { at in
                 self.recipe.splitMode = modes[at]
                 return .none
             }
         case .parts:
             guard recipe.format.writesCardFiles, recipe.splitMode.fileCount > 0 else { return nil }
-            return Choice(
+            return RecipeFormChoice(
                 options: (1...SplitMode.mostParts).map { tn("%d file(s)", $0) },
                 current: max(0, recipe.splitMode.fileCount - 1)
             ) { at in
@@ -118,17 +110,17 @@ extension RecipeForm {
                 return .none
             }
         case .overlap:
-            return Choice(
+            return RecipeFormChoice(
                 options: rungs(upTo: BuildChoices.overlapCeiling),
                 current: recipe.shapeOverlap / BuildChoices.overlapStep
             ) { at in
                 self.recipe.shapeOverlap = BuildChoices.sane(at * BuildChoices.overlapStep)
-                // Land never exceeds shape: past it a tile would paint land it holds no cover for.
+                // Past it a tile would paint land it holds no cover for.
                 self.recipe.landOverlap = min(self.recipe.landOverlap, self.recipe.shapeOverlap)
                 return .none
             }
         case .landOverlap:
-            return Choice(
+            return RecipeFormChoice(
                 options: rungs(upTo: recipe.shapeOverlap),
                 current: recipe.landOverlap / BuildChoices.overlapStep
             ) { at in
@@ -143,11 +135,6 @@ extension RecipeForm {
         }
     }
 
-    private func rungs(upTo ceiling: Int) -> [String] {
-        stride(from: 0, through: max(0, ceiling), by: BuildChoices.overlapStep).map(RecipeForm.overlapLabel)
-    }
-
-    /// A plan labelled with the ladder it is built on.
     static func planLabel(_ plan: ZoomPlan) -> String {
         let ladder = LevelsProfile.all.first { $0.id == plan.levelsID }?.name ?? ""
         return ladder.isEmpty ? plan.shownName : plan.shownName + "  ·  " + ladder
@@ -161,7 +148,7 @@ extension RecipeForm {
         }
     }
 
-    /// What leaving one drawing out is for. Empty for the file as written.
+    /// Empty for the file as written.
     static func themeHint(_ theme: TypEdit.Theme) -> String {
         switch theme {
         case .all: return ""
@@ -170,7 +157,7 @@ extension RecipeForm {
         }
     }
 
-    /// An overlap in both units: the number the compiler gets, and the ground it covers.
+    /// In map units and in metres.
     static func overlapLabel(_ units: Int) -> String {
         guard units > 0 else { return t("off") + "  ·  " + t("a tile stops on its frame") }
         let metres = Int((Double(units) / GarminGrid.unitsPerDegree * RoadRepair.metresPerDegree).rounded())
@@ -178,5 +165,9 @@ extension RecipeForm {
             + (metres >= 1000
                 ? t("about %@ km", String(format: "%.1f", Double(metres) / 1000.0))
                 : t("about %d m", metres))
+    }
+
+    private func rungs(upTo ceiling: Int) -> [String] {
+        stride(from: 0, through: max(0, ceiling), by: BuildChoices.overlapStep).map(RecipeForm.overlapLabel)
     }
 }

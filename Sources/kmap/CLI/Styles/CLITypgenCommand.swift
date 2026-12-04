@@ -1,9 +1,8 @@
 import Foundation
 
-/// `kmap typgen`: the TYP source a palette table stands for, the same text a build with
-/// that shipped style compiles.
+/// `kmap typgen`: the TYP source of a palette table.
 extension CLI {
-    /// The family id written when `--fid` says nothing: the one the shipped styles carry.
+    /// That of osm-carto.
     private static let defaultFamilyID = 6325
 
     static func typgen(_ arguments: [String]) -> Int32 {
@@ -12,21 +11,19 @@ extension CLI {
         guard let path = flags.positionals.first else {
             return CLIOutput.refuse("typgen needs a palette.txt path")
         }
-        // Not `flatMap(Int.init)`: a function reference drops the label and resolves to
-        // the hex-parsing `Int(hex:)`, so --fid=6326 would become 25382.
+        // `flatMap(Int.init)` would take `Int(hex:)`.
         let fid = flags.int("fid") ?? defaultFamilyID
-        // An id that does not read is not quietly the default: 2 TYPs sharing 1 hide each other.
-        // A TYP's family id is 16 bits.
+        // 2 TYPs with 1 id hide each other. The id has 16 bits.
         guard !flags.has("fid") || flags.int("fid").map((1...65535).contains) == true else {
             return CLIOutput.refuse("--fid must be a whole number from 1 to 65535")
         }
         do {
             let source = Paths.expand(path)
             let palette = try StylePalette.read(String(contentsOf: source, encoding: .utf8))
-            // Icon and pattern sections live beside the table, ready-made.
+            // Icons and patterns are beside the table.
             let text = TypGenerator.text(
                 from: palette,
-                fid: fid,
+                familyID: fid,
                 points: sibling("points.txt", of: source),
                 graphics: sibling("graphics.txt", of: source)
             )
@@ -58,7 +55,6 @@ extension CLI {
         }
     }
 
-    /// A file next to `source`, or nothing where there is none.
     private static func sibling(_ name: String, of source: URL) -> String {
         let url = source.deletingLastPathComponent().appendingPathComponent(name)
         return (try? String(contentsOf: url, encoding: .utf8)) ?? ""

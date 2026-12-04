@@ -1,23 +1,12 @@
 import Foundation
 
-/// Drawing the zoom grid: the rungs across the top, a bar per family, and the panel.
 extension ZoomPlanEditScreen {
     private static let onRung = "███"
     private static let wasRung = "░░░"
     private static let noRung = " · "
 
-    /// The names and 1 cell of gap; the ladder's value starts at the grid.
+    /// With 1 cell of gap.
     private static let nameWidth = Layout.fieldLabel + 1
-
-    /// Where the columns of the grid sit.
-    struct Grid {
-        /// The least column width: a scale label still fits.
-        static let leastStep = 4
-
-        let x: Int, width: Int, count: Int
-        var step: Int { max(Self.leastStep, count > 0 ? width / count : width) }
-        func column(_ rung: Int) -> Int { x + rung * step }
-    }
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
@@ -42,7 +31,7 @@ extension ZoomPlanEditScreen {
         )
         y += 1
 
-        fieldRows[Row.ladder.key] = y
+        fieldRows[ZoomPlanEditRow.ladder.key] = y
         Widgets.field(
             s,
             rect: Rect(x: formRect.x, y: y, w: formRect.w, h: 1),
@@ -57,10 +46,9 @@ extension ZoomPlanEditScreen {
 
         let rungs = self.rungs
         let gridX = formRect.x + Widgets.markerWidth + Self.nameWidth
-        let grid = Grid(x: gridX, width: formRect.maxX - gridX, count: rungs.bits.count)
+        let grid = ZoomPlanGrid(x: gridX, width: formRect.maxX - gridX, count: rungs.bits.count)
         y += renderHeader(s, grid: grid, rungs: rungs, y: y, theme: theme)
 
-        // The families, a window that keeps the cursor's row on screen; rows[0] is the ladder.
         let families = rows.count - 1
         let visible = max(1, formRect.maxY - 2 - y)
         let cursor = list.selected - 1
@@ -93,7 +81,6 @@ extension ZoomPlanEditScreen {
             theme: theme
         )
 
-        // Once under the grid rather than in every row.
         let note =
             survey?.isEmpty == false
             ? message : (message ?? t("no rule set on disk yet — build once and this fills in"))
@@ -115,7 +102,7 @@ extension ZoomPlanEditScreen {
 
     func renderOverlay(into s: Surface, rect: Rect, ctx: AppContext) {
         changingLadder?.render(into: s, rect: rect, theme: ctx.theme)
-        guard picking != nil, let at = fieldRows[Row.ladder.key] else { return }
+        guard picking != nil, let at = fieldRows[ZoomPlanEditRow.ladder.key] else { return }
         Widgets.optionList(
             s,
             within: Layout.split(rect).form,
@@ -132,7 +119,7 @@ extension ZoomPlanEditScreen {
         into s: Surface,
         rect: Rect,
         y: Int,
-        grid: Grid,
+        grid: ZoomPlanGrid,
         rungs: ZoomRungs,
         theme: Theme
     ) {
@@ -149,10 +136,10 @@ extension ZoomPlanEditScreen {
         renderBar(s, family: family, grid: grid, rungs: rungs, y: y, theme: theme, bg: bg, cursorHere: selected)
     }
 
-    /// Each rung's scale, or its index. Wider than a column, every other one goes 1 row
-    /// lower.
+    /// The scale of each rung, or its index. Where a label is wider than a column, every other one
+    /// goes 1 row lower.
     /// - Returns: the rows taken.
-    private func renderHeader(_ s: Surface, grid: Grid, rungs: ZoomRungs, y: Int, theme: Theme) -> Int {
+    private func renderHeader(_ s: Surface, grid: ZoomPlanGrid, rungs: ZoomRungs, y: Int, theme: Theme) -> Int {
         let heads = rungs.bits.enumerated().map { ZoomRungs.shortScale(bits: $0.element) ?? "\($0.offset)" }
         let staggered = heads.contains { Text.cellWidth($0) + 1 > grid.step }
         for (rung, head) in heads.enumerated() {
@@ -166,12 +153,11 @@ extension ZoomPlanEditScreen {
         return staggered ? 2 : 1
     }
 
-    /// The rungs a family occupies, the style's own spread shaded behind where the plan
-    /// has changed them.
+    /// With the style's own spread behind, where the plan changed it.
     private func renderBar(
         _ s: Surface,
         family: ZoomFamily,
-        grid: Grid,
+        grid: ZoomPlanGrid,
         rungs: ZoomRungs,
         y: Int,
         theme: Theme,

@@ -2,9 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Building the catalogue of what can be left off the map, from the rule lines it is
-/// applied to. The catalogue is a set of exact lines to substitute, so an entry whose line
-/// has drifted hides nothing and only warns.
+/// An entry is an exact line: one that has changed hides nothing.
 final class HideableGeneratorTests: XCTestCase {
     private func catalogue(_ points: String) -> String {
         HideableGenerator.catalogue(fromPoints: points).text
@@ -17,8 +15,6 @@ final class HideableGeneratorTests: XCTestCase {
     private func rules(_ points: String) -> [String] {
         catalogue(points).split(separator: "\n").filter { $0.hasPrefix("points: ") }.map(String.init)
     }
-
-    // MARK: What is offered
 
     func testATypedRuleBecomesAnEntry() {
         let made = catalogue("amenity=cafe [0x2a0e resolution 24]\n")
@@ -86,8 +82,6 @@ final class HideableGeneratorTests: XCTestCase {
         XCTAssertLessThan(amenities.lowerBound, shops.lowerBound)
     }
 
-    // MARK: What is left alone
-
     func testACommentAndAnEmptyLineAreNotRules() {
         XCTAssertTrue(entries("# amenity=cafe [0x1 resolution 24]\n\n   \n").isEmpty)
     }
@@ -96,19 +90,16 @@ final class HideableGeneratorTests: XCTestCase {
         XCTAssertTrue(entries("amenity=cafe {set foo=bar}\n").isEmpty)
     }
 
-    /// A condition that carries on to the next line cannot be removed on its own: the
-    /// half left behind would be a rule with no condition.
+    /// The half left behind would have no condition.
     func testAConditionThatContinuesIsNotOffered() {
         XCTAssertTrue(entries("amenity=cafe |\n").isEmpty)
     }
 
-    /// Actions other rules read cannot be dropped with the type.
     func testARuleThatSetsTagsIsNotOffered() {
         XCTAssertTrue(entries("amenity=cafe {set cuisine=x} [0x1 resolution 24]\n").isEmpty)
         XCTAssertTrue(entries("amenity=cafe {add mkgmap:foo=1} [0x1 resolution 24]\n").isEmpty)
     }
 
-    /// Actions that only rename are fine -- the rule keeps them and loses its type.
     func testARuleThatOnlyRenamesIsStillOffered() {
         XCTAssertEqual(entries("amenity=prison [0x1 resolution 24 default_name 'Prison']\n").count, 1)
         XCTAssertEqual(entries("natural=peak {name '${ele}'} [0x1 resolution 24]\n").count, 1)
@@ -118,32 +109,27 @@ final class HideableGeneratorTests: XCTestCase {
         XCTAssertTrue(entries("boundary=administrative [0x1 resolution 24]\n").isEmpty)
     }
 
-    /// Places are protected: hiding them would leave the map without settlement names.
+    /// The map would have no settlement names.
     func testPlacesAreNeverOffered() {
         XCTAssertTrue(entries("place=town [0x1 resolution 24]\n").isEmpty)
         XCTAssertTrue(HideableGenerator.protectedKeys.contains("place"))
     }
 
-    // MARK: The catalogue kmap ships
-
-    /// Every shipped entry has a Russian name; a value mkgmap renames or adds would otherwise
-    /// appear in English in a Russian list.
     func testEveryShippedEntryHasARussianName() {
-        let missing = HideableFeature.all
+        let missing = HideableFeatures.all
             .filter { HideableNames.features[$0.id] == nil }
             .map(\.id)
         XCTAssertTrue(missing.isEmpty, "no Russian for: \(missing.joined(separator: ", "))")
     }
 
     func testEveryShippedCategoryHasARussianName() {
-        let missing = Set(HideableFeature.all.map(\.category))
+        let missing = Set(HideableFeatures.all.map(\.category))
             .filter { HideableNames.categories[$0] == nil }
         XCTAssertTrue(missing.isEmpty, "no Russian for: \(missing.joined(separator: ", "))")
     }
 
-    /// The translation table carries nothing for entries that no longer exist.
     func testNothingIsTranslatedThatIsNoLongerOffered() {
-        let known = Set(HideableFeature.all.map(\.id))
+        let known = Set(HideableFeatures.all.map(\.id))
         let stale = HideableNames.features.keys.filter { !known.contains($0) }
         XCTAssertTrue(stale.isEmpty, "translated but gone: \(stale.sorted().joined(separator: ", "))")
     }

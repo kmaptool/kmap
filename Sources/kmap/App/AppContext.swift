@@ -1,46 +1,37 @@
 import Foundation
 
-/// Shared services and state handed to every screen: read each frame by the render loop
-/// and written by background work hopping back through `MainActor.run`.
+/// Shared services and state of every screen. Background work writes it through `MainActor.run`.
 @MainActor
 final class AppContext {
-    /// Frames between samples of the machine load: a CPU rate needs a gap between readings.
     static let loadEvery = 10
-    /// Frames between counts of the caches, and of the elevation cache, which is thousands
-    /// of files and so is walked far less often.
+    /// In frames. The elevation cache is thousands of files, so it is counted less often.
     static let overviewEvery = 20
     static let elevationEvery = 300
-    /// A frame no sampling has happened on yet.
     private static let never = -1000
 
     let settings: SettingsStore
     let theme: Theme
     let toolchain: Toolchain
-    let styles: StyleCatalog
+    let styles = StyleCatalog()
     let index = RegionIndex()
 
     var frame: Int = 0
-    /// Set while the region index is loading, so screens can say why they are empty.
-    var indexState: IndexState = .idle
+    var indexState: RegionIndexState = .idle
     /// Whether the last load reached Geofabrik, rather than falling back on the copy kept.
     private(set) var indexFetched = false
     private var refreshAfterLoad = false
 
-    /// Snapshots taken off the render loop: probing the toolchain launches programs and
-    /// counting the caches walks the filesystem.
+    /// Taken off the render loop, as a probe launches programs and a count walks the disk.
     private(set) var tools: [ToolStatus] = []
     private(set) var toolsProbed = false
-    private(set) var overview = Overview()
-    /// What the mirrors offer for the data packs, by id. Empty until the toolchain
-    /// screen asks.
+    private(set) var overview = StorageOverview()
+    /// By pack id. Empty until the toolchain screen asks.
     private(set) var packNews: [String: DataPack.News] = [:]
     private(set) var packsChecked = false
-    /// Set while a patch from an older kmap is being rebuilt, so no install runs into it.
+    /// No install runs while an older patch is rebuilt.
     private(set) var renewingPatch = false
-    /// Set before the question whether to renew: an install meanwhile would meet it.
     private(set) var checkingPatch = false
 
-    /// What the machine is doing, sampled for the header bar.
     private(set) var load = MachineLoad(cpu: nil, usedMemory: 0, totalMemory: 0)
     private var loadTicks: MachineLoad.Ticks?
     private var lastLoadFrame = AppContext.never
@@ -48,46 +39,13 @@ final class AppContext {
     private var lastElevationFrame = AppContext.never
     private var probing = false
     private var probeAgain = false
-    /// A walk of the cache and outputs under way; a later one waits for it.
     private var countingOverview = false
     private var countAgain = false
     private var askingPacks = false
     /// Set by the tests: the list is theirs, and no probe replaces it.
     private var toolsFrozen = false
-    /// The same for the packs' news: no mirror is asked, and nothing overwrites it.
+    /// No mirror is asked, and nothing overwrites the news.
     private var packsFrozen = false
-
-    struct Overview {
-        var cachedExtracts = 0
-        var cachedBytes: Int64 = 0
-        /// Anything a clear would delete, a stamp of no bytes too.
-        var cachedAny = false
-        var builtMaps = 0
-        var elevation = Elevation()
-
-        /// Cached elevation tiles and their sources, as a clear counts them.
-        struct Elevation {
-            var tiles = 0
-            var bytes: Int64 = 0
-            var sources: [String] = []
-            /// Anything a clear would delete, a mark of no bytes too.
-            var any = false
-
-            static func sample(_ root: URL = Paths.hgtCache) -> Elevation {
-                let found = CacheClearing.preview(root, elevation: true)
-                return Elevation(
-                    tiles: found.files,
-                    bytes: found.bytes,
-                    sources: CacheClearing.sourcesHoldingTiles(root),
-                    any: found.any
-                )
-            }
-        }
-    }
-
-    enum IndexState: Equatable {
-        case idle, loading, ready, failed(String)
-    }
 
     init() {
         let settings = SettingsStore()
@@ -95,22 +53,18 @@ final class AppContext {
         self.settings = settings
         self.theme = .strict
         self.toolchain = toolchain
-        self.styles = StyleCatalog(settings: settings, toolchain: toolchain)
     }
 
     // MARK: The toolchain
 
-    /// Probes the toolchain off the render loop. Cached until `force` asks again.
     func refreshTools(force: Bool = false) {
         guard !toolsFrozen else { return }
-        // A forced ask during a probe is kept: the running probe read the folders
-        // before whatever changed landed.
+        // The running probe read the folders before the change, so a forced ask is kept.
         if probing { probeAgain = probeAgain || force; return }
         if toolsProbed && !force { return }
         probing = true
         if force { toolchain.invalidate() }
-        // Detached: a Task created here would inherit the main actor, and the probe
-        // spawns processes.
+        // Detached: a Task made here would run on the main actor.
         let toolchain = self.toolchain
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
@@ -127,8 +81,7 @@ final class AppContext {
         }
     }
 
-    /// Rebuilds the mkgmap patch an older kmap left, off the render loop. Nothing happens
-    /// where the patch was never installed.
+    /// Rebuilds the mkgmap patch an older kmap left. Nothing where it was never installed.
     func renewPatchIfStale() {
         guard !toolsFrozen, !renewingPatch, !checkingPatch else { return }
         checkingPatch = true
@@ -149,8 +102,7 @@ final class AppContext {
         }
     }
 
-    /// Asks the mirrors about the installed packs, off the render loop. Not on the
-    /// build's schedule, which can be `never`: opening the screen is the asking.
+    /// Not on the schedule of the builds, which can be `never`: opening the screen is the asking.
     func refreshPackNews(force: Bool = false) {
         guard !packsFrozen, !askingPacks else { return }
         if packsChecked && !force { return }
@@ -173,17 +125,14 @@ final class AppContext {
         }
     }
 
-    /// A toolchain list of the test's own, which no probe replaces: what the machine
-    /// happens to have installed says nothing about the screen.
+    /// No probe replaces it: what the machine has installed says nothing about the screen.
     func useForTesting(tools: [ToolStatus]) {
         self.tools = tools
         toolsProbed = true
         toolsFrozen = true
     }
 
-    /// What a check found, without making one: the screen is testable with no network.
-    /// Frozen, as the tools are: a forced re-check after an install would otherwise ask
-    /// the mirror, and an answer landing after the test ended has crashed the process.
+    /// No mirror is asked: an answer after the end of a test has crashed the process.
     func useForTesting(packNews: [String: DataPack.News]) {
         self.packNews = packNews
         packsChecked = true
@@ -205,8 +154,6 @@ final class AppContext {
         )
     }
 
-    /// Re-counts cached extracts and built maps off the render loop. `force` bypasses the
-    /// rate limits, for use after something is deleted.
     func refreshOverview(force: Bool = false) {
         guard force || frame - lastOverviewFrame > AppContext.overviewEvery else { return }
         // 1 walk at a time, on a slow folder above all; a forced one runs when it lands.
@@ -219,14 +166,13 @@ final class AppContext {
         let outputURL = settings.settings.outputURL
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
-            // As a clear counts them, so the row and the clear agree.
             let extracts = CacheClearing.preview(Paths.pbfCache, elevation: false)
-            let snapshot = Overview(
+            let snapshot = StorageOverview(
                 cachedExtracts: extracts.files,
                 cachedBytes: extracts.bytes,
                 cachedAny: extracts.any,
                 builtMaps: BuiltMaps.outputs(under: outputURL).count,
-                elevation: walkElevation ? Overview.Elevation.sample() : previousElevation
+                elevation: walkElevation ? ElevationOverview.sample() : previousElevation
             )
             await MainActor.run {
                 self.overview = snapshot
@@ -241,8 +187,7 @@ final class AppContext {
 
     // MARK: The region index
 
-    /// Kicks off the index load once; safe to call from any screen's `tick`. A failed
-    /// load stays failed until `force`, since screens call this every frame.
+    /// A failed load stays failed until `force`, as screens call this every frame.
     func loadIndexIfNeeded(force: Bool = false) {
         if case .loading = indexState {
             // Asked to refresh while the start's load runs: done once that one lands.

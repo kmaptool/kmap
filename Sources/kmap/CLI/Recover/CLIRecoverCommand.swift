@@ -1,14 +1,16 @@
 import Foundation
 
-/// `kmap recover`: a third-party map read against OSM ground and written back out as a
-/// style of kmap's own, their pictures on kmap's numbers. `--out` writes the style,
-/// `--attach` puts it in the TYP library, `--sheet` writes the reassignment list.
-/// Without `--extract` it reads the cached extracts, and downloads regions while they hold
-/// too little of the map. `--more` goes on to download the regions that may settle the
-/// codes left unsettled; without it the first of them is named.
+/// `kmap recover`: the look of a foreign map as a style of kmap. Without `--extract` it reads the
+/// cached extracts and downloads regions while they hold too little of the map.
 extension CLI {
     static func recover(_ arguments: [String]) async -> Int32 {
         await interruptible { await recovering(arguments) }
+    }
+
+    static func neutralRules(log: Log) async throws -> URL {
+        let settings = SettingsStore()
+        let toolchain = Toolchain(settings: settings)
+        return try await StyleMaker(toolchain: toolchain).neutralRules(log: log, runner: ProcessRunner())
     }
 
     private static func recovering(_ arguments: [String]) async -> Int32 {
@@ -21,8 +23,7 @@ extension CLI {
         }
         if let refusal = refusal(of: flags) { return refusal }
         let named = flags.values("extract").map { Paths.expand($0) }
-        // Asked before the work, as the copy it may need is asked about; only once the map
-        // and the extracts named are known to do.
+        // Before the work, once the map and the extracts are known to do.
         var attachTo: URL?
         if flags.has("attach") {
             do {
@@ -35,18 +36,14 @@ extension CLI {
             attachTo = url
         }
         let log = Log(showing: CLIOutput.showing)
-        // Every stage appends and returns, so the log is printed after the run, and as
-        // events under --json; on a failure too, whose warnings say why.
+        // After the run, a failed one too, whose warnings say why.
         var printer = LogPrinter()
-        // Without --extract the cached extracts are read. Where they fall short, the regions
-        // holding most of the map's data are downloaded and the run goes again, until the
-        // ground is enough; with no region left to download, it goes on with what there is.
-        // Then, with --more, for as long as a region may settle enough of the codes left
-        // unsettled, it is read too.
+        // Regions are downloaded until the ground is enough or there are no more. With --more also
+        // for the codes left unsettled.
         let more = flags.has("more")
-        // Set once no more ground can be had: the run goes on with what there is.
+        // No more ground can be had.
         var anyGround = false
-        // The last run that went through: what a later one cut short or failed falls back on.
+        // For when a later one fails or is stopped.
         var best: StyleRecovery.Report?
         while true {
             do {
@@ -61,8 +58,7 @@ extension CLI {
                     lookingForMore: named.isEmpty && !anyGround
                 )
                 printer.drain(log)
-                // A region read for the codes it might settle that settled none: no more
-                // are read on the same promise.
+                // The last region settled nothing: no more are read on the same promise.
                 let gained = best?.remainder.map { report.settled(of: $0) }
                 best = report
                 if let gained {
@@ -73,7 +69,7 @@ extension CLI {
                     CLILog.line("the region read last settled \(gained) of the codes left before it")
                 }
                 guard more else {
-                    // The result first: the region --more would read is named after it.
+                    // After the result.
                     let worth = groundWorthReading(after: report)
                     let code = try finish(report, flags: flags, path: path, attachTo: attachTo, more: worth)
                     if code == 0, let worth { await adviseMore(worth) }
@@ -91,7 +87,7 @@ extension CLI {
                 }
                 return try finish(report, flags: flags, path: path, attachTo: attachTo)
             } catch  where best != nil {
-                // More ground was a gain to try for: what was read before it stands.
+                // What was read before stands.
                 printer.drain(log)
                 CLILog.line(
                     Task.isCancelled
@@ -115,7 +111,7 @@ extension CLI {
                     log.warn("the region could not be downloaded: \(CLIOutput.said(error))")
                     printer.drain(log)
                 }
-                // No more ground to be had: what the cache holds is read, however little.
+                // What the cache holds is read, however little.
                 if trouble.isTooLittleGround && !anyGround {
                     anyGround = true
                     continue
@@ -131,8 +127,7 @@ extension CLI {
         }
     }
 
-    /// What is wrong with the flags, said before minutes of work: a typo or a value left
-    /// off would be found only when nothing was saved.
+    /// Before minutes of work.
     private static func refusal(of flags: Flags) -> Int32? {
         let known: Set<String> = ["extract", "more", "out", "sheet", "attach", "json", "verbose"]
         if let unknown = flags.names.subtracting(known).sorted().first {
@@ -159,8 +154,7 @@ extension CLI {
         return nil
     }
 
-    /// The report printed and the style saved, then the sheet. `more` is the region
-    /// --more would read, for the result a caller parses.
+    /// - Parameter more: the region --more would read.
     private static func finish(
         _ report: StyleRecovery.Report,
         flags: Flags,
@@ -180,7 +174,7 @@ extension CLI {
         ) {
             return refusal
         }
-        // After the style is saved, so a sheet that will not write costs only itself.
+        // A sheet that will not write costs only itself.
         if let sheet = flags.value("sheet") {
             do {
                 try FileTools.write(report.sheet + "\n", to: Paths.expand(sheet))
@@ -191,13 +185,5 @@ extension CLI {
         }
         if !report.style.isEmpty { printLeftovers(report) }
         return 0
-    }
-
-    /// The pristine rule stage recovery reads and writes against.
-    static func neutralRules(log: Log) async throws -> URL {
-        let settings = SettingsStore()
-        let toolchain = Toolchain(settings: settings)
-        let catalog = StyleCatalog(settings: settings, toolchain: toolchain)
-        return try await catalog.neutralRulesForRecovery(log: log, runner: ProcessRunner())
     }
 }

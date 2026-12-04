@@ -2,10 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// The download bar over a multi-region build: one stage, several files.
 final class DownloadSlicesTests: XCTestCase {
     func testEachRegionOwnsItsSliceOfTheBar() {
-        // Three regions: the second's halfway point is half of the middle third.
         XCTAssertEqual(BuildPipeline.DownloadSlices.equal(3).fraction(region: 0, at: 0), 0)
         XCTAssertEqual(BuildPipeline.DownloadSlices.equal(3).fraction(region: 0, at: 1), 1.0 / 3, accuracy: 1e-9)
         XCTAssertEqual(BuildPipeline.DownloadSlices.equal(3).fraction(region: 1, at: 0.5), 0.5, accuracy: 1e-9)
@@ -13,8 +11,7 @@ final class DownloadSlicesTests: XCTestCase {
     }
 
     func testALaterRegionCanNeverSitBehindAnEarlierOne() {
-        // `advance()` takes the max, so the scaled fractions must be non-decreasing
-        // across regions as well as within one.
+        // `advance()` takes the greater.
         var last = -1.0
         for region in 0..<3 {
             for step in stride(from: 0.0, through: 1.0, by: 0.25) {
@@ -31,15 +28,10 @@ final class DownloadSlicesTests: XCTestCase {
     }
 
     func testAWildFractionIsClampedIntoItsSlice() {
-        // A downloader that reports 1.2 for a moment must not leak into the next slice.
         XCTAssertEqual(BuildPipeline.DownloadSlices.equal(2).fraction(region: 0, at: 1.2), 0.5, accuracy: 1e-9)
         XCTAssertEqual(BuildPipeline.DownloadSlices.equal(2).fraction(region: 1, at: -0.1), 0.5, accuracy: 1e-9)
     }
 
-    // MARK: A bar that has to be able to start again
-
-    /// The bar advances only within one piece of work: clearing the fraction starts the
-    /// next piece from its own beginning.
     func testANewPieceOfWorkStartsTheBarAgain() {
         var stage = BuildPipeline.Stage(id: .download)
         stage.status = .running
@@ -63,8 +55,6 @@ final class DownloadSlicesTests: XCTestCase {
         stage.advance(to: 0.2)
         XCTAssertEqual(stage.fraction ?? 0, 0.5, accuracy: 0.001)
     }
-
-    // MARK: Across the regions of one build
 
     private func pipeline() -> BuildPipeline {
         let settings = SettingsStore()
@@ -95,8 +85,7 @@ final class DownloadSlicesTests: XCTestCase {
         return BuildPipeline(
             recipe: recipe,
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(settings: settings, toolchain: toolchain)
+            toolchain: toolchain
         )
     }
 
@@ -104,8 +93,7 @@ final class DownloadSlicesTests: XCTestCase {
         build.snapshot().stages.first { $0.id == .download }?.fraction
     }
 
-    /// What the stage does per region: announce it, report text-only phases, move the bar
-    /// inside the region's slice. The bar has to survive all of it.
+    /// The region is announced and reports phases without a fraction in between.
     func testTheBarDoesNotStartOverForTheNextRegion() {
         let build = pipeline()
         build.set(.download, .running, "starting")
@@ -125,8 +113,7 @@ final class DownloadSlicesTests: XCTestCase {
         XCTAssertEqual(downloadBar(build) ?? 0, 0.5, accuracy: 1e-9)
     }
 
-    /// Finishing the stage after the first region would credit the whole download to the
-    /// build's bar, which then stands still through the rest of it.
+    /// The bar of the build would then stand still.
     func testOneRegionOfThreeIsNotTheWholeDownload() {
         let build = pipeline()
         build.set(.download, .running, "starting")
@@ -136,10 +123,8 @@ final class DownloadSlicesTests: XCTestCase {
         XCTAssertGreaterThan(build.snapshot().overall, afterOne)
     }
 
-    // MARK: Slices by size
-
     func testALargerRegionOwnsMoreOfTheBar() {
-        // 40 MB, 130 MB and 310 MB: a twelfth, then a bit over a quarter, then the rest.
+        // 40, 130 and 310 MB.
         let slices = BuildPipeline.DownloadSlices(sizes: [40, 130, 310])
         XCTAssertEqual(slices.fraction(region: 0, at: 1), 40.0 / 480, accuracy: 1e-9)
         XCTAssertEqual(slices.fraction(region: 1, at: 0), 40.0 / 480, accuracy: 1e-9)
@@ -149,13 +134,12 @@ final class DownloadSlicesTests: XCTestCase {
     }
 
     func testTheBarMovesAtThePaceOfTheBytes() {
-        // Half of all the bytes is half of the bar, wherever the region boundaries fall.
         let slices = BuildPipeline.DownloadSlices(sizes: [100, 300])
         XCTAssertEqual(slices.fraction(region: 1, at: 1.0 / 3), 0.5, accuracy: 1e-9)
     }
 
     func testOneUnknownSizeMakesTheSlicesEqual() {
-        // A server that did not answer and nothing cached: no honest proportion to draw.
+        // No proportion is known.
         let slices = BuildPipeline.DownloadSlices(sizes: [40, 0, 310])
         XCTAssertEqual(slices.fraction(region: 0, at: 1), 1.0 / 3, accuracy: 1e-9)
         XCTAssertEqual(slices.fraction(region: 2, at: 0), 2.0 / 3, accuracy: 1e-9)
@@ -175,7 +159,6 @@ final class DownloadSlicesTests: XCTestCase {
     }
 
     func testARegionTheCacheServesTakesNoSlice() {
-        // The middle region is cached: the other 2 share the bar by their bytes.
         let slices = BuildPipeline.DownloadSlices(sizes: [100, 500, 300], served: [1])
         XCTAssertEqual(slices.fraction(region: 0, at: 1), 0.25, accuracy: 1e-9)
         XCTAssertEqual(slices.fraction(region: 1, at: 1), 0.25, accuracy: 1e-9)
@@ -192,10 +175,8 @@ final class DownloadSlicesTests: XCTestCase {
         XCTAssertEqual(BuildPipeline.DownloadSlices(sizes: [1, 2]).fraction(region: 5, at: 1), 0)
     }
 
-    // MARK: The time left is the stage's
-
     func testTheTimeLeftCoversTheRegionsStillToCome() {
-        // 43.7 MB of this file and 313.6 MB after it, at 2.6 MB/s: about 137 s, not 17.
+        // 43.7 MB of this file and 313.6 MB after it, at 2.6 MB/s.
         let left = BuildPipeline.stageSecondsLeft(
             fileSecondsLeft: 43.7 / 2.6,
             rate: 2.6e6,

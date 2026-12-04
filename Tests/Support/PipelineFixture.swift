@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A small region with nothing fetched yet.
 enum PipelineFixture {
     static func pipeline(
         workRoot: URL? = nil,
@@ -49,8 +48,7 @@ enum PipelineFixture {
         return BuildPipeline(
             recipe: recipe,
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(settings: settings, toolchain: toolchain)
+            toolchain: toolchain
         )
     }
 }

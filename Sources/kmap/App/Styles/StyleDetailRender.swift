@@ -1,10 +1,30 @@
 import Foundation
 
-/// Drawing one style: its identity, its coverage, and the rows into its parts.
 extension StyleDetailScreen {
     private static let kindColumn = 12
     private static let summaryLines = 2
     private static let mostMissingListed = 8
+
+    private var kindLabel: String {
+        switch document.availability {
+        case .source: return document.isEditable ? t("editable source") : t("read-only source")
+        case .binary: return t("compiled TYP")
+        case .none: return t("no TYP")
+        }
+    }
+
+    private var readOnlyReason: String {
+        document.style.origin == .builtin || document.sourceURL == nil
+            ? t(
+                "This is kmap's own TYP, and its working copy is rewritten from the shipped "
+                    + "one whenever a build finds the two differ — an edit here would be undone "
+                    + "without a word. Press ^F for an editable copy in your TYP library."
+            )
+            : t(
+                "This file is outside kmap's TYP library, which is the only place kmap writes "
+                    + "a TYP. Press ^F for an editable copy."
+            )
+    }
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
@@ -60,8 +80,8 @@ extension StyleDetailScreen {
             y += 1
         }
 
-        // mkgmap rewrites the family id to the build's; a mismatch makes the device ignore the TYP.
-        // A library TYP's summary says its kind and family already.
+        // A TYP with another family id than the map is ignored by the device, so mkgmap rewrites
+        // it. The summary of a library TYP says it already.
         let summarised = if case .importedTYP = style.origin { true } else { false }
         var facts = summarised ? [] : [t("family %d", document.familyID)]
         facts.append(t("product %d", document.productID))
@@ -69,7 +89,7 @@ extension StyleDetailScreen {
             facts.append(t("code page") + " \(codePage)")
         }
         if !summarised { facts.append(kindLabel) }
-        // Wrapped: in Russian the line is wider than 80 columns.
+        // In Russian the line is wider than 80 columns.
         y = s.paragraph(
             facts.joined(separator: "  ·  "),
             x: rect.x,
@@ -92,27 +112,6 @@ extension StyleDetailScreen {
             y += 1
         }
         return y
-    }
-
-    private var kindLabel: String {
-        switch document.availability {
-        case .source: return document.isEditable ? t("editable source") : t("read-only source")
-        case .binary: return t("compiled TYP")
-        case .none: return t("no TYP")
-        }
-    }
-
-    private var readOnlyReason: String {
-        document.style.origin == .builtin || document.sourceURL == nil
-            ? t(
-                "This is kmap's own TYP, and its working copy is rewritten from the shipped "
-                    + "one whenever a build finds the two differ — an edit here would be undone "
-                    + "without a word. Press ^F for an editable copy in your TYP library."
-            )
-            : t(
-                "This file is outside kmap's TYP library, which is the only place kmap writes "
-                    + "a TYP. Press ^F for an editable copy."
-            )
     }
 
     private func drawUnreadable(into s: Surface, rect: Rect, y: Int, theme: Theme) -> Int {
@@ -143,7 +142,6 @@ extension StyleDetailScreen {
         )
     }
 
-    /// Per kind: the codes the rule set emits against the sections the TYP styles.
     private func drawCoverage(into s: Surface, rect: Rect, y: Int, theme: Theme) -> Int {
         var y = y
         s.sectionRule(
@@ -171,7 +169,7 @@ extension StyleDetailScreen {
             y += 1
         }
 
-        // A polygon absent from [_drawOrder] is never drawn.
+        // A polygon that is not in [_drawOrder] is never drawn.
         let missing = document.polygonsNeverDrawn
         if !missing.isEmpty, y < rect.maxY {
             let list = missing.prefix(Self.mostMissingListed).map(TypeMeaning.hex).joined(separator: " ")
@@ -221,7 +219,7 @@ extension StyleDetailScreen {
         }
     }
 
-    private func draw(_ row: Row, into s: Surface, rect: Rect, y: Int, theme: Theme, selected: Bool) {
+    private func draw(_ row: StyleDetailRow, into s: Surface, rect: Rect, y: Int, theme: Theme, selected: Bool) {
         let text: String
         let trailing: String
         switch row {

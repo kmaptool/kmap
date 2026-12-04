@@ -1,10 +1,6 @@
 import Foundation
 
-/// Where a recovered style lands: the file `--out` names, and the library entry this
-/// map's TYP was imported as where `--attach` says so.
 extension CLI {
-    /// Saves what the recovery produced. Returns a failure code where something had
-    /// nowhere to land, nil otherwise.
     static func saveRecoveredStyle(
         _ report: StyleRecovery.Report,
         to out: String?,
@@ -27,15 +23,13 @@ extension CLI {
         return typ.flatMap { updateLibraryStyle(report, at: $0) }
     }
 
-    /// The library's editable copy of this map's TYP, found by fingerprint since a person
-    /// may have renamed it. Where there is none, one is taken from the map, after the
-    /// same copyright question `extract-typ` asks. Nil with the exit code where neither.
+    /// Found by fingerprint, as it may be renamed. Where there is none, 1 is taken from the map
+    /// after the copyright question. Nil with an exit code where neither.
     static func libraryEntry(forMap path: String) -> (url: URL?, code: Int32) {
         let map = Paths.expand(path)
         if let name = TypLibrary.held().exact[TypLibrary.fingerprint(ofTypAt: map)],
             let typ = TypLibrary.contents().first(where: {
-                // The source decompiled from it, beside its kept original: never the
-                // binary, nor another file of that name.
+                // Never the binary, nor another file of that name.
                 $0.deletingPathExtension().lastPathComponent == name && $0.pathExtension.lowercased() == "txt"
                     && TypLibrary.original(of: $0) != nil
             })
@@ -70,12 +64,12 @@ extension CLI {
         } catch {
             return CLIOutput.failure("recover: \(CLIOutput.said(error))")
         }
-        // The reassignment list went with the old file: no foreign numbers are left.
+        // No foreign numbers are left for the old list.
         if let stale = TypLibrary.sheet(of: typ) { FileTools.removeIfPresent(stale) }
-        // The id as the catalog numbers it, which `--style` matches.
+        // The id as the catalogue numbers it.
         let library = TypLibrary.contents().compactMap(StyleCatalog.libraryStyle(at:)).sorted { $0.name < $1.name }
         let id =
-            StyleCatalog.distinctIDs(library, owners: StyleIDOwners.load()).first {
+            StyleIDs.distinct(library, owners: StyleIDOwners.load()).first {
                 $0.typURL?.standardizedFileURL == typ.standardizedFileURL
             }?.id
             ?? "typ:" + FileTools.slugify(typ.deletingPathExtension().lastPathComponent)

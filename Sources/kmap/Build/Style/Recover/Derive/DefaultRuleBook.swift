@@ -1,36 +1,17 @@
 import Foundation
 
-/// The default rule set, as substitution material. A recovered meaning becomes a sheet
-/// line only by naming the exact rule it replaces, substitutions matching lines byte for
-/// byte. Reads the materialized base rules and answers which lines a given tag pair
-/// begins, and in which file.
+/// The default rules by tag. A recovered meaning becomes a sheet line only by naming the exact
+/// rule it replaces.
 struct DefaultRuleBook {
-    /// tag pair -> the rule lines it opens, per kind of element.
-    private var byTag: [String: [Line]] = [:]
-    /// The real files each kind's rules live in: the main file and its includes.
-    private var filesOf: [String: Set<String>] = [:]
-    /// The first rule line of each file, and the resolutions its rules use per tag key.
-    /// Both serve writing a rule that does not exist yet: the line is the anchor, and the
-    /// resolutions say at which zoom the style already draws things of that kind.
-    private var firstRules: [String: [String]] = [:]
-    private var resolutions: [String: [Int]] = [:]
-    /// Every code the default rules emit, per file. A code found here is not foreign: the
-    /// sheet must never rewrite a rule onto a code the set already uses.
-    private var emitted: Set<String> = []
-
-    /// The building tag, its value that says there is none, and the condition that
-    /// keeps a rule off buildings.
     static let buildingKey = "building"
     static let coastline = "natural=coastline"
     static let noBuilding = "no"
     static let openGroundOnly = "building!=*"
     static let adminLevelKey = "admin_level"
-    /// A relation's `type`: how it was assembled, not what it means.
+    /// How a relation was assembled, not what it means.
     static let relationTypeKey = "type"
 
-    /// The keys that carry meaning in OSM, the most telling first; bookkeeping keys carry
-    /// none. A source usually carries several at once, so the fixed order picks the
-    /// telling one, and picks the same one on every run.
+    /// The most telling first, as a source usually has several.
     static let meaningKeys: [String] = [
         "highway", "railway", "aerialway", "aeroway", "waterway", "natural", "landuse",
         "leisure", "amenity", "shop", "tourism", "historic", "military", "power",
@@ -38,11 +19,19 @@ struct DefaultRuleBook {
         "piste:type", "sport", "office", "craft", "emergency", "healthcare",
         "leaf_type", "public_transport", "ford", "building"
     ]
-    /// The same set, for asking whether a key means anything at all.
     static let meaningful = Set(meaningKeys)
 
-    /// What one source is, as a single tag pair: the first meaning it carries.
-    /// - Returns: nil where no key means anything, in which case it witnesses nothing.
+    /// tag pair -> the rule lines it opens, per kind of element.
+    private var byTag: [String: [Line]] = [:]
+    private var filesOf: [String: Set<String>] = [:]
+    /// For a rule that does not exist yet: the line it goes above, and the zooms of that kind.
+    private var firstRules: [String: [String]] = [:]
+    private var resolutions: [String: [Int]] = [:]
+    /// Per file. No rule is moved onto a number in use.
+    private var emitted: Set<String> = []
+
+    /// The first meaning it carries.
+    /// - Returns: nil where no key means anything.
     static func meaning(of tags: [String: String]) -> String? {
         for key in meaningKeys {
             if let value = tags[key], !value.isEmpty { return "\(key)=\(value)" }
@@ -50,9 +39,8 @@ struct DefaultRuleBook {
         return nil
     }
 
-    /// A `key=value` pair as an mkgmap rule writes it. mkgmap reads a bare word of letters,
-    /// digits and `_-:.` only, so a value such as `convenience;alcohol` is quoted. Nil for
-    /// a value holding both kinds of quote, which no rule can spell.
+    /// As a rule writes it: a value with other signs is quoted. Nil where it has both kinds of
+    /// quote.
     static func condition(_ pair: String) -> String? {
         guard let equals = pair.firstIndex(of: "=") else { return nil }
         let key = pair[..<equals], value = pair[pair.index(after: equals)...]
@@ -61,14 +49,14 @@ struct DefaultRuleBook {
             && value.unicodeScalars.allSatisfy {
                 ($0.isASCII && CharacterSet.alphanumerics.contains($0)) || "_-:.".unicodeScalars.contains($0)
             }
-        // `*` is mkgmap's any value, which quotes would make a literal star.
+        // `*` in quotes would be a literal star.
         if bare || value == "*" { return pair }
         if !value.contains("\"") { return "\(key)=\"\(value)\"" }
         if !value.contains("'") { return "\(key)='\(value)'" }
         return nil
     }
 
-    static func load(from directory: URL = StyleCatalog.baseStyleDirectory) -> DefaultRuleBook {
+    static func load(from directory: URL = StyleFolders.base) -> DefaultRuleBook {
         var book = DefaultRuleBook()
         for file in ["lines", "polygons", "points"] {
             guard
@@ -77,9 +65,8 @@ struct DefaultRuleBook {
                     encoding: .utf8
                 )
             else { continue }
-            // The main file pulls parts of itself from inc/; the book reads them as the
-            // build does, or every rule living there looks foreign to its own map. A
-            // line keeps its real path, so a sheet substitution lands in the right file.
+            // With the includes, as the build reads them. A line keeps its real path, where a
+            // sheet replaces it.
             var sources: [(name: String, text: String)] = [(file, text)]
             for row in text.components(separatedBy: "\n") {
                 let trimmed = row.trimmingCharacters(in: .whitespaces)
@@ -102,77 +89,7 @@ struct DefaultRuleBook {
         return book
     }
 
-    /// Reads one rule file into the book. `kindFile` is the including file - what the
-    /// code is emitted *as* - and `name` the file the lines actually live in.
-    private mutating func read(name: String, kindFile file: String, text: String) {
-        filesOf[file, default: []].insert(name)
-        // The emitted-code set reads every rule, split-line ones included: a rule
-        // carrying its type on its own line would otherwise look foreign.
-        for rule in ZoomRuleScan.rules(in: text.components(separatedBy: "\n")) {
-            if let open = rule.type.range(of: "0x"),
-                let value = Int(
-                    rule.type[open.upperBound...].prefix(while: \.isHexDigit),
-                    radix: 16
-                )
-            {
-                emitted.insert(file + ":" + String(value, radix: 16))
-            }
-        }
-        // Raw lines, because the sheet substitutes raw lines.
-        let rows = text.components(separatedBy: "\n")
-        // How often each line reads exactly the same, so a two-line rule is anchored
-        // on its type line only where that line is unique in the file.
-        var seen: [String: Int] = [:]
-        for row in rows {
-            seen[row.trimmingCharacters(in: .whitespaces), default: 0] += 1
-        }
-        var pendingCondition: String?
-        for raw in rows {
-            let trimmed = raw.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else {
-                pendingCondition = nil
-                continue
-            }
-            // A condition with no type of its own: the type is on the next line.
-            guard let open = trimmed.firstIndex(of: "[") else {
-                pendingCondition = trimmed.contains("=") ? trimmed : nil
-                continue
-            }
-            // The type line of a two-line rule may open with actions of its own, as in
-            // `{add name='${barrier}'} [0x3200 resolution 24]`; reading those as a
-            // condition would index the rule under nothing.
-            let before = Self.withoutActions(String(trimmed[..<open]))
-                .trimmingCharacters(in: .whitespaces)
-            let onItsOwn = before.isEmpty
-            let condition = onItsOwn ? (pendingCondition ?? "") : String(trimmed[..<open])
-            pendingCondition = nil
-            guard condition.contains("=") else { continue }
-            // The two-line form is anchored on its condition, which has to be the only
-            // line of its kind for the substitution to name one rule.
-            if onItsOwn, seen[condition] != 1 { continue }
-            guard
-                let line = onItsOwn
-                    ? Line(file: name, text: condition, continuation: raw)
-                    : Line(file: name, text: trimmed)
-            else { continue }
-            // Indexed under its LEADING tag pair: the discriminating one, the way
-            // rules are written. `landuse=forest | landuse=wood` indexes under both.
-            emitted.insert(file + ":" + line.code)
-            if name == file, (firstRules[file]?.count ?? 0) < 64 {
-                firstRules[file, default: []].append(line.text)
-            }
-            let resolution = Self.resolution(of: onItsOwn ? trimmed : line.text)
-            for pair in Self.leadingPairs(of: condition) {
-                byTag[pair, default: []].append(line)
-                if let resolution, let key = pair.split(separator: "=").first {
-                    resolutions[file + ":" + key, default: []].append(resolution)
-                }
-            }
-        }
-    }
-
-    /// Every rule line the book indexed for one kind - the main file and its includes -
-    /// one entry per rule, in a settled order: what the silencing pass walks.
+    /// 1 entry per rule, in a settled order.
     func allLines(forKind kindFile: String) -> [Line] {
         let files = filesOf[kindFile] ?? [kindFile]
         var seen = Set<String>()
@@ -185,7 +102,6 @@ struct DefaultRuleBook {
         return out.sorted { ($0.file, $0.text) < ($1.file, $1.text) }
     }
 
-    /// Whether any rule of this kind is indexed under a pair of this key.
     func hasRules(key: String, kind: ElementDumper.Kind) -> Bool {
         let files = filesOf[Self.file(for: kind)] ?? [Self.file(for: kind)]
         let prefix = key + "="
@@ -194,7 +110,6 @@ struct DefaultRuleBook {
         }
     }
 
-    /// Whether the default set already emits this code for this kind of element.
     func alreadyEmits(_ type: Int, kind: ElementDumper.Kind) -> Bool {
         emitted.contains(file(for: kind) + ":" + String(type, radix: 16))
     }
@@ -206,24 +121,20 @@ struct DefaultRuleBook {
         case .area: return "polygons"
         }
     }
-    private func file(for kind: ElementDumper.Kind) -> String { Self.file(for: kind) }
 
-    /// The `resolution N` a rule line asks for, when it names one.
     static func resolution(of text: String) -> Int? {
         guard let at = text.range(of: "resolution ") else { return nil }
         return Int(text[at.upperBound...].prefix(while: \.isNumber))
     }
 
-    /// The line a rule that does not exist yet is written above: the file's first rule, so
-    /// a new rule is reached before the general ones.
-    /// - Parameter avoiding: lines the sheet already rewrites; two substitutions naming
-    ///   one line would leave the second unable to find it.
+    /// The first rule of the file, so a new one is reached before the general ones.
+    /// - Parameter avoiding: lines the sheet rewrites, as a second substitution would not find
+    /// them.
     func firstRuleLine(in file: String, avoiding taken: Set<String> = []) -> String? {
         (firstRules[file] ?? []).first { !taken.contains($0) }
     }
 
-    /// The zoom a new rule should carry: the one the style most often draws that tag key
-    /// at, falling back to the level the smallest features are drawn at.
+    /// Where the style most often draws the key, or else the level of the smallest features.
     func typicalResolution(forKey key: String, kind: ElementDumper.Kind) -> Int {
         let known = resolutions[file(for: kind) + ":" + key] ?? []
         guard !known.isEmpty else { return kind == .point ? 24 : 22 }
@@ -235,18 +146,15 @@ struct DefaultRuleBook {
     func lines(for tag: String, kind: ElementDumper.Kind) -> [Line]? {
         let files = filesOf[Self.file(for: kind)] ?? [Self.file(for: kind)]
         var hits = (byTag[tag] ?? []).filter { files.contains($0.file) }
-        // A family rule - `building=* & building!=no` - draws every value of its key,
-        // so a tag with no rule of its own is still drawn, by the family. Only as a
-        // fallback: a tag with rules of its own is theirs, and pulling the family in
-        // would hand every claim on the tag a family-wide rewrite.
+        // `building=* & building!=no` draws every value. Only a fallback: a tag with rules of its
+        // own does not rewrite the family.
         if hits.isEmpty, let key = tag.split(separator: "=").first {
             hits = (byTag["\(key)=*"] ?? []).filter { files.contains($0.file) }
         }
         return hits.isEmpty ? nil : hits
     }
 
-    /// A rule's condition without the actions it carries: in `natural=cliff {name
-    /// '${name}'}`, the braces are not part of the tag's value.
+    /// In `natural=cliff {name '${name}'}` the braces are no part of the value.
     static func withoutActions(_ condition: String) -> String {
         var out = ""
         var depth = 0
@@ -262,8 +170,7 @@ struct DefaultRuleBook {
         return out
     }
 
-    /// `landuse=forest | landuse=wood & foo=bar` -> ["landuse=forest", "landuse=wood"].
-    /// Only the alternatives' first pairs: the rest of a condition narrows, not names.
+    /// The rest of a condition narrows, not names.
     static func leadingPairs(of condition: String) -> [String] {
         var out: [String] = []
         for alternative in withoutActions(condition).split(separator: "|") {
@@ -275,8 +182,7 @@ struct DefaultRuleBook {
             guard meaningful.contains(key), !value.isEmpty,
                 !value.contains("!")
             else { continue }
-            // A bare `key=*` is a family rule and is indexed as one; a value merely
-            // containing a wildcard names nothing and is skipped.
+            // A value with a wildcard in it names nothing.
             if value.contains("*") {
                 if value == "*" { out.append("\(key)=*") }
                 continue
@@ -285,4 +191,68 @@ struct DefaultRuleBook {
         }
         return out
     }
+
+    /// - Parameter file: the including file, whose kind the code is emitted as.
+    private mutating func read(name: String, kindFile file: String, text: String) {
+        filesOf[file, default: []].insert(name)
+        // With the rules whose type is on its own line.
+        for rule in ZoomRuleScan.rules(in: text.components(separatedBy: "\n")) {
+            if let open = rule.type.range(of: "0x"),
+                let value = Int(
+                    rule.type[open.upperBound...].prefix(while: \.isHexDigit),
+                    radix: 16
+                )
+            {
+                emitted.insert(file + ":" + String(value, radix: 16))
+            }
+        }
+        // The sheet replaces raw lines.
+        let rows = text.components(separatedBy: "\n")
+        var seen: [String: Int] = [:]
+        for row in rows {
+            seen[row.trimmingCharacters(in: .whitespaces), default: 0] += 1
+        }
+        var pendingCondition: String?
+        for raw in rows {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else {
+                pendingCondition = nil
+                continue
+            }
+            // The type is on the next line.
+            guard let open = trimmed.firstIndex(of: "[") else {
+                pendingCondition = trimmed.contains("=") ? trimmed : nil
+                continue
+            }
+            // A type line may open with actions, which are no condition.
+            let before = Self.withoutActions(String(trimmed[..<open]))
+                .trimmingCharacters(in: .whitespaces)
+            let onItsOwn = before.isEmpty
+            let condition = onItsOwn ? (pendingCondition ?? "") : String(trimmed[..<open])
+            pendingCondition = nil
+            guard condition.contains("=") else { continue }
+            // The condition has to be the only line of its kind, for a substitution to name 1
+            // rule.
+            if onItsOwn, seen[condition] != 1 { continue }
+            guard
+                let line = onItsOwn
+                    ? Line(file: name, text: condition, continuation: raw)
+                    : Line(file: name, text: trimmed)
+            else { continue }
+            // By the leading tag pair: `landuse=forest | landuse=wood` is under both.
+            emitted.insert(file + ":" + line.code)
+            if name == file, (firstRules[file]?.count ?? 0) < 64 {
+                firstRules[file, default: []].append(line.text)
+            }
+            let resolution = Self.resolution(of: onItsOwn ? trimmed : line.text)
+            for pair in Self.leadingPairs(of: condition) {
+                byTag[pair, default: []].append(line)
+                if let resolution, let key = pair.split(separator: "=").first {
+                    resolutions[file + ":" + key, default: []].append(resolution)
+                }
+            }
+        }
+    }
+
+    private func file(for kind: ElementDumper.Kind) -> String { Self.file(for: kind) }
 }

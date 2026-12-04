@@ -1,28 +1,8 @@
 import Foundation
 
-/// The words kmap itself writes onto the map - labels for objects OSM leaves unnamed,
-/// and the notes appended to named ones - in the two languages a build can be labelled
-/// in. Parsed from `Assets/style-words.txt`; the rules quote entries by key.
+/// The words kmap writes onto the map, in English and Russian, from `Assets/style-words.txt`.
 struct StyleWords {
-    /// Whether this build labels in Russian; see `StyleChoices.cyrillic`.
-    let cyrillic: Bool
-
-    /// The word under `key`, in the build's language. A key the asset does not carry is
-    /// a programming error - the tests run every builder in both languages - and comes
-    /// back as the key itself so a release build still labels something.
-    func callAsFunction(_ key: String) -> String {
-        guard let pair = StyleWords.table[key] else {
-            assertionFailure("style-words.txt has no entry for \(key)")
-            return key
-        }
-        return cyrillic ? pair.ru : pair.en
-    }
-
-    /// Whether the asset knows `key` - for the repair labels, whose keys come from OSM
-    /// values rather than from code.
-    static func knows(_ key: String) -> Bool { table[key] != nil }
-
-    /// The asset, parsed once: `<key>|<english>|<russian>`.
+    /// `<key>|<english>|<russian>`.
     static let table: [String: (en: String, ru: String)] = {
         var out: [String: (en: String, ru: String)] = [:]
         for raw in StyleAssets.styleWords.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -38,4 +18,18 @@ struct StyleWords {
         }
         return out
     }()
+
+    let cyrillic: Bool
+
+    /// A key that is not there comes back as itself.
+    func callAsFunction(_ key: String) -> String {
+        guard let pair = StyleWords.table[key] else {
+            assertionFailure("style-words.txt has no entry for \(key)")
+            return key
+        }
+        return cyrillic ? pair.ru : pair.en
+    }
+
+    /// For the repair labels, whose keys are OSM values.
+    static func knows(_ key: String) -> Bool { table[key] != nil }
 }

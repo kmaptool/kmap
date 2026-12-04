@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A name the code page cannot draw gives way to the next that reads.
 final class PBFRewriterLabelChoiceTests: XCTestCase {
     private let russian = ["name:ru", "name", "int_name", "name:en"]
     private let english = ["name:en", "int_name", "name"]
@@ -21,11 +20,10 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
         XCTAssertEqual(chosen(river, english), "Zopkhituri")
         XCTAssertEqual(chosen(river + [("name:ru", "Зопхитури")], russian), "Зопхитури")
         XCTAssertEqual(chosen([("name", "ზოფხიტური"), ("int_name", "Zopkhituri")], russian), "Zopkhituri")
-        // Nothing that reads: left to mkgmap, which transliterates.
+        // mkgmap transliterates it.
         XCTAssertEqual(chosen([("name", "ზოფხიტური")], russian), "ზოფხიტური")
     }
 
-    /// An empty value is no tag: mkgmap drops it, so it is neither taken nor put in place.
     func testAnEmptyValueIsNoName() {
         let village = [("name:ru", ""), ("name", "Nəcəfkəndoba"), ("name:en", "Najafkandoba")]
         XCTAssertEqual(chosen(village, russian), "Najafkandoba")
@@ -54,13 +52,11 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
         }
         XCTAssertTrue(PBFRewriter.reads("Αθήνα", codePage: 1253))
         XCTAssertFalse(PBFRewriter.reads("Αθήνα", codePage: CodePage.cyrillic))
-        // The page that has the letters reads them.
         XCTAssertEqual(chosen([("name", "قاعة"), ("name:en", "Hall")], ["name"], codePage: CodePage.arabic), "قاعة")
         XCTAssertEqual(chosen([("name", "قاعة"), ("name:en", "Hall")], ["name"]), "Hall")
     }
 
-    /// Wherever names meet other scripts: a hard sign on a Latin map, Abkhaz, Tifinagh, a
-    /// name in mathematical letters.
+    /// A hard sign on a Latin map, Abkhaz, Tifinagh, a name in mathematical letters.
     func testEveryScriptMkgmapCannotDrawGivesWay() {
         XCTAssertEqual(
             chosen([("name", "Объект"), ("name:en", "Object")], ["name"], codePage: CodePage.westernEuropean),
@@ -75,8 +71,7 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
         )
     }
 
-    /// Letters mkgmap draws on the page read, though outside its main alphabet: apostrophes
-    /// of Belarusian and Uzbek, Latin of African orthographies, Roman numerals, ligatures.
+    /// Outside the main alphabet: apostrophes, African Latin, Roman numerals, ligatures.
     func testLettersMkgmapDrawsRead() {
         for name in ["Падʼезд да вёскі Прудок", "Халамерʼе", "ШӀуьлгӀахь", "Шӏуьлгӏахь"] {
             XCTAssertTrue(PBFRewriter.reads(name, codePage: CodePage.cyrillic), name)
@@ -89,14 +84,12 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
         XCTAssertTrue(PBFRewriter.reads("Магазин ₽ √", codePage: CodePage.cyrillic))
     }
 
-    /// Letters the page holds in small but mkgmap draws as capitals it lacks, and marks with
-    /// no letter to join, do not read.
+    /// mkgmap draws capitals, which the page may lack.
     func testCapitalsAndLoneMarksAreJudgedAsDrawn() {
         XCTAssertEqual(chosen([("name", "Ταΰγετος"), ("name:en", "Taygetus")], ["name"], codePage: 1253), "Taygetus")
         XCTAssertFalse(PBFRewriter.reads("Πρωτοΐερος", codePage: 1253))
         XCTAssertFalse(PBFRewriter.reads("Ӛ", codePage: CodePage.cyrillic))
         XCTAssertFalse(PBFRewriter.reads("Aelōn̄ in M̧ajeļ", codePage: CodePage.westernEuropean))
-        // Composed first: the same letter either way.
         for page in MkgmapUnreadable.pages.keys {
             for (composed, decomposed) in [("\u{01F0}", "j\u{030C}"), ("\u{00E9}", "e\u{0301}")] {
                 XCTAssertEqual(
@@ -109,7 +102,6 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
         XCTAssertTrue(PBFRewriter.reads("Cafe\u{0301}", codePage: CodePage.westernEuropean))
     }
 
-    /// The look at the bytes says what the letters say, for every letter and page.
     func testTheLookAtTheBytesAgreesWithTheLetters() {
         let scalars =
             (0...0xFFFF).compactMap(Unicode.Scalar.init)
@@ -128,14 +120,13 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
         }
     }
 
-    /// The table is what mkgmap's encoder says, where this machine has mkgmap and a JDK whose
-    /// Unicode is as new as the one the table was made with. With KMAP_WRITE_TABLE set to a
-    /// path, the table found is written there as Swift.
+    /// With a JDK whose Unicode is as new as that of the table. KMAP_WRITE_TABLE writes it to a
+    /// path as Swift.
     func testTheTableIsMkgmaps() throws {
         #if os(Windows)
         throw XCTSkip("the generator runs through a Unix class path")
         #else
-        let jar = URL(fileURLWithPath: ("~/.kmap/tools/mkgmap/mkgmap.jar" as NSString).expandingTildeInPath)
+        let jar = Paths.defaultRoot().appendingPathComponent("tools/mkgmap/mkgmap.jar")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: jar.path), "no mkgmap.jar on this machine")
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("unreadable-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -156,12 +147,12 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
             try process.run()
             let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             process.waitUntilExit()
-            // A JDK was found: a generator that will not run is a failure, not a skip.
+            // There is a JDK, so this is a failure, not a skip.
             guard process.terminationStatus == 0 else { throw GeneratorFailed(tool: tool.path) }
             return out
         }
         let javac = java.deletingLastPathComponent().appendingPathComponent("javac")
-        // javac is a JVM too, and takes what this machine's JVM needs to start through -J.
+        // javac is a JVM too.
         _ = try run(javac, kit.toolOptions + ["-nowarn", "-cp", jar.path, "-d", work.path, source.path])
         let listed = try run(java, kit.options + ["-cp", jar.path + ":" + work.path, "Unreadable"])
         var lines = listed.split(separator: "\n")
@@ -196,7 +187,7 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
             "    /// The Java whose Unicode said which characters are letters and of what script.",
             "    static let java = \(java)", "", "    static let pages: [Int: [ClosedRange<UInt16>]] = ["
         ]
-        // As swift-format leaves it: no comma after the last of a list.
+        // As swift-format leaves it.
         let sorted = pages.keys.sorted()
         for page in sorted {
             lines.append("        \(page): [")
@@ -210,9 +201,8 @@ final class PBFRewriterLabelChoiceTests: XCTestCase {
         return (lines + ["    ]", "}", ""]).joined(separator: "\n")
     }
 
-    /// Per page, the letters and marks of the Basic Multilingual Plane that do not read:
-    /// those mkgmap labels with "?" or "@", capitals as it draws them, and those of a script
-    /// the page is not for. Others are not judged and may fall inside a range.
+    /// Letters and marks mkgmap writes as "?" or "@", or of a script the page is not for. Others
+    /// are not judged and may fall inside a range.
     private static let generator = #"""
         import java.nio.charset.Charset;
         import java.util.Arrays;

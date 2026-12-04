@@ -2,108 +2,153 @@ import XCTest
 
 @testable import kmap
 
-final class SubstitutionApplyTests: XCTestCase {
-    // MARK: applySubstitutions
+final class SubstitutionApplyTests: RuleTestCase {
+    func testAnExactLineIsReplaced() throws {
+        try files.write("a=b [0x10 resolution 24]\nc=d [0x20 resolution 24]\n", to: "points")
+        let result = try SubstitutionApply(
+            "@@ points\n- a=b [0x10 resolution 24]\n+ a=b [0x11 resolution 24]\n"
+        ).apply(to: files)
+        XCTAssertEqual(result.applied, 1)
+        XCTAssertTrue(result.missed.isEmpty)
+        XCTAssertEqual(try read("points"), "a=b [0x11 resolution 24]\nc=d [0x20 resolution 24]\n")
+    }
 
-    /// A rule whose type is on its own line is not the rule the sheet names, whatever
-    /// the line below it carries: that line is another rule's.
-    func testARuleIsNeverRetypedOnTheLineOfTheRuleBelowIt() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kmap-apply-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let rules = "a=b {name 'x'} [0x10 resolution 24]\nc=d [0x11 resolution 24]\n"
-        try FileTools.write(rules, to: dir.appendingPathComponent("points"))
-        let sheet = "@@ points\n- a=b [0x11 resolution 24]\n+ a=b [0x12 resolution 24]\n"
-        let result = try StyleCatalog.applySubstitutions(sheet, in: dir)
+    func testASubstitutionThatNoLongerMatchesIsReportedNotGuessed() throws {
+        let stock = "a=b [0x10 resolution 24]\n"
+        try files.write(stock, to: "points")
+        let result = try SubstitutionApply(
+            "@@ points\n- nothing=like-this [0x10 resolution 24]\n+ x=y [0x11 resolution 24]\n"
+        ).apply(to: files)
         XCTAssertEqual(result.applied, 0)
         XCTAssertEqual(result.missed.count, 1)
-        XCTAssertEqual(try String(contentsOf: dir.appendingPathComponent("points"), encoding: .utf8), rules)
+        XCTAssertTrue(result.missed[0].hasPrefix("points:"))
+        XCTAssertEqual(try read("points"), stock)
     }
 
-    /// The type of a rule written over 2 lines is found on the second.
-    func testARuleWrittenOverTwoLinesIsRetypedOnItsSecond() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kmap-apply-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try FileTools.write("a=b {name 'x'}\n    [0x11 resolution 24]\n", to: dir.appendingPathComponent("points"))
-        let sheet = "@@ points\n- a=b [0x11 resolution 24]\n+ a=b [0x12 resolution 24]\n"
-        XCTAssertEqual(try StyleCatalog.applySubstitutions(sheet, in: dir).applied, 1)
+    func testARuleTheHidePassSilencedIsBookkeepingNotAMiss() throws {
+        try files.write("a=b [0x00 resolution 24] # kmap: hidden\n", to: "points")
+        let result = try SubstitutionApply(
+            "@@ points\n- a=b [0x10 resolution 24]\n+ a=b [0x11 resolution 24]\n"
+        ).apply(to: files)
+        XCTAssertEqual(result.hidden, 1)
+        XCTAssertTrue(result.missed.isEmpty)
+    }
+
+    func testARuleWhoseLabelWasTranslatedIsStillTheSameRule() throws {
+        // The sheet has English labels and other resolutions than the build.
+        try files.write("ford=yes { name 'Brod' } [0x10 resolution 21]\n", to: "points")
+        let result = try SubstitutionApply(
+            "@@ points\n- ford=yes { name 'Ford' } [0x10 resolution 22]\n"
+                + "+ ford=yes { name 'Ford' } [0x11 resolution 22]\n"
+        ).apply(to: files)
+        XCTAssertEqual(result.applied, 1, "\(result.missed)")
+        let text = try read("points")
+        XCTAssertTrue(text.contains("[0x11"))
+        XCTAssertTrue(text.contains("'Brod'"), "the build's own label stays")
+        XCTAssertFalse(text.contains("[0x10"))
+    }
+
+    func testATwoLineRuleTakenAtAnotherResolutionIsStillRetyped() throws {
+        try files.write(
+            "x=y [0x05 resolution 24]\ncuisine=american | cuisine=burger\n    [0x2a01 resolution 24]\n",
+            to: "points"
+        )
+        let result = try SubstitutionApply(
+            "@@ points\n- cuisine=american | cuisine=burger\n-     [0x2a01 resolution 23-23]\n"
+                + "+ cuisine=american | cuisine=burger\n+     [0x2a0f resolution 23-23]\n"
+        ).apply(to: files)
+        XCTAssertEqual(result.applied, 1, "\(result.missed)")
         XCTAssertEqual(
-            try String(contentsOf: dir.appendingPathComponent("points"), encoding: .utf8),
-            "a=b {name 'x'}\n    [0x12 resolution 24]\n"
+            try read("points"),
+            "x=y [0x05 resolution 24]\ncuisine=american | cuisine=burger\n    [0x2a0f resolution 24]\n",
+            "retyped where it stands, with no line stacked above"
         )
     }
 
-    // MARK: ruleToken
-
-    func testTheTypeTokenIsTheNumberWithoutTheRest() {
-        XCTAssertEqual(StyleCatalog.ruleToken(of: "highway=path [0x16 road_class=0 resolution 23]"), "[0x16")
-        XCTAssertEqual(StyleCatalog.ruleToken(of: "natural=wood [0x50]"), "[0x50")
-        XCTAssertNil(StyleCatalog.ruleToken(of: "highway=path {set highway=footway}"))
+    func testTheWholeConditionMustMatchNotAPrefixOfIt() throws {
+        let stock = "highway=motorway & fast=yes [0x01 resolution 20]\n"
+        try files.write(stock, to: "lines")
+        let result = try SubstitutionApply(
+            "@@ lines\n- highway=motorway { name 'x' } [0x01 resolution 18]\n"
+                + "+ highway=motorway { name 'x' } [0x02 resolution 18]\n"
+        ).apply(to: files)
+        XCTAssertEqual(result.applied, 0)
+        XCTAssertEqual(try read("lines"), stock)
     }
 
-    // MARK: bareCondition
+    func testACommentEndsAMinusRunInsteadOfJoiningEntries() throws {
+        // Only adjacent `-` lines are 1 entry.
+        try files.write(
+            """
+            sport=airport [0x2d0b resolution 24]
+            amenity=prison [0x3007 resolution 24]
+            two=lines [0x10 resolution 24]
+                [0x11 resolution 22]
+            """,
+            to: "points"
+        )
 
-    func testTheConditionStopsAtTheActionsOrTheType() {
-        XCTAssertEqual(StyleCatalog.bareCondition(of: "highway=steps {add bicycle=no} [0x0f]"), "highway=steps")
-        XCTAssertEqual(StyleCatalog.bareCondition(of: "  waterway=canal [0x1f resolution 21]"), "waterway=canal")
+        let sheet = """
+            @@ points
+            - sport=airport [0x2d0b resolution 24]
+
+            # prose between entries
+            - amenity=prison [0x3007 resolution 24]
+            + amenity=prison [0x661a resolution 24]
+            - two=lines [0x10 resolution 24]
+            -     [0x11 resolution 22]
+            + two=lines [0x12 resolution 24]
+            """
+        let result = try SubstitutionApply(sheet).apply(to: files)
+        XCTAssertEqual(result.missed, [])
+        XCTAssertEqual(result.applied, 3)
+        let text = try read("points")
+        XCTAssertFalse(text.contains("sport=airport"), "a - with no + deletes the rule")
+        XCTAssertTrue(text.contains("amenity=prison [0x661a resolution 24]"))
+        XCTAssertTrue(text.contains("two=lines [0x12 resolution 24]"))
+        XCTAssertFalse(
+            text.contains("[0x11 resolution 22]"),
+            "adjacent - lines are still one two-line anchor"
+        )
+    }
+
+    func testAHiddenRuleIsKnownByItsOwnLine() {
+        let text = """
+            # place=isolated_dwelling & name=* was moved here
+            place=isolated_dwelling & name=* [0x0b00 resolution 24]
+            # office=government [0x3007 resolution 24]  # kmap: hidden
+            """
+        XCTAssertFalse(SubstitutionApply.isHidden("place=isolated_dwelling & name=* [0x0b00 resolution 22]", in: text))
+        XCTAssertTrue(SubstitutionApply.isHidden("office=government [0x3008 resolution 24]", in: text))
+        let shops = "shop=car [0x2f07 resolution 22]\n# shop=car_repair [0x2f03 resolution 24]  # kmap: hidden"
+        XCTAssertFalse(SubstitutionApply.isHidden("shop=car [0x2f07 resolution 24]", in: shops))
+    }
+
+    /// A typing error in a sheet edited by hand would pass unseen.
+    func testAnEntryForNoFileOrAFileTheStyleDoesNotHaveIsNamed() throws {
+        let result = try SubstitutionApply(
+            "- a=b [0x10]\n+ a=b [0x11]\n@@ pionts\n- c=d [0x10]\n+ c=d [0x11]\n"
+        ).apply(to: files)
+        XCTAssertEqual(result.applied, 0)
+        XCTAssertEqual(result.missed, ["a=b [0x10]", "pionts: c=d [0x10]"])
+        XCTAssertFalse(FileTools.exists(files.url("pionts")))
+    }
+
+    func testMissesAreNamedInTheOrderOfTheSheet() throws {
+        for file in RuleFiles.drawing { try files.write("a=b [0x01]\n", to: file) }
+        let order = ["polygons", "points", "lines", "points"]
+        let sheet = order.enumerated().map { "@@ \($1)\n- x=\($0) [0x02]\n+ x=\($0) [0x03]\n" }.joined()
         XCTAssertEqual(
-            StyleCatalog.bareCondition(of: "a=b & c=d\n[0x01 resolution 24]"),
-            "a=b & c=d",
-            "only the first line of a 2-line rule"
-        )
-        XCTAssertNil(StyleCatalog.bareCondition(of: "[0x01 resolution 24]"))
-    }
-
-    // MARK: fittedStroke
-
-    /// The rule below sets the name in this build's language.
-    func testAStrokeLosesItsNameAndKeepsItsOtherActions() {
-        let fitted = StyleCatalog.fittedStroke(
-            "waterway=river {name '${name}'; set kmap:x=1} [0x26 resolution 22]",
-            resolution: nil
-        )
-        XCTAssertEqual(fitted, "waterway=river {set kmap:x=1} [0x26 resolution 22]")
-    }
-
-    func testAStrokeWithOnlyANameLosesItsBlock() {
-        XCTAssertEqual(
-            StyleCatalog.fittedStroke("waterway=river {name '${name}'} [0x26 resolution 22]", resolution: nil),
-            "waterway=river [0x26 resolution 22]"
+            try SubstitutionApply(sheet).apply(to: files).missed,
+            order.enumerated().map { "\($1): x=\($0) [0x02]" }
         )
     }
 
-    func testAStrokeFollowsTheRulesResolutionUnlessItHasABand() {
-        XCTAssertEqual(
-            StyleCatalog.fittedStroke("waterway=river [0x26 resolution 22]", resolution: "resolution 20"),
-            "waterway=river [0x26 resolution 20]"
-        )
-        XCTAssertEqual(
-            StyleCatalog.fittedStroke("waterway=river [0x26 resolution 18-21]", resolution: "resolution 20"),
-            "waterway=river [0x26 resolution 18-21]"
-        )
-    }
-
-    // MARK: pinToBand
-
-    func testARuleTakesTheBandTheSheetPinnedItTo() {
-        var line = "waterway=river [0x1f resolution 20]"
-        StyleCatalog.pinToBand(&line, as: "waterway=river [0x1f resolution 18-22]", resolution: "resolution 20")
-        XCTAssertEqual(line, "waterway=river [0x1f resolution 20-22]", "never coarser than this build draws it")
-    }
-
-    func testABandTheRuleCannotReachIsLeftOff() {
-        var line = "waterway=river [0x1f resolution 23]"
-        StyleCatalog.pinToBand(&line, as: "waterway=river [0x1f resolution 18-22]", resolution: "resolution 23")
-        XCTAssertEqual(line, "waterway=river [0x1f resolution 23]")
-    }
-
-    func testARuleWithABandOfItsOwnOrASheetWithoutOneIsLeftAlone() {
-        var banded = "waterway=river [0x1f resolution 19-21]"
-        StyleCatalog.pinToBand(&banded, as: "waterway=river [0x1f resolution 18-22]", resolution: "resolution 19-21")
-        XCTAssertEqual(banded, "waterway=river [0x1f resolution 19-21]")
-        var plain = "waterway=river [0x1f resolution 20]"
-        StyleCatalog.pinToBand(&plain, as: "waterway=river [0x1f resolution 22]", resolution: "resolution 20")
-        XCTAssertEqual(plain, "waterway=river [0x1f resolution 20]")
+    func testARuleThatOnlyEndsLikeTheEntryIsAnother() throws {
+        let stock = "name=* & shop=car [0x10 resolution 24]\n"
+        try files.write(stock, to: "points")
+        let sheet = "@@ points\n- shop=car [0x10 resolution 24]\n+ shop=car [0x11 resolution 24]\n"
+        XCTAssertEqual(try SubstitutionApply(sheet).apply(to: files).missed.count, 1)
+        XCTAssertEqual(try read("points"), stock)
     }
 }

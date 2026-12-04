@@ -1,10 +1,7 @@
 import Foundation
 
-/// `kmap build`: the whole pipeline from one command line. Every flag the interactive form
-/// offers has an equivalent here. The order is fixed: read the profile, let the flags
-/// override it, refuse everything wrong at once, then hand a recipe to the pipeline.
+/// `kmap build`. Every choice of the form has a flag.
 extension CLI {
-    /// Said of words left standing alone on a line that names a map.
     static let mapNameHint = "a map name with spaces goes in quotes, as --map-name=\"Lorem Ipsum Map\""
 
     static func regionRefusal(_ flags: Flags, arguments: [String]) -> String? {
@@ -12,13 +9,13 @@ extension CLI {
         guard let second = flags.positionals.dropFirst().first else {
             return "build needs a region id, e.g. austria"
         }
-        // A mistyped option leaves its value standing alone, where it reads as a region.
+        // Its value would read as a region.
         let unknown = unknownBuildOptions(in: flags)
         guard unknown.isEmpty else {
             return unknown.map { "--\($0) is not an option of `kmap build` — see `kmap help`" }
                 .joined(separator: "; ")
         }
-        // A value given after a space to an `=`-only option, before or after the region.
+        // After an option that takes a value only with `=`.
         for (at, word) in arguments.enumerated().dropFirst() where flags.positionals.contains(word) {
             let before = arguments[at - 1]
             if valuedOnlyAfterEquals.map({ "--" + $0 }).contains(before) {
@@ -26,11 +23,10 @@ extension CLI {
                     + " as \(before)=\(word); several regions are joined with +"
             }
         }
-        // An unquoted map name leaves its later words standing alone after its first.
+        // An unquoted map name leaves its later words alone.
         for (at, word) in arguments.enumerated().dropFirst() where flags.positionals.contains(word) {
             var back = at - 1
             while back > 0, flags.positionals.contains(arguments[back]) { back -= 1 }
-            // `back` is the name's first word: after =, or after the flag.
             if arguments[back].hasPrefix("--map-name=") || (back > 0 && arguments[back - 1] == "--map-name") {
                 return mapNameHint + "; several regions are joined with +"
             }
@@ -44,8 +40,7 @@ extension CLI {
         if let refusal = regionRefusal(flags, arguments: arguments) { return CLIOutput.refuse(refusal) }
         let regionID = flags.positionals[0]
 
-        // Flags apply to this run only: a one-off `--out=` must not become the stored
-        // output folder.
+        // For this run only: an `--out=` does not become the stored folder.
         let store = SettingsStore()
         store.overrideForRun { settings in
             if flags.has("keep-work") { settings.keepWorkFiles = true }
@@ -53,7 +48,7 @@ extension CLI {
             if let work = flags.value("work") { settings.workDirectory = work }
         }
         let toolchain = Toolchain(settings: store)
-        let catalog = StyleCatalog(settings: store, toolchain: toolchain)
+        let catalog = StyleCatalog()
 
         guard let choices = chosenChoices(flags.value("profile"), in: store) else {
             return CLIOutput.refuse("no profile called \"\(flags.value("profile") ?? "")\" — see `kmap profiles`")
@@ -67,7 +62,7 @@ extension CLI {
             return CLIOutput.refuse(asked.refused)
         }
 
-        // The network is reached only after every flag has been accepted.
+        // Only after every flag is accepted.
         let index = RegionIndex()
         do {
             try await index.load()
@@ -81,7 +76,6 @@ extension CLI {
         }
         let recipe = request.recipe(for: chosen, in: index)
 
-        // Said before any work starts, naming the one command that fixes it.
         guard toolchain.canBuild else {
             let missing = Toolchain.missingRequirements(in: toolchain.status()).map(\.id)
             return CLIOutput.refuse("\(missing.joined(separator: " and ")) missing — run: kmap install")
@@ -91,11 +85,9 @@ extension CLI {
             recipe: recipe,
             settings: store,
             toolchain: toolchain,
-            styles: catalog,
             showing: CLIOutput.showing
         )
-        // Ctrl+C cancels the pipeline, so its tools stop and the stream ends with its last
-        // event; watched before the first tool can start.
+        // Watched before the first tool can start.
         let interrupts = watchInterrupts { pipeline.cancel() }
         defer { interrupts.stop() }
         pipeline.start()

@@ -1,8 +1,25 @@
 import Foundation
 
-/// One style: its identity, its coverage, and a way into each part of it. Coverage
-/// compares the codes the rule set emits against the sections the TYP styles.
 final class StyleDetailScreen: Screen {
+    /// Where the TYP was extracted from, while it is there.
+    let recoverableMap: URL?
+    /// Read again before each screen it opens: the one before may have saved.
+    private(set) var document: StyleDocument
+    var list = ListState()
+
+    private(set) var messageIsError = false
+    var isDefault = false
+    private var openedOther = false
+
+    init(style: MapStyle) {
+        document = StyleDocument.load(style)
+        if case .importedTYP(let typ) = style.origin {
+            recoverableMap = TypLibrary.importedSource(of: typ)
+        } else {
+            recoverableMap = nil
+        }
+    }
+
     var page: Page { Page(document.style.name, keys: keys) }
 
     private var keys: [Hint] {
@@ -16,39 +33,15 @@ final class StyleDetailScreen: Screen {
         return hints
     }
 
-    enum Row {
-        case kind(MapElementKind)
-        case drawOrder
-    }
-
-    /// The map this TYP was extracted from, while that path resolves.
-    let recoverableMap: URL?
-    /// Read again before each screen it opens: the one opened before may have saved, and
-    /// a copy from when this screen opened would undo that at the next save.
-    private(set) var document: StyleDocument
-    var list = ListState()
     var message: String? { didSet { messageIsError = false } }
-    private(set) var messageIsError = false
-    var isDefault = false
-    /// Set on opening another screen, which may change the file: read again on return.
-    private var openedOther = false
 
-    init(style: MapStyle) {
-        document = StyleDocument.load(style)
-        if case .importedTYP(let typ) = style.origin {
-            recoverableMap = TypLibrary.importedSource(of: typ)
-        } else {
-            recoverableMap = nil
-        }
-    }
-
-    var rows: [Row] {
+    var rows: [StyleDetailRow] {
         guard document.isReadable else { return [] }
-        return MapElementKind.allCases.map(Row.kind) + [.drawOrder]
+        return MapElementKind.allCases.map(StyleDetailRow.kind) + [.drawOrder]
     }
 
     func tick(_ ctx: AppContext) {
-        isDefault = StyleCatalog.names(ctx.settings.settings.defaultStyleID, document.style)
+        isDefault = StyleCatalog.isID(ctx.settings.settings.defaultStyleID, of: document.style)
         if openedOther {
             openedOther = false
             document = StyleDocument.load(document.style)
@@ -74,7 +67,7 @@ final class StyleDetailScreen: Screen {
             ctx.settings.update { $0.defaultStyleID = document.style.id }
             message = t("%@ is now the default", document.style.name)
         case .ctrl("f"):
-            return adopt(ctx)
+            return adopt()
         case .char("r"):
             guard let img = recoverableMap, let typ = document.sourceURL else { return .none }
             openedOther = true
@@ -86,13 +79,11 @@ final class StyleDetailScreen: Screen {
         return .none
     }
 
-    /// An editable copy in the library. A built-in's working copy is rewritten from the
-    /// shipped asset whenever a build finds the two differ, so an edit there would be undone.
-    private func adopt(_ ctx: AppContext) -> Route {
+    /// A build writes a built-in again, so an edit needs a copy in the library.
+    private func adopt() -> Route {
         guard let text = document.source?.text, !document.isEditable else { return .none }
         do {
             let landed = try TypLibrary.adopt(source: text, named: document.style.name, from: document.style.typURL)
-            ctx.styles.rescanStyles()
             guard let style = StyleCatalog.libraryStyle(at: landed) else {
                 message = t("copied to %@", Paths.display(landed))
                 return .none

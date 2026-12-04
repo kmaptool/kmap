@@ -1,8 +1,6 @@
 import Foundation
 
-/// Runs a recipe end to end: extract, elevation, split, mkgmap, and the .img files.
-/// Mutable state sits in `state` and is read through `snapshot()`, so the render loop
-/// never blocks on the work.
+/// Runs a recipe end to end. The render loop reads `snapshot()`, so it never waits for the work.
 final class BuildPipeline: Sendable {
     let log: Log
     let recipe: BuildRecipe
@@ -10,15 +8,29 @@ final class BuildPipeline: Sendable {
 
     let settings: SettingsStore
     let toolchain: Toolchain
-    let styles: StyleCatalog
+    let styles: StyleMaker
 
-    var workDirectory: URL { recipe.workDirectory }
-
-    /// Separate, so a progress monitor can hold the stages without holding the build.
     let board = StageBoard()
 
     /// A change that reads what it writes takes the lock once, not per field.
     let state = Locked(Run())
+
+    init(
+        recipe: BuildRecipe,
+        settings: SettingsStore,
+        toolchain: Toolchain,
+        showing: LogSeverity = .info
+    ) {
+        self.recipe = recipe
+        self.settings = settings
+        self.toolchain = toolchain
+        self.styles = StyleMaker(toolchain: toolchain)
+        Paths.ensure(Paths.logs)
+        let logFile = Paths.logs.appendingPathComponent("\(recipe.areaSlug)-\(Int(Date().timeIntervalSince1970)).log")
+        self.log = Log(mirrorTo: logFile, showing: showing)
+    }
+
+    var workDirectory: URL { recipe.workDirectory }
 
     var outlineElevationCells: [(lat: Int, lon: Int)]? {
         get { state.withLock { $0.outlineElevationCells } }
@@ -49,25 +61,6 @@ final class BuildPipeline: Sendable {
         set { state.withLock { $0.dataPacksForTesting = newValue } }
     }
     var wasCancelled: Bool { state.withLock { $0.wasCancelled } }
-
-    /// - Parameter showing: the lowest severity shown; the log file keeps everything.
-    init(
-        recipe: BuildRecipe,
-        settings: SettingsStore,
-        toolchain: Toolchain,
-        styles: StyleCatalog,
-        showing: LogSeverity = .info
-    ) {
-        self.recipe = recipe
-        self.settings = settings
-        self.toolchain = toolchain
-        self.styles = styles
-        Paths.ensure(Paths.logs)
-        let logFile = Paths.logs.appendingPathComponent("\(recipe.areaSlug)-\(Int(Date().timeIntervalSince1970)).log")
-        self.log = Log(mirrorTo: logFile, showing: showing)
-    }
-
-    // MARK: The run
 
     func run() async {
         var locks: [HeldLock] = []
@@ -109,8 +102,8 @@ final class BuildPipeline: Sendable {
             do {
                 try await buildMap(from: extracts)
             } catch  where Self.readsLikeADamagedExtract(error) {
-                // A damaged extract is fetched again, once. The running elevation ends
-                // first, or it would write the same stages as the new one.
+                // Once. The running elevation ends first, or it would write the same stages as the
+                // new one.
                 await settleElevation()
                 guard let fetched = try await refetchDamagedExtracts(among: extracts) else {
                     throw error
@@ -124,8 +117,8 @@ final class BuildPipeline: Sendable {
             locks = []
             finish(error: nil)
         } catch {
-            // The elevation may still write into the work folder: stop it before the lock
-            // goes, or the next build of this region meets its files.
+            // It may still write into the work folder, which the next build takes once the lock
+            // goes.
             await settleElevation(puttingStagesBack: false)
             // A folder this build did not make is an earlier build's.
             if !locks.isEmpty, state.withLock({ $0.madeWorkFolder }) {
@@ -146,9 +139,8 @@ final class BuildPipeline: Sendable {
 
     private func buildMap(from cached: [URL]) async throws {
         let extracts = pinning(cached)
-        // Elevation runs beside the split. Only the first region's write waits on it, for
-        // the contours, and the road repair waits on its tiles. A retried split awaits the
-        // same task.
+        // Elevation runs beside the split: the first region waits for its contours, the road
+        // repair for its tiles. A split tried again waits for the same task.
         let terrain = Gate<[URL]>()
         let elevationTask = Task { [self] in
             // Opened however the stage ends, so a waiting repair never hangs.
@@ -157,8 +149,8 @@ final class BuildPipeline: Sendable {
         }
         retain(elevation: elevationTask)
         defer { elevationTask.cancel() }
-        // Node count only approximates drawing size, so the cap drops only after a tile
-        // overflows the 16 MB drawing section.
+        // A node count says little of a drawing's size, so the cap drops only after a tile
+        // overflows.
         var cap = recipe.maxNodesPerTile
         // Only the tiles mkgmap names are cut; the cap is halved when it names none.
         var areas: [TileArea]? = nil

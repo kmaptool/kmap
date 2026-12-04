@@ -1,10 +1,7 @@
 import Foundation
 
-/// A parsed mkgmap TYP *source* file: the `.txt` form, not the compiled binary.
-///
-/// Read-only. Nothing in this type writes.
+/// The text form of a TYP. Read-only.
 struct TypSource {
-    /// The file split on newlines, verbatim. Reassembling with `\n` returns the original.
     let lines: [String]
 
     let familyID: Int?
@@ -13,19 +10,19 @@ struct TypSource {
 
     let sections: [TypSection]
 
-    /// `[_drawOrder]` entries as (type, level). A polygon absent from this table is never
-    /// drawn.
+    /// A polygon that is not here is never drawn.
     let drawOrder: [(code: Int, level: Int)]
 
-    /// Types the file declares as deliberately left to the device, by kind, so a coverage
-    /// report can skip them. Carried in a comment the TYP compiler ignores:
-    ///
-    ///     ; kmap:unstyled lines 0x01 0x02 0x03 - the road hierarchy, left to the device
+    /// By kind, from a comment the compiler ignores: `; kmap:unstyled lines 0x01 0x02`.
     let deliberatelyUnstyled: [MapElementKind: Set<Int>]
 
     var text: String { lines.joined(separator: "\n") }
 
-    // MARK: Lookup
+    /// Never drawn.
+    var polygonsMissingFromDrawOrder: [Int] {
+        let ordered = Set(drawOrder.map(\.code))
+        return codes(.polygon).subtracting(ordered).sorted()
+    }
 
     func sections(_ kind: MapElementKind) -> [TypSection] {
         sections.filter { $0.kind == kind }
@@ -39,9 +36,6 @@ struct TypSource {
         Set(sections.filter { $0.kind == kind }.map(\.code))
     }
 
-    /// Polygon codes the draw order omits. Each is styled and never drawn.
-    var polygonsMissingFromDrawOrder: [Int] {
-        let ordered = Set(drawOrder.map(\.code))
-        return codes(.polygon).subtracting(ordered).sorted()
-    }
+    /// With those left unpainted on purpose.
+    func drawn(_ kind: MapElementKind) -> Set<Int> { codes(kind).union(deliberatelyUnstyled[kind] ?? []) }
 }

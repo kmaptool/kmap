@@ -1,11 +1,9 @@
 import Foundation
 
-/// Which of the three drawing tables a type code belongs to. The same number means different
-/// things in each, and nothing in a bare code records its table, so the kind travels with it.
+/// The same number means different things in each.
 enum MapElementKind: String, CaseIterable, Equatable {
     case point, line, polygon
 
-    /// The rule file that emits this kind, as mkgmap names it.
     var ruleFile: String {
         switch self {
         case .point: return "points"
@@ -14,7 +12,7 @@ enum MapElementKind: String, CaseIterable, Equatable {
         }
     }
 
-    /// The localized plural name. Not `rawValue + "s"`: the raw value is a format token.
+    /// Not `rawValue + "s"`: the raw value is a token of a format.
     var plural: String {
         switch self {
         case .point: return t("points")
@@ -23,7 +21,6 @@ enum MapElementKind: String, CaseIterable, Equatable {
         }
     }
 
-    /// The section header the TYP compiler uses for this kind.
     var typSection: String {
         switch self {
         case .point: return "[_point]"

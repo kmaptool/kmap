@@ -2,21 +2,16 @@ import XCTest
 
 @testable import kmap
 
-/// Each list entry shows its own drawing, day and night, in the room a colour block had:
-/// square pixels reduced by whole steps until they fit. `@MainActor` because the screens
-/// are, and every test is `async` because Linux's generated test list cannot name a
-/// synchronous main-actor method.
+/// `async` throughout: the test list of Linux cannot name a synchronous main-actor method.
 @MainActor
 final class TypeListDrawingTests: XCTestCase {
     private var ctx: AppContext!
     private var style: MapStyle!
 
     override func setUpWithError() throws {
-        // On Linux `setUp` is nonisolated, so the isolation has to be stated to reach
-        // this class's own properties.
+        // `setUp` is nonisolated on Linux.
         try MainActor.assumeIsolated {
-            // The language is pinned: this file measures a layout in characters, and
-            // translated labels are not the same width.
+            // Translated labels have other widths.
             let languageBefore = L10n.current
             L10n.use(.en)
             addTeardownBlock { @MainActor in L10n.use(languageBefore) }
@@ -53,7 +48,6 @@ final class TypeListDrawingTests: XCTestCase {
         return s
     }
 
-    /// The browser narrowed to one entry, with the pane under the list opened.
     private func browser(_ kind: MapElementKind, code: String) -> TypeBrowserScreen {
         let screen = TypeBrowserScreen(document: StyleDocument.load(style), kind: kind)
         _ = draw(screen)
@@ -64,7 +58,6 @@ final class TypeListDrawingTests: XCTestCase {
         return screen
     }
 
-    /// The list's first entry, narrowed to one by searching for its code.
     private func showing(_ kind: MapElementKind, code: String) -> (Surface, TypeBrowserScreen) {
         let screen = TypeBrowserScreen(document: StyleDocument.load(style), kind: kind)
         _ = draw(screen)
@@ -74,7 +67,6 @@ final class TypeListDrawingTests: XCTestCase {
         return (draw(screen), screen)
     }
 
-    /// What is painted in the day half of the first entry's room, and in the night half.
     private func day(_ s: Surface, width: Int) -> [Color] {
         painted(s, from: rect.x + 2, width: width)
     }
@@ -83,8 +75,7 @@ final class TypeListDrawingTests: XCTestCase {
         painted(s, from: rect.x + 2 + width + 1, width: width)
     }
 
-    /// The colour is in the foreground here, not the background: an entry's drawing is
-    /// painted in the bottom half of its cells so a column of them does not run together.
+    /// A drawing is in the bottom half of its cells, so a column of them does not run together.
     private func painted(_ s: Surface, from x: Int, width: Int) -> [Color] {
         (x..<(x + width)).compactMap { column -> Color? in
             guard let cell = s.cell(column, rect.y + 3),
@@ -95,12 +86,10 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testAPointIsDrawnAsItsIconInTheRoomAColourBlockHad() async {
-        // Two cells and one row: the room a colour block had.
         let (s, _) = showing(.point, code: "2a00")
         XCTAssertEqual(day(s, width: 2).count, 2)
 
-        // The search narrowed the list to one entry, so the row under it belongs to
-        // nothing: an entry is one row.
+        // The list has 1 entry, so the next row is empty.
         XCTAssertTrue(painted(s, from: rect.x + 2, width: 2).count == 2)
         XCTAssertNotEqual(
             s.cell(rect.x + 2, rect.y + 4)?.ch,
@@ -110,8 +99,7 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testTheWholeDrawingIsScaledIntoItRatherThanACornerOfIt() async throws {
-        // The fixture's badge is 20×20 with a coloured field and white in the middle;
-        // reduced to one cell it carries both, which cropping to the corner would not.
+        // A corner of the badge has only its field, not the white in the middle.
         let source = TypSource.parse(TypFixture.source)
         let icon = try XCTUnwrap(source.section(.point, TypFixture.iconCode)?.picture)
         let grid = try XCTUnwrap(icon.pixels())
@@ -129,8 +117,7 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testDayAndNightAreBothDrawn() async {
-        // The fixture's pattern holds one set of pixels with a day pair of colours and a
-        // night pair.
+        // 1 set of pixels with 2 pairs of colours.
         let (s, _) = showing(.polygon, code: "0x51")
         XCTAssertFalse(day(s, width: 2).isEmpty)
         XCTAssertFalse(night(s, width: 2).isEmpty, "a night pair has to be drawn")
@@ -142,23 +129,18 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testNightIsBlankWhereTheFileSaysNothingAboutIt() async {
-        // A receiver repeats the day drawing after dark, but "same as day" and "nothing
-        // said" are different facts about the file.
+        // "Same as day" and "nothing said" are different facts.
         let (s, _) = showing(.point, code: "2a00")
         XCTAssertTrue(night(s, width: 2).isEmpty)
     }
 
     func testALineIsGivenALengthRatherThanASquare() async throws {
-        // A line is a few pixels thick and arbitrarily long; the square a point gets says
-        // nothing about it.
         let (s, _) = showing(.line, code: "0x07")
         XCTAssertGreaterThan(day(s, width: 10).count, 4, "a line runs along its row")
         XCTAssertFalse(night(s, width: 10).isEmpty, "this line names its night colours")
     }
 
     func testThePaneShowsTheDrawingPixelForPixelWhenTheRowsAreThere() async {
-        // Reducing averages pixels together; where the rows are there, the pane takes what
-        // the drawing needs and leaves the rest to the list.
         let text = draw(browser(.point, code: "2a00")).compose()
         XCTAssertTrue(text.contains("20×20"))
         XCTAssertFalse(
@@ -168,7 +150,6 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testAndSaysSoWhenTheyAreNot() async {
-        // On a short screen the drawing is reduced, and the ratio is labelled.
         let text = draw(browser(.point, code: "2a00"), height: 22).compose()
         XCTAssertTrue(text.contains("20×20"))
         XCTAssertTrue(
@@ -178,8 +159,7 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testNothingIsDrawnForATypeTheTypDoesNotStyle() async {
-        // "The receiver draws its own" and "the ground shows through" are different facts;
-        // one mark for both would say neither.
+        // "The receiver draws its own" and "the ground shows" are different facts.
         let screen = TypeBrowserScreen(document: StyleDocument.load(style), kind: .point)
         _ = draw(screen)
         _ = screen.handle(.char("/"), ctx: ctx)
@@ -193,11 +173,8 @@ final class TypeListDrawingTests: XCTestCase {
         )
     }
 
-    // MARK: The screen for one type
-
     func testTheTypeScreenDrawsASolidLineToo() async {
-        // A line without a picture is a width and two colours; the fixture's 0x07 is a
-        // cased road: fill in the middle, casing above and below.
+        // 0x07 of the fixture is a cased road.
         let screen = TypeEditScreen(style: style, kind: .line, code: 0x07, onEdited: {})
         let s = draw(screen)
         var found: [Color] = []
@@ -217,16 +194,12 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testTheTypeScreenDrawsAPatternsNightSide() async throws {
-        // A pattern keeps its night in a second pair of colours rather than a second block:
-        // the night drawing is the same pixels read through that pair.
+        // The night of a pattern is the same pixels in a second pair of colours.
         let screen = TypeEditScreen(style: style, kind: .polygon, code: 0x51, onEdited: {})
         let text = draw(screen).compose()
         XCTAssertTrue(text.contains("night"), "the night drawing is there to be labelled")
     }
 
-    // MARK: The pane under the list
-
-    /// The last row of the area that has anything on it.
     private func lastRowUsed(_ s: Surface, height: Int) -> Int {
         var last = rect.y
         for y in rect.y..<(rect.y + height) {
@@ -241,8 +214,6 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testThePaneIsAsTallAsWhatIsInItAndNoTaller() async {
-        // The pane is as tall as the selected entry puts in it: its drawing at the size it
-        // is drawn, and a line for every rule that reaches the code.
         for kind in MapElementKind.allCases {
             for steps in [0, 3, 9] {
                 let screen = TypeBrowserScreen(document: StyleDocument.load(style), kind: kind)
@@ -279,14 +250,8 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testTheListIsLongerWithThePaneClosed() async throws {
-        // The pane's height counts the rule conditions behind the selected type, which come
-        // from the materialized rule set: without it the pane sits at its minimum.
-        try XCTSkipUnless(
-            FileTools.exists(
-                StyleCatalog.baseStyleDirectory.appendingPathComponent("points")
-            ),
-            "no materialized rule set — build once first"
-        )
+        // The height of the pane counts the rules.
+        _ = try await RealBaseStyle.directory()
         let screen = TypeBrowserScreen(document: StyleDocument.load(style), kind: .point)
         _ = draw(screen)
         let whole = entryRows(draw(screen))
@@ -298,8 +263,7 @@ final class TypeListDrawingTests: XCTestCase {
         )
     }
 
-    /// How many rows of the area carry a list entry — counted by its code, which every
-    /// entry has whether or not the TYP draws it.
+    /// By its code, which every entry has.
     private func entryRows(_ s: Surface) -> Int {
         (rect.y..<(rect.y + rect.h)).filter { y in
             (rect.x..<(rect.x + 24)).contains { x in

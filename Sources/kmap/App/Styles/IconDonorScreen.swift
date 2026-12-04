@@ -1,8 +1,30 @@
 import Foundation
 
-/// Takes a drawing from another style or from a file, both at true size: a donor drawn
-/// for a different size is offered with its size stated and used as it is.
 final class IconDonorScreen: Screen {
+    /// What a picture on disk is read at when nothing is being replaced.
+    static let defaultIconSize = 20
+    static let pictureExtensions = ["png", "jpg", "jpeg", "svg", "gif", "tif", "tiff", "bmp"]
+
+    let kind: MapElementKind
+    let target: TypSection?
+    private let onPick: (XpmBlock) -> Void
+
+    var stage: IconDonorStage = .style
+    var styles: [MapStyle] = []
+    var donorName = ""
+    var donorSections: [TypSection] = []
+    var list = ListState()
+    var filter = TypedFilter()
+    var message: String?
+    var path = ""
+    var loaded: IconImport.Result?
+
+    init(kind: MapElementKind, target: TypSection?, onPick: @escaping (XpmBlock) -> Void) {
+        self.kind = kind
+        self.target = target
+        self.onPick = onPick
+    }
+
     var page: Page {
         let subject: String
         switch stage {
@@ -37,53 +59,19 @@ final class IconDonorScreen: Screen {
         }
     }
 
-    enum Stage { case style, type, file }
-
-    /// What a picture on disk is read at when nothing is being replaced.
-    static let defaultIconSize = 20
-    static let pictureExtensions = ["png", "jpg", "jpeg", "svg", "gif", "tif", "tiff", "bmp"]
-
-    let kind: MapElementKind
-    let target: TypSection?
-    private let onPick: (XpmBlock) -> Void
-
-    var stage: Stage = .style
-    var styles: [MapStyle] = []
-    var donorName = ""
-    var donorSections: [TypSection] = []
-    /// The source rows, and the types of the open donor.
-    var list = ListState()
-    var filter = TypedFilter()
-    var message: String?
-    /// The path being typed, and what came of loading it.
-    var path = ""
-    var loaded: IconImport.Result?
-
-    /// - Parameter target: the section being replaced, for showing what is there now.
-    init(kind: MapElementKind, target: TypSection?, onPick: @escaping (XpmBlock) -> Void) {
-        self.kind = kind
-        self.target = target
-        self.onPick = onPick
-    }
-
-    /// The size a picture is read at: what it would replace.
     var wantedSize: Int { target?.picture?.width ?? Self.defaultIconSize }
-
-    /// Only styles whose TYP is source text; a compiled one has nothing to offer.
-    func tick(_ ctx: AppContext) {
-        guard styles.isEmpty else { return }
-        styles = ctx.styles.styles().list.filter { $0.typURL?.pathExtension.lowercased() == "txt" }
-    }
 
     var visibleSections: [TypSection] {
         guard !filter.isEmpty else { return donorSections }
         return donorSections.filter { filter.matches([$0.hex, $0.englishLabel ?? "", $0.russianLabel ?? ""]) }
     }
 
-    /// A file on disk, then one row per readable style.
     var sourceRowCount: Int { styles.count + 1 }
 
-    // MARK: Input
+    func tick(_ ctx: AppContext) {
+        guard styles.isEmpty else { return }
+        styles = ctx.styles.availableStyles().filter { $0.typURL?.pathExtension.lowercased() == "txt" }
+    }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         switch stage {
@@ -112,7 +100,6 @@ final class IconDonorScreen: Screen {
         return .none
     }
 
-    /// A picture file gives only a point its icon: said before a path is typed, not after.
     private func toFile() {
         guard kind == .point else {
             message = t("a picture file gives a point its icon — lines and areas borrow another style's drawing")
@@ -128,7 +115,6 @@ final class IconDonorScreen: Screen {
             return
         }
         donorName = style.name
-        // Only sections carrying a picture; colours alone have nothing to lend.
         donorSections = source.sections(kind).filter { $0.picture != nil }
         stage = .type
         filter.reset()
@@ -183,7 +169,6 @@ final class IconDonorScreen: Screen {
                 return .pop
             }
             load()
-        // Back a step, as from a style's types.
         case .esc:
             stage = .style
             message = nil

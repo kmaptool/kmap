@@ -1,34 +1,17 @@
 import Foundation
 
-/// Stage 6: moves the finished files into the output folder and writes the manifest.
 extension BuildPipeline {
-    // MARK: 6 - collect
-
-    /// The folder for this build's files, and the lock that keeps a numbered one. The
-    /// recipe's own folder is kept by the output lock; a numbered one may be the own
-    /// folder of another build, whose lock then says so.
-    private func claimedDestination() -> (folder: URL, lock: HeldLock?) {
-        var lock: HeldLock?
-        let folder = recipe.freeDestination { candidate in
-            guard BuildRecipe.isFree(candidate) else { return true }
-            guard candidate != recipe.destinationDirectory else { return false }
-            lock = HeldLock(trying: Self.lock(Self.outputLockPrefix, for: candidate))
-            return lock == nil
-        }
-        return (folder, lock)
-    }
-
     func collect() async throws {
         set(.collect, .running, t("copying"))
-        // An earlier build's files stay as they are, for the user to keep or remove.
+        // Files of an earlier build stay.
         let claimed = claimedDestination()
         defer { withExtendedLifetime(claimed.lock) {} }
         let destinationDir = claimed.folder
         Paths.ensure(destinationDir)
 
         let buildRoot = workDirectory.appendingPathComponent("build", isDirectory: true)
-        // In the packer's order, recorded by the compile stage. Only these: a group folder
-        // an earlier build left in the work directory is not this map.
+        // As the packer had them. A folder of an earlier build in the work directory is not this
+        // map.
         let groups = outputGroups.map { buildRoot.appendingPathComponent($0, isDirectory: true) }
 
         let parts =
@@ -43,7 +26,7 @@ extension BuildPipeline {
         if let gmap {
             outputs.append((gmap, destinationDir.appendingPathComponent(recipe.gmapName, isDirectory: true)))
         }
-        // A folder left empty is not left at all.
+        // A failed build leaves no empty folder.
         func leaveNoEmptyFolder() {
             if FileTools.isEmptyFolder(destinationDir) { FileTools.removeIfPresent(destinationDir) }
         }
@@ -68,7 +51,7 @@ extension BuildPipeline {
 
         if recipe.customPOIs { await writeCustomPOIs(to: destinationDir) }
 
-        // The maps are in place by now: a record that will not write does not undo them.
+        // The maps are in place, and a record that will not write does not undo them.
         do {
             try writeManifest(to: destinationDir, outputs: written)
         } catch {
@@ -80,16 +63,12 @@ extension BuildPipeline {
         set(.collect, .done, tn("%d file(s)", written.count))
     }
 
-    /// Puts the finished outputs, files or folders, in their places, all or none: a set
-    /// with a part new and the next old would show both maps on a receiver. Moved
-    /// rather than copied where work area and output share a volume: these run to
-    /// gigabytes.
+    /// All or none, or a receiver would show parts of 2 maps. Moved where the volumes are the
+    /// same, as these are gigabytes.
     func place(_ outputs: [(source: URL, destination: URL)]) throws -> [Output] {
-        // Under another name until whole, so a copy that fails midway leaves no part of
-        // the new files under their names.
+        // Under another name until whole.
         var staged: [(source: URL, partial: URL, moved: Bool)] = []
-        // A moved partial is the only copy of the new map: it goes back, or stays and is
-        // said to.
+        // A moved partial is the only copy of the new map.
         func unstage() {
             for item in staged {
                 guard item.moved else {
@@ -119,7 +98,7 @@ extension BuildPipeline {
                 }
             }
         }
-        // A BaseCamp folder held open stays whole, with the new map not put in.
+        // A BaseCamp folder held open stays whole.
         do {
             try FileTools.replace(zip(outputs, staged).map { ($0.destination, $1.partial) })
         } catch {
@@ -134,16 +113,26 @@ extension BuildPipeline {
         }
     }
 
-    /// The name an output wears on its way in; see `FileTools.replace`.
+    /// See `FileTools.replace`.
     static func partial(of output: URL) -> URL {
         output.deletingLastPathComponent().appendingPathComponent(output.lastPathComponent + ".partial")
     }
 
-    /// Writes a Garmin Custom POI (`.gpi`) file beside the map, carrying every object with
-    /// an OSM description; the map's own POI records have no description field.
-    /// Best-effort: a failure warns and leaves the build successful.
+    /// With the lock of a numbered folder, which may be another build's own.
+    private func claimedDestination() -> (folder: URL, lock: HeldLock?) {
+        var lock: HeldLock?
+        let folder = recipe.freeDestination { candidate in
+            guard BuildRecipe.isFree(candidate) else { return true }
+            guard candidate != recipe.destinationDirectory else { return false }
+            lock = HeldLock(trying: Self.lock(Self.outputLockPrefix, for: candidate))
+            return lock == nil
+        }
+        return (folder, lock)
+    }
+
+    /// Every object with an OSM description, for which the map has no field. A failure only warns.
     private func writeCustomPOIs(to directory: URL) async {
-        // Every region of a joined map, not the first alone, as this build read them.
+        // As this build read them.
         let extracts = recipe.regions.map { region in
             let cached = Paths.cachedExtract(forRegion: region.id)
             let pinned = pinnedExtract(cached)
@@ -155,12 +144,11 @@ extension BuildPipeline {
 
         log.step("writing custom POIs with descriptions")
         var gpi = MakeGPI(sources: extracts, destination: destination)
-        // The same code page the map is built with, or the labels come out as `?`.
+        // Otherwise the labels come out as `?`.
         gpi.codepage = recipe.codePage == CodePage.utf8 ? "utf8" : "cp\(recipe.codePage)"
         gpi.category = recipe.seriesName
         gpi.prefer = recipe.speaksRussian ? "ru" : "en"
-        // Features hidden on the map are hidden here too.
-        gpi.exclude = recipe.hidden.compactMap { HideableFeature.feature(id: $0)?.tag }.sorted()
+        gpi.exclude = recipe.hidden.compactMap { HideableFeatures.feature(id: $0)?.tag }.sorted()
         gpi.shouldStop = stopAsked
 
         do {
@@ -178,8 +166,7 @@ extension BuildPipeline {
         }
     }
 
-    /// Writes a plain-text record of the settings this map was built with, next to the
-    /// `.img` files.
+    /// The settings this map was built with.
     private func writeManifest(to directory: URL, outputs: [Output]) throws {
         var lines: [String] = [
             "name          \(recipe.deviceTitle)",
@@ -225,8 +212,7 @@ extension BuildPipeline {
         try FileTools.write(lines.joined(separator: "\n"), to: directory.appendingPathComponent("build-info.txt"))
     }
 
-    /// Removes this build's scratch directory, or marks it kept so no sweep takes it.
-    /// Downloaded extracts and elevation tiles live in the cache and survive.
+    /// Or marks the folder as kept, so no sweep takes it.
     private func cleanUp() {
         guard !settings.settings.keepWorkFiles else {
             try? FileTools.write("", to: workDirectory.appendingPathComponent(Self.keptMarker))

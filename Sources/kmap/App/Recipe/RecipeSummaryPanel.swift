@@ -1,19 +1,18 @@
 import Foundation
 
-/// The panel beside the form: the regions, what the build costs, where it lands, and
-/// what the selected row means.
+/// The panel beside the form: the regions, the cost, and the selected row explained.
 @MainActor
 struct RecipeSummaryPanel {
+    private static let mostRegionsListed = 8
+    private static let largeDownload: Int64 = 2_000_000_000
+    /// With a fine contour interval they make a large map.
+    private static let manyTiles = 60
+    private static let fineInterval = 10
+
     let form: RecipeForm
     let regions: [Region]
     let sizes: ExtractSizes
     let cost: ElevationCostProbe
-
-    private static let mostRegionsListed = 8
-    private static let largeDownload: Int64 = 2_000_000_000
-    /// A fine contour interval over this many tiles makes a large map.
-    private static let manyTiles = 60
-    private static let fineInterval = 10
 
     private var recipe: BuildRecipe { form.recipe }
     private var region: Region { regions[0] }
@@ -48,7 +47,7 @@ struct RecipeSummaryPanel {
                 let size = sizes[r].map { "  \(Fmt.bytes($0))" } ?? ""
                 column.line("\(r.name)\(size)")
             }
-            // The known sizes, marked "+" while any is still outstanding.
+            // Marked "+" while any is outstanding.
             let known = regions.compactMap { sizes[$0] }
             let total = Fmt.bytes(known.reduce(Int64(0), +)) + (known.count < regions.count ? "+" : "")
             if regions.count > Self.mostRegionsListed {
@@ -70,7 +69,6 @@ struct RecipeSummaryPanel {
         column.gap()
     }
 
-    /// What the build fetches, what it writes, and how many files.
     private func summarizeCost(into column: inout SummaryColumn, ctx: AppContext) {
         let theme = column.theme
         column.caption(t("cost"))
@@ -112,7 +110,7 @@ struct RecipeSummaryPanel {
             )
             return
         }
-        // A spinner alone while the estimate runs: the old figure belongs to the old source.
+        // The old figure is of the old source.
         if cost.isRunning || cost.estimates.isEmpty {
             column.line(
                 t("%@ working out what this costs to fetch", String(Widgets.spinner(ctx.frame))),
@@ -148,7 +146,7 @@ struct RecipeSummaryPanel {
         }
     }
 
-    /// One source of the chain: what it fetches, what that weighs, how sure the figure is.
+    /// What it fetches, how much, and how sure the figure is.
     private func costLine(_ cost: ElevationCost.Estimate) -> String {
         var said = cost.source + "  ·  "
         if cost.wanted == 0 {
@@ -217,7 +215,6 @@ struct RecipeSummaryPanel {
         column.gap()
     }
 
-    /// The full explanation of the selected row, whose value on the left is often cut.
     private func summarizeSelection(into column: inout SummaryColumn, ctx: AppContext) {
         guard let field = form.selectedField else { return }
         let told = explanation(field, ctx)
@@ -233,7 +230,7 @@ struct RecipeSummaryPanel {
             guard let profile = form.currentProfile else { return [] }
             return [(profile.name, theme.text), (t("a saved set of the choices on this screen"), theme.faint)]
         case .style:
-            // The style's own TYP number, not the map's: the map's is the Family id row.
+            // That of the TYP, not of the map.
             return [(t(recipe.style.summary), theme.faint), (t("TYP family %d", recipe.style.familyID), theme.dim)]
         case .zoomPlan:
             var out: [(String, Color)] = [(recipe.levels.note, theme.faint), (recipe.levels.levels, theme.dim)]
@@ -283,7 +280,7 @@ struct RecipeSummaryPanel {
             ]
         case .productName:
             var out: [(String, Color)] = []
-            // A profile has no family id or date to show the title with.
+            // A profile has no family id or date for the title.
             if form.mode == .build {
                 out.append((t("on the device: %@", recipe.deviceTitle), theme.text))
                 let file = recipe.format == .gmap ? recipe.gmapName : recipe.fileName()
@@ -303,7 +300,7 @@ struct RecipeSummaryPanel {
             return out
         case .hide:
             guard !recipe.hidden.isEmpty else { return [] }
-            let names = recipe.hidden.compactMap { HideableFeature.feature(id: $0)?.localizedName }
+            let names = recipe.hidden.compactMap { HideableFeatures.feature(id: $0)?.localizedName }
             return [(names.sorted().joined(separator: ", "), theme.faint)]
         default:
             return []

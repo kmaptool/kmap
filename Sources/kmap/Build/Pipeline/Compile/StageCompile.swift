@@ -1,53 +1,6 @@
 import Foundation
 
-/// Stage 5: mkgmap, over every tile in one run.
 extension BuildPipeline {
-    // MARK: 5 - compile
-
-    /// Prepares the style and copies it for this build, checking the copy is what was
-    /// prepared: another build with other choices may swap the shared rules in between, and
-    /// this one would compile its hides and zoom plan.
-    private func prepareStyleSnapshot(runner: ProcessRunner) async throws {
-        let choices = StyleChoices(
-            descriptions: recipe.descriptions,
-            hidden: recipe.hidden,
-            zoom: (recipe.zoomPlan, recipe.levels),
-            cyrillic: recipe.speaksRussian
-        )
-        let mine = workDirectory.appendingPathComponent("style", isDirectory: true)
-        FileTools.removeIfPresent(mine)
-        var missing: URL?
-        for _ in 0..<Self.styleSnapshotTries {
-            try await styles.prepare(
-                recipe.style,
-                log: log,
-                runner: runner,
-                descriptions: choices.descriptions,
-                hidden: choices.hidden,
-                zoom: choices.zoom,
-                cyrillicLabels: choices.cyrillic
-            )
-            guard let shared = recipe.style.styleDirectory else { return }
-            // Rules gone mid-swap would compile as mkgmap's own style with nothing said.
-            guard FileTools.exists(shared) else {
-                // Only kmap's own rules come back with another prepare.
-                if case .customDirectory = recipe.style.origin {
-                    throw BuildError.styleFolderGone(Paths.display(shared))
-                }
-                missing = shared
-                continue
-            }
-            missing = nil
-            let expected = styles.expectedMarker(for: recipe.style, choices: choices)
-            // A failed copy fails the build: another build may rewrite the shared rules.
-            if try styles.snapshot(shared, to: mine, expecting: expected) { return }
-            log.append("another build changed the shared style meanwhile — preparing it again")
-        }
-        // Rules that never came, as with an unreadable recover sheet, are gone, not changed.
-        if let missing { throw BuildError.styleFolderGone(Paths.display(missing)) }
-        throw BuildError.styleKeptChanging
-    }
-
     private static let styleSnapshotTries = 3
 
     func compile(tiles: TileSet) async throws {
@@ -84,7 +37,6 @@ extension BuildPipeline {
         let arguments = command(warm.options)
 
         log.step("compiling \(tiles.tiles.count) tile(s)")
-        // So a verbose log alone says what the pipeline decided.
         log.debug(
             "mkgmap " + arguments.drop { $0 != mkgmap.path }.dropFirst().joined(separator: " "),
             stage: StageID.compile.rawValue
@@ -112,10 +64,8 @@ extension BuildPipeline {
         set(.compile, .done, tn("%d file(s) built", files))
     }
 
-    /// The style's TYP copied into this build's work folder with the repair pass's types,
-    /// the theme and what the patch needs. The user's own file is never written.
+    /// In the work folder, with what the build adds. The user's file is never written.
     func prepareTYP() -> TypAugment.Result? {
-        // The repair pass emits 2 types no borrowed style defines.
         let typ = TypAugment.prepare(
             recipe.style.typURL,
             theme: recipe.theme,
@@ -125,8 +75,8 @@ extension BuildPipeline {
             liftingOpenGround: toolchain.mkgmapIsPatched
         )
         guard let typ else { return nil }
-        // The device reads TYP names in the TYP's code page, garbled if it is not the
-        // map's. mkgmap compiles a text TYP in the map's page; a compiled one keeps its own.
+        // A receiver reads the names in the page of the TYP. mkgmap compiles a text TYP in that of
+        // the map; a compiled one keeps its own.
         if let info = TypInfo.read(typ.url), info.isBinary, let page = info.codePage, page != recipe.codePage {
             log.warn(
                 "\(typ.url.lastPathComponent) is written in code page \(page), the map in"
@@ -142,17 +92,14 @@ extension BuildPipeline {
         if typ.woodsLaidOver {
             log.append("TYP: woods drawn over the settlement tints, and those over open ground, for this build")
         }
-        // A moved type takes its rules with it, or repair links keep the number the
-        // borrowed style draws. Only this build's style snapshot is changed, never the
-        // shared copy: another build may keep the original number.
+        // In the snapshot alone: the shared rules serve other builds.
         repairMoves = typ.moved
         return typ
     }
 
     /// Writes into a tile folder emptied for this compile.
     func writeTileArgs(_ tiles: TileSet) throws -> (tileDir: URL, argsFile: URL) {
-        // Each tile to its own .img; the output file it goes in is settled afterwards by
-        // weighing them, since size cannot be predicted.
+        // Which file a tile goes in is settled by its size, known only after.
         let tileDir = workDirectory.appendingPathComponent("build", isDirectory: true)
             .appendingPathComponent("tiles", isDirectory: true)
         FileTools.removeIfPresent(tileDir)
@@ -164,13 +111,11 @@ extension BuildPipeline {
         return (tileDir, argsFile)
     }
 
-    /// Read from the cache an earlier compile left, or recorded by this one where Java can.
     func planWarmStart(java: JavaRuntime, mkgmap: URL) async throws -> JavaWarmStart.Plan {
         var warm = JavaWarmStart.plan(java: java, jar: mkgmap, heapGB: recipe.heapGB, recording: true)
         for stale in JavaWarmStart.leftovers(keeping: warm.cache) { FileTools.removeIfPresent(stale) }
         if warm.recording != nil {
-            // A JVM that cannot record fails the run it records in, so it is probed first
-            // with a run that does nothing, and not probed again for a while.
+            // A JVM that cannot record fails the run it records in, so it is probed first.
             if try await canRecord(warm, java: java, mkgmap: mkgmap) {
                 log.append("recording a warm start for mkgmap: this compile is slower, the next ones faster")
             } else {
@@ -184,7 +129,7 @@ extension BuildPipeline {
         return warm
     }
 
-    /// Also keeps or drops the warm start and logs how many cells have no elevation.
+    /// Also settles the warm start and logs the cells without elevation.
     func runCompile(
         _ tiles: TileSet,
         java: JavaRuntime,
@@ -204,14 +149,12 @@ extension BuildPipeline {
                 recording: warm.recording != nil
             )
         } catch {
-            // A failed or stopped compile leaves its recording, tens of MB.
             JavaWarmStart.discard(warm)
             throw error
         }
         let missingElevation = compiled.missingElevation
         if compiled.recordingFailed {
-            // Every tile was written; only the JVM's exit failed, which costs the recording,
-            // not the map.
+            // Every tile was written and only the exit failed, which costs the recording.
             JavaWarmStart.refuse(warm)
             JavaWarmStart.discard(warm)
             log.warn("mkgmap wrote every tile, but its JVM could not keep the warm start it recorded")
@@ -228,8 +171,51 @@ extension BuildPipeline {
         }
     }
 
-    /// Marks this Java as one that does not record, for a while. Not on a nearly full
-    /// disk: that is the likelier cause, and says nothing of the Java.
+    /// Printed after the last tile is written, and only when no map failed.
+    static func isCleanFinish(_ line: String) -> Bool {
+        line.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("Number of ExitExceptions: 0")
+    }
+
+    /// Checks that the copy is what was prepared: another build may swap the shared rules in
+    /// between.
+    private func prepareStyleSnapshot(runner: ProcessRunner) async throws {
+        let choices = StyleChoices(
+            descriptions: recipe.descriptions,
+            hidden: recipe.hidden,
+            zoom: (recipe.zoomPlan, recipe.levels),
+            cyrillic: recipe.speaksRussian
+        )
+        let mine = workDirectory.appendingPathComponent("style", isDirectory: true)
+        FileTools.removeIfPresent(mine)
+        var missing: URL?
+        for _ in 0..<Self.styleSnapshotTries {
+            try await styles.prepare(
+                recipe.style,
+                choices: choices,
+                log: log,
+                runner: runner
+            )
+            guard let shared = recipe.style.styleDirectory else { return }
+            // mkgmap would compile its own style and say nothing.
+            guard FileTools.exists(shared) else {
+                // Only kmap's own rules come back with another prepare.
+                if case .customDirectory = recipe.style.origin {
+                    throw BuildError.styleFolderGone(Paths.display(shared))
+                }
+                missing = shared
+                continue
+            }
+            missing = nil
+            let expected = styles.marker(of: recipe.style, choices: choices)
+            if try styles.snapshot(shared, to: mine, expecting: expected) { return }
+            log.append("another build changed the shared style meanwhile — preparing it again")
+        }
+        // Rules that never came, as with an unreadable recover sheet, are gone, not changed.
+        if let missing { throw BuildError.styleFolderGone(Paths.display(missing)) }
+        throw BuildError.styleKeptChanging
+    }
+
+    /// For a while. Not on a nearly full disk, the likelier cause.
     /// - Returns: whether it was marked.
     private func refuseUnlessShortOfRoom(_ warm: JavaWarmStart.Plan) -> Bool {
         guard let cache = warm.cache else { return false }
@@ -242,8 +228,7 @@ extension BuildPipeline {
         return true
     }
 
-    /// Makes the cache out of what a recording compile wrote. It lands under its name only
-    /// whole; a failure here costs the warm start, not the build.
+    /// It takes its name only when whole. A failure costs the warm start, not the build.
     private func keepWarmStart(_ warm: JavaWarmStart.Plan, java: JavaRuntime, mkgmap: URL) async {
         guard let recording = warm.recording, let cache = warm.cache else { return }
         let pending = JavaWarmStart.pending(for: recording)
@@ -252,23 +237,20 @@ extension BuildPipeline {
             let options = JavaWarmStart.assembly(warm, jar: mkgmap, heapGB: recipe.heapGB)
         else { return }
         let made = try? await makeRunner().run(java.path, java.command(options), allowFailure: true) { _ in }
-        // A failed JVM may leave part of a cache: it does not take the name, and that Java
-        // is not asked to record again for a while.
+        // A failed JVM may leave part of a cache.
         guard made?.exitCode == 0, FileTools.size(of: pending) > 0 else {
             guard !isCancelled, refuseUnlessShortOfRoom(warm) else { return }
             log.warn("mkgmap's warm start could not be made from what was recorded; compiling without one for now")
             return
         }
-        // Another build recording at once may have put its cache there first.
         if !FileTools.exists(cache) { try? FileTools.move(pending, to: cache) }
         guard FileTools.exists(cache) else { return }
         log.append("mkgmap starts warm from now on (\(Fmt.bytes(FileTools.size(of: cache))) kept in the cache)")
     }
 
-    /// Polls for finished .img files and the overview. An overflowing tile fails the stage
-    /// with the ids to cut finer.
-    /// - Returns: missing elevation cells: elevation covers the outline, mkgmap the whole
-    ///   rectangle, so cells in between are counted, not logged.
+    /// An overflowing tile fails the stage with the ids to cut finer.
+    /// - Returns: cells without elevation. Elevation covers the outline and mkgmap the whole
+    /// rectangle, so they are counted, not logged.
     private func runMkgmapCompile(
         java: JavaRuntime,
         arguments: [String],
@@ -330,7 +312,6 @@ extension BuildPipeline {
                         finishedCleanly = true
                         lock.unlock()
                     }
-                    // Otherwise said only in the log, behind a stack trace.
                     if line.contains("java.lang.OutOfMemoryError") {
                         lock.withLock { outOfMemory = true }
                     }
@@ -353,8 +334,8 @@ extension BuildPipeline {
         } catch {
             if overflowed { throw BuildError.tileTooDense(nodeCap, failed: failedIDs) }
             if lock.withLock({ outOfMemory }) { throw BuildError.javaOutOfMemory(recipe.heapGB) }
-            // A recording JVM writes its recording on exit, so a failure there fails only
-            // the exit. The finish line is also needed: a tile's .img exists once begun.
+            // A recording JVM writes on exit, so only the exit may have failed. The finish line is
+            // needed too: a tile's .img is there once begun.
             if recording, case ProcessRunner.RunError.failed = error, lock.withLock({ finishedCleanly }),
                 tileIDs.allSatisfy({ ImgContainer.isWhole(tileDir.appendingPathComponent("\($0).img")) })
             {
@@ -366,18 +347,13 @@ extension BuildPipeline {
         return (missingElevation, false)
     }
 
-    /// The same options on a run that only prints mkgmap's version, so a refusal shows
-    /// here and not after a whole compile. A stop is thrown, not taken for a refusal.
+    /// On a run that only prints the version, so a refusal shows before the compile. A stop is
+    /// thrown.
     private func canRecord(_ warm: JavaWarmStart.Plan, java: JavaRuntime, mkgmap: URL) async throws -> Bool {
         guard let probe = JavaWarmStart.probe(warm, jar: mkgmap, heapGB: recipe.heapGB) else { return false }
         defer { FileTools.removeIfPresent(probe.recording) }
         let ran = try? await makeRunner().run(java.path, java.command(probe.options), allowFailure: true) { _ in }
         try stopIfCancelled()
         return ran?.exitCode == 0 && FileTools.size(of: probe.recording) > 0
-    }
-
-    /// Printed after the last tile is written, and only when no map failed.
-    static func isCleanFinish(_ line: String) -> Bool {
-        line.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("Number of ExitExceptions: 0")
     }
 }

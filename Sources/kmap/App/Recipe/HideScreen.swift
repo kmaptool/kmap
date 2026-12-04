@@ -1,22 +1,7 @@
 import Foundation
 
-/// Selects the features to leave off the map. Enter toggles, and space while nothing is
-/// typed; typing filters, spaces included. The choice applies to the next build.
+/// The features to leave off the map. Enter toggles, as space does while nothing is typed.
 final class HideScreen: Screen {
-    var page: Page {
-        Page(t("hide on map"), subject: filter.isEmpty ? nil : t("filter"), keys: keys)
-    }
-
-    private var keys: [Hint] {
-        [
-            Hint(key: filter.isEmpty ? "space" : Glyph.enter, label: t("toggle")),
-            Hint(key: "abc", label: t("filter")),
-            Hint(key: "^A", label: t("hide all shown")),
-            Hint(key: "^N", label: t("show all")),
-            Hint(key: "esc", label: t("done"))
-        ]
-    }
-
     private enum Row {
         case heading(String)
         case feature(HideableFeature)
@@ -34,57 +19,38 @@ final class HideScreen: Screen {
         self.onChange = onChange
     }
 
+    var page: Page {
+        Page(t("hide on map"), subject: filter.isEmpty ? nil : t("filter"), keys: keys)
+    }
+
+    private var keys: [Hint] {
+        [
+            Hint(key: filter.isEmpty ? "space" : Glyph.enter, label: t("toggle")),
+            Hint(key: "abc", label: t("filter")),
+            Hint(key: "^A", label: t("hide all shown")),
+            Hint(key: "^N", label: t("show all")),
+            Hint(key: "esc", label: t("done"))
+        ]
+    }
+
     private var matching: [HideableFeature] {
-        guard !filter.isEmpty else { return HideableFeature.all }
-        // In both languages, and on the id, which is what a profile records.
-        return HideableFeature.all.filter {
+        guard !filter.isEmpty else { return HideableFeatures.all }
+        // In both languages, and by the id a profile records.
+        return HideableFeatures.all.filter {
             filter.matches([$0.name, $0.localizedName, $0.id, $0.category, $0.localizedCategory])
         }
     }
 
-    /// Features under their category heading, in catalogue order.
     private var rows: [Row] {
         let features = matching
         var out: [Row] = []
-        for category in HideableFeature.categories {
+        for category in HideableFeatures.categories {
             let group = features.filter { $0.category == category }
             guard !group.isEmpty else { continue }
             out.append(.heading(category))
             out.append(contentsOf: group.map(Row.feature))
         }
         return out
-    }
-
-    /// Skips headings, so the cursor only lands on something toggleable.
-    private func step(_ delta: Int, in rows: [Row]) {
-        guard !rows.isEmpty else { return }
-        var index = filter.list.selected
-        for _ in 0..<rows.count {
-            index += delta
-            if index < 0 { index = rows.count - 1 }
-            if index >= rows.count { index = 0 }
-            if case .feature = rows[index] { filter.list.selected = index; return }
-        }
-    }
-
-    /// A page either way, clamped at the ends, onto the nearest feature.
-    private func page(_ direction: Int, in rows: [Row]) {
-        guard !rows.isEmpty else { return }
-        let from = filter.list.selected
-        let landed = max(0, min(rows.count - 1, from + direction * ListState.pageStep))
-        let isFeature = { (at: Int) -> Bool in
-            if case .feature = rows[at] { return true }
-            return false
-        }
-        let ahead = stride(from: landed, through: direction > 0 ? rows.count - 1 : 0, by: direction)
-        let back = stride(from: landed, through: from, by: -direction)
-        if let at = ahead.first(where: isFeature) ?? back.first(where: isFeature) { filter.list.selected = at }
-    }
-
-    private func toggle(_ rows: [Row]) {
-        guard case .feature(let feature)? = rows[safe: filter.list.selected] else { return }
-        if hidden.contains(feature.id) { hidden.remove(feature.id) } else { hidden.insert(feature.id) }
-        onChange(hidden)
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
@@ -94,7 +60,6 @@ final class HideScreen: Screen {
         case .down: step(1, in: rows)
         case .pageUp: page(-1, in: rows)
         case .pageDown: page(1, in: rows)
-        // To the first or last entry, past the headings.
         case .home:
             filter.list.selected = rows.count - 1
             step(1, in: rows)
@@ -106,7 +71,7 @@ final class HideScreen: Screen {
         case .char(" ") where filter.isEmpty:
             toggle(rows)
         case .ctrl("a"):
-            // What the filter shows: "amenity" + ^A hides that group, not the catalogue.
+            // "amenity" + ^A hides that group, not the catalogue.
             for feature in matching { hidden.insert(feature.id) }
             onChange(hidden)
         case .ctrl("n"):
@@ -134,7 +99,7 @@ final class HideScreen: Screen {
         let rows = self.rows
         let y = filter.drawHeader(
             into: s,
-            trailing: hidden.isEmpty ? tn("%d feature(s)", HideableFeature.all.count) : tn("%d hidden", hidden.count),
+            trailing: hidden.isEmpty ? tn("%d feature(s)", HideableFeatures.all.count) : tn("%d hidden", hidden.count),
             trailingStyle: Style(fg: hidden.isEmpty ? theme.faint : theme.warn, bg: theme.appBg),
             rect: rect,
             y: rect.y,
@@ -146,7 +111,7 @@ final class HideScreen: Screen {
             s.text(rect.x, y, filter.nothingMatches, Style(fg: theme.faint, bg: theme.appBg))
             return
         }
-        // The first row is a heading, which the cursor never rests on.
+        // The cursor never rests on a heading.
         filter.list.clamp(count: rows.count, visible: visible)
         if case .heading = rows[filter.list.selected] { step(1, in: rows) }
         let listTop = y
@@ -155,7 +120,7 @@ final class HideScreen: Screen {
             let ry = listTop + index - filter.list.offset
             switch rows[index] {
             case .heading(let name):
-                // The catalogue is in English; the display names are translated by id.
+                // The catalogue is in English.
                 s.sectionRule(
                     rowsRect,
                     ry,
@@ -186,6 +151,36 @@ final class HideScreen: Screen {
         )
     }
 
+    private func step(_ delta: Int, in rows: [Row]) {
+        guard !rows.isEmpty else { return }
+        var index = filter.list.selected
+        for _ in 0..<rows.count {
+            index += delta
+            if index < 0 { index = rows.count - 1 }
+            if index >= rows.count { index = 0 }
+            if case .feature = rows[index] { filter.list.selected = index; return }
+        }
+    }
+
+    private func page(_ direction: Int, in rows: [Row]) {
+        guard !rows.isEmpty else { return }
+        let from = filter.list.selected
+        let landed = max(0, min(rows.count - 1, from + direction * ListState.pageStep))
+        let isFeature = { (at: Int) -> Bool in
+            if case .feature = rows[at] { return true }
+            return false
+        }
+        let ahead = stride(from: landed, through: direction > 0 ? rows.count - 1 : 0, by: direction)
+        let back = stride(from: landed, through: from, by: -direction)
+        if let at = ahead.first(where: isFeature) ?? back.first(where: isFeature) { filter.list.selected = at }
+    }
+
+    private func toggle(_ rows: [Row]) {
+        guard case .feature(let feature)? = rows[safe: filter.list.selected] else { return }
+        if hidden.contains(feature.id) { hidden.remove(feature.id) } else { hidden.insert(feature.id) }
+        onChange(hidden)
+    }
+
     private func draw(_ feature: HideableFeature, into s: Surface, rect: Rect, y: Int, selected: Bool, theme: Theme) {
         let isHidden = hidden.contains(feature.id)
         let bg = selected ? theme.selectionBg : theme.appBg
@@ -196,7 +191,6 @@ final class HideScreen: Screen {
             isHidden ? "[\(Glyph.check)]" : "[ ]",
             Style(fg: isHidden ? theme.warn : theme.faint(on: bg), bg: bg, bold: isHidden)
         )
-        // The name stops before the note's column.
         let noteX = rect.x + Self.noteColumn
         s.text(
             rect.x + Self.nameColumn,

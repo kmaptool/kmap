@@ -2,8 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// `--format` on `kmap build`: the profile's word unless the flag says otherwise, and a
-/// word nothing answers to is refused rather than swapped for the default.
 final class CLIBuildRequestTests: XCTestCase {
     private func resolve(_ arguments: [String], profile: String = "img") -> (OutputFormat, [String]) {
         var asked = CLI.BuildOptions(CLI.Flags(arguments))
@@ -36,19 +34,17 @@ final class CLIBuildRequestTests: XCTestCase {
     {
         var asked = CLI.BuildOptions(CLI.Flags(arguments, valued: CLI.buildValuedOptions))
         let store = SettingsStore()
-        let catalog = StyleCatalog(settings: store, toolchain: Toolchain(settings: store))
+        let catalog = StyleCatalog()
         let request = CLI.BuildRequest(&asked, choices: choices, store: store, catalog: catalog)
         return (request, asked.refused)
     }
 
-    /// Every wrong flag is said at once, so the command line is fixed in 1 go.
     func testEveryWrongFlagIsRefusedTogether() {
         let (request, refused) = request(["austria", "--sources=nowhere", "--heap=9999"])
         XCTAssertNil(request)
         XCTAssertEqual(refused.count, 2, "\(refused)")
     }
 
-    /// The flags given win over the profile; the rest is the profile's.
     func testTheRecipeTakesTheFlagsOverTheProfile() throws {
         var choices = BuildChoices()
         choices.contours = true

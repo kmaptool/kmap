@@ -2,13 +2,12 @@ import XCTest
 
 @testable import kmap
 
-/// What a profile carries, what it does not, and that applying one changes the recipe only.
 final class ProfileStoreTests: XCTestCase {
     private var store: SettingsStore!
 
     override func setUp() {
         super.setUp()
-        // Drives the real store; the settings file is restored on teardown.
+        // The real store; the settings file is put back after.
         store = SettingsStore()
         let profiles = store.settings.profiles
         let last = store.settings.lastProfileID
@@ -17,7 +16,6 @@ final class ProfileStoreTests: XCTestCase {
                 $0.profiles = profiles; $0.lastProfileID = last
             }
         }
-        // Known state: exactly one profile.
         store.update {
             $0.profiles = [BuildProfile(id: "base", name: "Base")]
             $0.lastProfileID = "base"
@@ -41,7 +39,7 @@ final class ProfileStoreTests: XCTestCase {
             name: "Plain",
             summary: "",
             origin: .builtin,
-            styleDirectory: StyleCatalog.baseStyleDirectory,
+            styleDirectory: StyleFolders.base,
             typURL: nil,
             familyID: 6324,
             productID: 1
@@ -56,10 +54,8 @@ final class ProfileStoreTests: XCTestCase {
         )
     }
 
-    // MARK: A profile meeting a recipe
-
     func testEveryChoiceSurvivesTheTripIntoARecipeAndBackOut() {
-        // A field added to one side of the round trip and not the other fails here.
+        // A field missing from 1 side of the round trip fails here.
         var choices = BuildChoices()
         choices.contours = false
         choices.contourInterval = 25
@@ -89,8 +85,7 @@ final class ProfileStoreTests: XCTestCase {
     }
 
     func testWhatBelongsToTheMapIsLeftWhereItIs() {
-        // A profile must not carry a family id between maps: two maps sharing one hide each
-        // other on the device.
+        // 2 maps with 1 family id hide each other on the device.
         var map = recipe()
         map.familyID = 6377
         map.apply(BuildChoices(), style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
@@ -112,13 +107,13 @@ final class ProfileStoreTests: XCTestCase {
         western.apply(choices, style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
         XCTAssertEqual(western.codePage, 1252)
 
-        // Neither counts as an edit: the profile asked for the region's own code page.
+        // The profile asked for the page of the region.
         XCTAssertTrue(cyrillic.matches(choices, regionCodePage: 1251, askedStyleID: "plain"))
         XCTAssertTrue(western.matches(choices, regionCodePage: 1252, askedStyleID: "plain"))
     }
 
     func testHiddenFeaturesInAnyOrderAreTheSameChoice() {
-        // The recipe holds a set, so the same features in any order are the same profile.
+        // The recipe holds a set.
         var choices = BuildChoices()
         choices.hiddenFeatures = [
             "power-tower", "barriers-fence", "amenity-public_building",
@@ -130,15 +125,13 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertTrue(map.matches(choices, regionCodePage: 1252, askedStyleID: "plain"))
     }
 
-    func testAStyleStillBeingLookedForOnTheDrivesIsNotACange() {
-        // A profile may name a style still being scanned for; the stand-in must not read as
-        // an edit until it is found.
+    func testAStyleThatIsNotThereIsNotAChange() {
         var choices = BuildChoices()
         choices.styleID = "typ:borrowed"
 
         var map = recipe()
         map.apply(choices, style: nil, regionCodePage: 1252, plans: ZoomPlan.builtins)
-        XCTAssertEqual(map.style.id, "plain", "the stand-in stays until the scan lands")
+        XCTAssertEqual(map.style.id, "plain", "the stand-in stays")
         XCTAssertTrue(
             map.matches(
                 choices,
@@ -169,8 +162,6 @@ final class ProfileStoreTests: XCTestCase {
         )
     }
 
-    // MARK: The order they are offered in
-
     func testLatinNamesComeFirstThenCyrillicAndEachAlphabetIsInItsOwnOrder() {
         let names = ["Ястреб", "garmin 67", "Авто", "Zumo", "Alpha", "яхта", "Ёлка", "Едем"]
         let sorted = names.map { BuildProfile(name: $0) }
@@ -195,10 +186,7 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(english, ["Alpha", "Zumo", "Авто", "Ёлка"])
     }
 
-    // MARK: Keeping them
-
     func testTheFirstRunMakesAProfileToOpenOn() {
-        // The build screen's choices live in a profile from first launch onwards.
         store.update {
             $0.profiles = []; $0.lastProfileID = ""
         }
@@ -207,7 +195,6 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(store.currentProfile.id, store.profiles[0].id)
         XCTAssertFalse(store.currentProfile.name.isEmpty)
 
-        // Only once: a second call is not a second profile.
         store.ensureProfile()
         XCTAssertEqual(store.profiles.count, 1)
     }
@@ -218,12 +205,10 @@ final class ProfileStoreTests: XCTestCase {
         let third = store.addProfile(named: "garmin")
         XCTAssertEqual(first.name, "Garmin")
         XCTAssertEqual(second.name, "Garmin 2")
-        // Numbered from the same base, case-insensitively; the case typed in is kept.
         XCTAssertEqual(third.name, "garmin 3")
     }
 
-    /// 2 kmaps each holding a copy read before the other wrote: the name is chosen against
-    /// the file, and the second is numbered rather than a twin.
+    /// Each holds a copy read before the other wrote.
     func testTwoRunsAddingOneNameAtOnceGetTwoNames() {
         let elsewhere = SettingsStore()
         let here = store.addProfile(named: "Garmin")
@@ -237,14 +222,13 @@ final class ProfileStoreTests: XCTestCase {
         store.update {
             $0.profiles = []; $0.lastProfileID = ""
         }
-        // A store makes its first profile as it opens: this one's is in the file first.
+        // A store makes its first profile as it opens.
         let elsewhere = SettingsStore()
         let theirs = elsewhere.currentProfile.id
         store.ensureProfile()
         XCTAssertEqual(SettingsStore().profiles.map(\.id), [theirs], "the other run's is not written over")
     }
 
-    /// The last profile left in the file stays, whatever an older copy of it said.
     func testDeletingWhatAnotherRunLeftLastSaysNothingWasDeleted() {
         let second = store.addProfile(named: "Second")
         let stale = SettingsStore()
@@ -269,7 +253,6 @@ final class ProfileStoreTests: XCTestCase {
         let profile = store.addProfile(named: "Roaming")
         store.useProfile(profile.id)
         XCTAssertEqual(store.currentProfile.id, profile.id)
-        // On disk, not only in this instance.
         XCTAssertEqual(SettingsStore().currentProfile.id, profile.id)
     }
 
@@ -302,8 +285,6 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertNotNil(store.profile(kept.id))
     }
 
-    /// The hidden set is sorted and deduplicated on assignment and on decoding, so plain
-    /// equality compares two of them.
     func testTheHiddenSetIsCanonicalOnEveryWrite() throws {
         var choices = BuildChoices()
         choices.hiddenFeatures = ["power-tower", "barriers-fence", "power-tower"]
@@ -316,7 +297,6 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(decoded.hiddenFeatures, ["a-first", "z-last"])
     }
 
-    /// A hand-edited 0 or a negative interval would stop or never end the tracer.
     func testAnIntervalTheTracerCannotUseReadsAsTheDefault() throws {
         for bad in [0, -5, 5000] {
             let decoded = try JSONDecoder().decode(BuildChoices.self, from: Data(#"{"contourInterval": \#(bad)}"#.utf8))
@@ -326,8 +306,6 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(kept.contourInterval, 25)
     }
 
-    /// The map name travels with the profile; a hand-edited one the header cannot hold
-    /// reads as the default.
     func testAProfileCarriesTheMapNameAndDropsOneTheHeaderCannotHold() throws {
         var choices = BuildChoices()
         choices.productName = "Lorem Ipsum Map"
@@ -343,8 +321,6 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(byName.productName, "", "the default by its own name")
     }
 
-    /// A new machine or a new profile takes Copernicus for elevation; a profile that has
-    /// saved its sources keeps them.
     func testNewChoicesTakeCopernicusAndSavedOnesKeepTheirSources() throws {
         XCTAssertEqual(BuildChoices().demSources, "copernicus1,copernicus3")
         var settings = Settings()

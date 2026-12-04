@@ -1,31 +1,26 @@
 import Foundation
 
-/// The build options `kmap build` and `kmap profiles new|set` share, read from the flags
-/// with every refusal collected, so one run reports everything wrong with it before any
-/// download. Out of range is refused rather than clamped; a word nothing answers to is
-/// refused rather than swapped for a default.
+/// The options `kmap build` and `kmap profiles` share. Every refusal is collected, and nothing is
+/// clamped or swapped for a default.
 extension CLI {
     struct BuildOptions {
         let flags: Flags
-        /// Every unreadable flag lands here; the build is refused while it is not empty.
         var refused: [String] = []
 
         init(_ flags: Flags) {
             self.flags = flags
-            // A switch is read by its presence alone, so a value it was given went
-            // unread: `--dem=no` turned the layer on. Refused here, before any download.
+            // `--dem=no` would turn the layer on.
             for name in Self.switches.sorted() where flags.value(name) != nil {
                 let base = name.hasPrefix("no-") ? String(name.dropFirst(3)) : name
                 refused.append("--\(name) takes no value: write --\(base) or --no-\(base)")
             }
-            // A value-taking option written bare would be read as never written.
+            // Written bare, it would read as not written.
             for name in CLI.buildValuedOptions.sorted() where flags.has(name) && flags.value(name) == nil {
                 refused.append("--\(name) needs a value: --\(name)=<value>")
             }
         }
 
-        /// The flags that are on or off by being written: each, its `no-` twin, and the
-        /// retired `--lean-index`.
+        /// Each with its `no-` twin.
         static let switches: Set<String> = {
             let both = [
                 "contours", "dem", "summits", "route", "repair-ends", "index", "word-index",
@@ -33,8 +28,6 @@ extension CLI {
             ]
             return Set(both + both.map { "no-" + $0 } + ["lean-index", "keep-work"])
         }()
-
-        // MARK: What a flag may say
 
         static let heapGB = 1...512
         static let memoryGB = 1...4096
@@ -45,29 +38,23 @@ extension CLI {
         static let familyID = BuildRecipe.familyIDRange
         static let overlap = 0...BuildChoices.overlapCeiling
         static let repairRadiusMetres = 0.0...50.0
-        /// The words `--split` takes, in the spelling `SplitMode.settingsID` stores.
         static let splitModes = ["fit", "region", "country", "custom"]
-        /// The words `--format` takes.
         static let outputFormats = OutputFormat.allCases.map(\.rawValue)
-        /// The kebab-case spelling the help text gives `DescriptionCarrier.inName`.
+        /// As the help spells `DescriptionCarrier.inName`.
         static let inNameSpelling = "in-name"
 
-        // MARK: Reading
-
-        /// A switch either flag can move: `--no-dem` off, `--dem` on, else `current`.
+        /// `--no-dem` is off, `--dem` on.
         func switched(_ name: String, _ current: Bool) -> Bool {
             if flags.has("no-" + name) { return false }
             if flags.has(name) { return true }
             return current
         }
 
-        /// `--word-index` / `--no-word-index`; `--lean-index` is the retired spelling of
-        /// the negative, still accepted.
+        /// `--lean-index` is the old spelling of `--no-word-index`.
         func wordIndex(_ current: Bool) -> Bool {
             flags.has("lean-index") ? false : switched("word-index", current)
         }
 
-        /// A number a flag carries, or nil where the flag is absent.
         mutating func number(_ name: String, in range: ClosedRange<Int>) -> Int? {
             guard let raw = flags.value(name) else { return nil }
             guard let value = Int(raw) else {
@@ -83,8 +70,7 @@ extension CLI {
             return value
         }
 
-        /// One of a known set of words, matched without regard to case, or nil where the
-        /// flag is absent.
+        /// In any case. Nil where the flag is absent.
         mutating func word<T>(_ name: String, among options: [(id: String, value: T)]) -> T? {
             guard let raw = flags.value(name) else { return nil }
             if let match = options.first(where: { $0.id.caseInsensitiveCompare(raw) == .orderedSame }) {
@@ -94,12 +80,10 @@ extension CLI {
             return nil
         }
 
-        /// The same, answering with the word as the option spells it.
         mutating func word(_ name: String, among options: [String]) -> String? {
             word(name, among: options.map { ($0, $0) })
         }
 
-        /// `--repair-radius`: metres, within reason.
         mutating func repairRadius() -> Double? {
             guard let raw = flags.value("repair-radius") else { return nil }
             guard let value = Double(raw), Self.repairRadiusMetres.contains(value) else {
@@ -112,8 +96,7 @@ extension CLI {
             return value
         }
 
-        /// `--code-page`: a number, or `auto` (and the 0 that stands for it), which hands
-        /// the code page back to the region. Zero must not reach mkgmap.
+        /// `auto` and 0 leave it to the region. 0 must not reach mkgmap.
         mutating func codePage() -> Int? {
             guard let raw = flags.value("code-page") else { return nil }
             if raw.caseInsensitiveCompare("auto") == .orderedSame || raw == "0" { return 0 }
@@ -125,7 +108,7 @@ extension CLI {
             return nil
         }
 
-        /// `--descriptions[=carrier]`: bare, the phone line. Nil where the flag is absent.
+        /// Bare is the phone line. Nil where the flag is absent.
         mutating func descriptions() -> BuildRecipe.DescriptionCarrier? {
             guard flags.has("descriptions") else { return nil }
             guard flags.value("descriptions") != nil else { return .phone }
@@ -135,15 +118,14 @@ extension CLI {
             return word("descriptions", among: carriers)
         }
 
-        /// `--hide=a,b`: the ids to leave off the map; `--hide=` with nothing after it is
-        /// an empty list. Nil where the flag is absent; an id nothing answers to is refused.
+        /// `--hide=` is an empty list. Nil where the flag is absent.
         mutating func hidden() -> [String]? {
             guard let asked = flags.value("hide") else { return nil }
             let ids =
                 asked.split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
-            let unknown = ids.filter { HideableFeature.feature(id: $0) == nil }
+            let unknown = ids.filter { HideableFeatures.feature(id: $0) == nil }
             guard unknown.isEmpty else {
                 refused.append(
                     "unknown --hide id(s): \(unknown.joined(separator: ", ")) — see `kmap hideable`"
@@ -153,8 +135,7 @@ extension CLI {
             return ids
         }
 
-        /// `--map-name`: the map's name, empty for the default. Nil where the flag is absent
-        /// or refused.
+        /// Empty is the default. Nil where the flag is absent or refused.
         mutating func productName() -> String? {
             guard let raw = flags.value("map-name") else { return nil }
             let name = BuildRecipe.storedProductName(raw)
@@ -165,7 +146,6 @@ extension CLI {
             return name
         }
 
-        /// `--style`: a style the catalog knows, or nil where the flag is absent.
         mutating func style(in catalog: StyleCatalog) -> MapStyle? {
             guard let id = flags.value("style") else { return nil }
             if let found = StyleCatalog.find(id, in: catalog.availableStyles()) { return found }
@@ -173,8 +153,7 @@ extension CLI {
             return nil
         }
 
-        /// `--zoom-plan=<name>`: matched by name among the plans made for the ladder, the
-        /// built-in included. Nil where the flag is absent.
+        /// By name, among the plans for the ladder. Nil where the flag is absent.
         mutating func zoomPlan(forLadder levelsID: String, in settings: Settings) -> ZoomPlan? {
             let plans =
                 [ZoomPlan.builtin(forLevels: levelsID)]

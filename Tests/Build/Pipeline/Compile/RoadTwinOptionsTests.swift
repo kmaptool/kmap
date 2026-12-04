@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A build twins the roads its own copy of the TYP draws, and nothing else.
 final class RoadTwinOptionsTests: XCTestCase {
     private static let rules = """
         highway=path [0x16 road_class=0 road_speed=0 resolution 22]
@@ -33,7 +32,6 @@ final class RoadTwinOptionsTests: XCTestCase {
         try text.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// The path the TYP draws gets its twin; the street the receiver draws is left alone.
     func testOnlyARoadTheBuildsTypDrawsIsTwinned() throws {
         let pipeline = PipelineFixture.pipeline(workRoot: try root())
         let work = pipeline.recipe.workDirectory
@@ -42,7 +40,7 @@ final class RoadTwinOptionsTests: XCTestCase {
         let typ = work.appendingPathComponent("typ/style.txt")
         try write(Self.typ, to: typ)
 
-        let twinned = try pipeline.roadTwins(in: rules, typ: typ)
+        let twinned = try pipeline.roadTwins(in: RuleFiles(directory: rules), typ: typ)
         XCTAssertEqual(twinned.rules, 1)
         XCTAssertEqual(twinned.roads, [0x16])
         let lines = try String(contentsOf: rules.appendingPathComponent("lines"), encoding: .utf8)
@@ -52,7 +50,6 @@ final class RoadTwinOptionsTests: XCTestCase {
         XCTAssertNotNil(TypSource.parse(try String(contentsOf: typ, encoding: .utf8)).section(.line, 0x11f16))
     }
 
-    /// A TYP outside the build's own folder is the user's: neither it nor the rules change.
     func testTheUsersOwnTypIsNeverEdited() throws {
         let pipeline = PipelineFixture.pipeline(workRoot: try root())
         let rules = pipeline.recipe.workDirectory.appendingPathComponent("style", isDirectory: true)
@@ -60,16 +57,52 @@ final class RoadTwinOptionsTests: XCTestCase {
         let users = try root().appendingPathComponent("mine.txt")
         try write(Self.typ, to: users)
 
-        XCTAssertEqual(try pipeline.roadTwins(in: rules, typ: users).rules, 0)
+        XCTAssertEqual(try pipeline.roadTwins(in: RuleFiles(directory: rules), typ: users).rules, 0)
         XCTAssertEqual(try String(contentsOf: users, encoding: .utf8), Self.typ)
         XCTAssertEqual(try String(contentsOf: rules.appendingPathComponent("lines"), encoding: .utf8), Self.rules)
     }
 
-    /// With no TYP at all every road is the receiver's to draw.
     func testNoTypTwinsNothing() throws {
         let pipeline = PipelineFixture.pipeline(workRoot: try root())
         let rules = pipeline.recipe.workDirectory.appendingPathComponent("style", isDirectory: true)
         try write(Self.rules, to: rules.appendingPathComponent("lines"))
-        XCTAssertEqual(try pipeline.roadTwins(in: rules, typ: nil).rules, 0)
+        XCTAssertEqual(try pipeline.roadTwins(in: RuleFiles(directory: rules), typ: nil).rules, 0)
+    }
+
+    func testAViaFerrataKeepsItsLineOnlyOverATwinnedRoad() throws {
+        func section(_ code: Int) -> String {
+            "[_line]\nType=\(TypeMeaning.hex(code))\nXpm=\"0 0 1 0\"\n\"! c #303030\"\n[end]\n"
+        }
+        func fitted(painting codes: [Int]) throws -> [Int] {
+            let root = try root(), look = root.appendingPathComponent("look.txt")
+            try write(codes.map(section).joined(), to: look)
+            let pipeline = PipelineFixture.pipeline(workRoot: root) {
+                $0.style = MapStyle(
+                    id: "typ:look",
+                    name: "look",
+                    summary: "",
+                    origin: .importedTYP(look),
+                    styleDirectory: nil,
+                    typURL: look,
+                    familyID: 1,
+                    productID: 1
+                )
+            }
+            let rules = RuleFiles(directory: pipeline.recipe.workDirectory.appendingPathComponent("style"))
+            let copy = pipeline.recipe.workDirectory.appendingPathComponent("typ/style.txt")
+            try write(
+                "highway=via_ferrata [0x37 resolution 22]\nhighway=path [0x0e road_class=0 road_speed=0 resolution 22]\n",
+                to: rules.url("lines")
+            )
+            try FerrataGradePass().apply(to: rules, log: Log())
+            try write(codes.map(section).joined(), to: copy)
+            try pipeline.fit(rules.directory, typ: copy)
+            return try XCTUnwrap(rules.text("lines")).components(separatedBy: "\n").compactMap { RuleText.code(of: $0) }
+        }
+        let path = FerrataRules.pathCode, line = FerrataRules.plainCode
+        let both = try fitted(painting: [path, line])
+        XCTAssertEqual(both.filter { $0 == line }.count, 6, "every grade is drawn on the line of the via ferrata")
+        XCTAssertFalse(try fitted(painting: [path]).contains(line), "no picture for the line")
+        XCTAssertFalse(try fitted(painting: [line]).contains(line), "no twin for the road")
     }
 }

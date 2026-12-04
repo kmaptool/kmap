@@ -1,6 +1,5 @@
 import Foundation
 
-/// The lettered commands: new, import, rename, duplicate, restore, delete, make default.
 extension StyleListScreen {
     func command(_ letter: Character?, visible: [MapStyle], ctx: AppContext) -> Route {
         switch letter {
@@ -10,7 +9,6 @@ extension StyleListScreen {
         case "n":
             return newStyle(ctx)
         case "i":
-            // Read again on return, a failed import included: its copy is in the library.
             scanned = false
             return .push(ImportTypScreen())
         case "r":
@@ -38,6 +36,59 @@ extension StyleListScreen {
         return .none
     }
 
+    func restore(_ style: MapStyle, _ ctx: AppContext) {
+        guard let url = libraryFile(of: style) else { return }
+        do {
+            try TypLibrary.restore(url)
+            reload(ctx, select: url)
+            notice.say(t("%@ is back as it was imported", style.name))
+        } catch {
+            notice.say(error.localizedDescription, error: true)
+        }
+    }
+
+    func handleRename(_ key: KeyEvent, ctx: AppContext) -> Route {
+        switch name.handle(key) {
+        case .typing: break
+        case .quit: return .quit
+        case .cancelled: renaming = false
+        case .accepted(let wanted):
+            renaming = false
+            guard let style = filtered[safe: list.selected], let url = libraryFile(of: style) else { return .none }
+            let wasDefault = StyleCatalog.isID(ctx.settings.settings.defaultStyleID, of: style)
+            do {
+                let moved = try TypLibrary.rename(url, to: wanted)
+                reload(ctx, select: moved)
+                // The id follows the name, so the default and the profiles follow the id.
+                if let now = styles.first(where: { $0.typURL?.sameFile(as: moved) == true }), now.id != style.id {
+                    ctx.settings.update { settings in
+                        if wasDefault { settings.defaultStyleID = now.id }
+                        for at in settings.profiles.indices
+                        where StyleCatalog.isID(settings.profiles[at].choices.styleID, of: style) {
+                            settings.profiles[at].choices.styleID = now.id
+                        }
+                    }
+                }
+                notice.say(t("renamed to %@", moved.deletingPathExtension().lastPathComponent))
+            } catch {
+                notice.say(error.localizedDescription, error: true)
+            }
+        }
+        return .none
+    }
+
+    func handleConfirm(_ key: KeyEvent, style: MapStyle, ctx: AppContext) -> Route {
+        switch YesNo.answer(key) {
+        case .yes:
+            confirming = nil
+            delete(style, ctx)
+        case .no: confirming = nil
+        case .quit: return .quit
+        case nil: break
+        }
+        return .none
+    }
+
     private func beginRename(_ style: MapStyle) {
         guard libraryFile(of: style) != nil else {
             notice.say(t("only a style in your library can be renamed"), error: true)
@@ -48,12 +99,11 @@ extension StyleListScreen {
         notice.clear()
     }
 
-    /// A built-in is copied from its source; the copy lands in the library, editable.
     private func copyStyle(_ style: MapStyle, _ ctx: AppContext) {
         do {
             let copy: URL
-            if let shipped = StyleCatalog.shippedPalette(id: style.id) {
-                copy = try TypLibrary.adopt(source: try StyleCatalog.shippedTypText(of: shipped), named: style.name)
+            if let shipped = ShippedPalette.with(id: style.id) {
+                copy = try TypLibrary.adopt(source: try shipped.typText(), named: style.name)
             } else if let url = libraryFile(of: style) {
                 copy = try TypLibrary.duplicate(url)
             } else {
@@ -67,7 +117,6 @@ extension StyleListScreen {
         }
     }
 
-    /// Restoring throws real work away, so it asks first.
     private func beginRestore(_ style: MapStyle) {
         guard let url = libraryFile(of: style) else {
             notice.say(t("only a style in your library can be restored"), error: true)
@@ -97,68 +146,12 @@ extension StyleListScreen {
         )
     }
 
-    /// Rewrites the working copy from the binary kept at import.
-    func restore(_ style: MapStyle, _ ctx: AppContext) {
-        guard let url = libraryFile(of: style) else { return }
-        do {
-            try TypLibrary.restore(url)
-            reload(ctx, select: url)
-            notice.say(t("%@ is back as it was imported", style.name))
-        } catch {
-            notice.say(error.localizedDescription, error: true)
-        }
-    }
-
-    func handleRename(_ key: KeyEvent, ctx: AppContext) -> Route {
-        switch name.handle(key) {
-        case .typing: break
-        case .quit: return .quit
-        case .cancelled: renaming = false
-        case .accepted(let wanted):
-            renaming = false
-            guard let style = filtered[safe: list.selected], let url = libraryFile(of: style) else { return .none }
-            let wasDefault = StyleCatalog.names(ctx.settings.settings.defaultStyleID, style)
-            do {
-                let moved = try TypLibrary.rename(url, to: wanted)
-                reload(ctx, select: moved)
-                // The id follows the name, so the default setting and the profiles that
-                // build with it follow the id.
-                if let now = styles.first(where: { $0.typURL?.sameFile(as: moved) == true }), now.id != style.id {
-                    ctx.settings.update { settings in
-                        if wasDefault { settings.defaultStyleID = now.id }
-                        for at in settings.profiles.indices
-                        where StyleCatalog.names(settings.profiles[at].choices.styleID, style) {
-                            settings.profiles[at].choices.styleID = now.id
-                        }
-                    }
-                }
-                notice.say(t("renamed to %@", moved.deletingPathExtension().lastPathComponent))
-            } catch {
-                notice.say(error.localizedDescription, error: true)
-            }
-        }
-        return .none
-    }
-
-    func handleConfirm(_ key: KeyEvent, style: MapStyle, ctx: AppContext) -> Route {
-        switch YesNo.answer(key) {
-        case .yes:
-            confirming = nil
-            delete(style, ctx)
-        case .no: confirming = nil
-        case .quit: return .quit
-        case nil: break
-        }
-        return .none
-    }
-
-    /// Deleting the default moves the setting to another style and says which; the
-    /// profiles that build with it move with it, so none names a style that is gone.
+    /// The default and the profiles that build with it move to another style.
     private func delete(_ style: MapStyle, _ ctx: AppContext) {
         guard let url = libraryFile(of: style) else { return }
         let settings = ctx.settings.settings
-        let wasDefault = StyleCatalog.names(settings.defaultStyleID, style)
-        let users = settings.profiles.filter { StyleCatalog.names($0.choices.styleID, style) }.count
+        let wasDefault = StyleCatalog.isID(settings.defaultStyleID, of: style)
+        let users = settings.profiles.filter { StyleCatalog.isID($0.choices.styleID, of: style) }.count
         do {
             try TypLibrary.delete(url)
             reload(ctx)
@@ -177,7 +170,7 @@ extension StyleListScreen {
             ctx.settings.update { settings in
                 if wasDefault { settings.defaultStyleID = replacement.id }
                 for at in settings.profiles.indices
-                where StyleCatalog.names(settings.profiles[at].choices.styleID, style) {
+                where StyleCatalog.isID(settings.profiles[at].choices.styleID, of: style) {
                     settings.profiles[at].choices.styleID = replacement.id
                 }
             }
@@ -195,10 +188,9 @@ extension StyleListScreen {
 
     private func newStyle(_ ctx: AppContext) -> Route {
         do {
-            // The name becomes a file name, so it is not translated.
             let url = try TypLibrary.create(named: "new style")
             reload(ctx, select: url)
-            // By resolved path: a library behind a symlink yields two spellings.
+            // A library behind a symlink has 2 spellings.
             guard let style = styles.first(where: { $0.typURL?.sameFile(as: url) == true }) else { return .none }
             scanned = false
             return .push(StyleDetailScreen(style: style))

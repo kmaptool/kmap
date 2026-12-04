@@ -1,11 +1,9 @@
 import Foundation
 
-/// Which style holds each id where 2 names make 1 id, so a file added or removed later
-/// does not move a saved id to another style.
+/// Whose each id is where 2 names make 1, so a file added later does not take a saved one.
 enum StyleIDOwners {
     static var file: URL { Paths.root.appendingPathComponent("style-ids.json") }
 
-    /// What a style is told apart by: its TYP file, its folder, or its id.
     static func key(of style: MapStyle) -> String {
         if case .importedTYP(let url) = style.origin { return url.lastPathComponent }
         if case .customDirectory(let url) = style.origin { return url.lastPathComponent }
@@ -19,7 +17,7 @@ enum StyleIDOwners {
         return owners
     }
 
-    /// Records who holds each id now, numbered ones too; written only when that changed.
+    /// Written only when that changed.
     static func remember(_ styles: [MapStyle], was: [String: String]) {
         var owners: [String: String] = [:]
         for style in styles where style.origin != .builtin { owners[style.id] = key(of: style) }

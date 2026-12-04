@@ -1,39 +1,25 @@
 import Foundation
 
-/// Recovers a foreign map's code vocabulary as a reassignment sheet.
-///
-/// A compiled map keeps only codes, geometry and labels, on the 2.4 m Garmin grid. An
-/// element's vertex chain names the OSM way it was compiled from, whose tags give the
-/// rule line that should emit the foreign code. The output is a substitution sheet,
-/// applied per style at build time.
+/// Recovers what the codes of a foreign map mean. A compiled map keeps geometry on a grid of 2.4
+/// m, so the vertices of an element name the OSM way it was made from, and its tags the rule.
 enum StyleRecovery {
-    /// Codes kmap manufactures rather than reads: contours from the DEM, sea and the
-    /// background under it. No OSM way is their source, so no evidence can exist.
-    ///
-    /// The land polygon is deliberately NOT here. It rides on 0x27, and a borrowed
-    /// style that paints that number paints it over every acre of the map - the one
-    /// tried it as a construction hatch, and the whole country came out a building
-    /// site. Land is drawn only where their vocabulary leaves the number alone, which
-    /// is the same rule everything else follows.
+    /// kmap makes these without an OSM way: contours, the sea, the background. Not the land, as a
+    /// borrowed style may paint 0x27 as something else.
     static let generated: Set<String> = ["L20", "L21", "L22", "A32", "A4A", "A4B"]
 
-    /// The most cores the matching is spread over, and how many elements go by
-    /// between two looks at the progress and the cancellation.
     static let mostCores = 16
+    /// Elements between 2 looks at progress and cancellation.
     static let progressStride = 4096
 
-    /// Below this share of the map's data the extracts are too little of the map to tell
-    /// its style: rules it was never seen using would be judged on a few stray elements.
-    /// A count of elements is no measure: a small region of a large map holds plenty.
+    /// Less of the map's data is too little to tell its style. Not a count of elements: a small
+    /// region of a large map has plenty.
     static let leastShare = 0.25
-    /// Above this share of the map's data the ground counts as the whole map.
     static let wholeEnough = 0.9
-    /// A region is read for the codes it may settle from this many: the forecast was off
-    /// by up to 2 either way on the regions it was measured on.
+    /// The forecast was off by up to 2.
     static let worthARegion = 3
 
-    /// What can be refused before any reading: no map, no tiles in it, an extract named
-    /// that is not there or whose header puts it beside the map. Returns the map's frame.
+    /// What can be refused before the reading.
+    /// - Returns: the frame of the map.
     @discardableResult
     static func checkInputs(img: URL, extracts: [URL]) throws -> BBox {
         guard FileTools.exists(img) else { throw Trouble.noSuchMap(img) }
@@ -51,12 +37,8 @@ enum StyleRecovery {
         return frame
     }
 
-    /// The whole pipeline: dump, index, match, aggregate, derive.
-    ///
-    /// Cancellation is the task's: it kills the reader process, and the matching loop
-    /// checks between elements. `anyGround` goes on below `leastShare`, for when no more
-    /// ground can be had. `lookingForMore` reads the rest of the map too, for the codes
-    /// the ground left unsure: what a caller that can fetch more ground decides by.
+    /// `anyGround` goes on below `leastShare`, where no more can be had. `lookingForMore` reads
+    /// the rest of the map for the codes left unsure.
     static func run(
         img: URL,
         extracts explicit: [URL],
@@ -66,7 +48,7 @@ enum StyleRecovery {
         anyGround: Bool = false,
         lookingForMore: Bool = false
     ) async throws -> Report {
-        // The steps on GCD threads cannot see the task's cancellation: a flag carries it.
+        // The steps on GCD threads do not see the cancellation of the task.
         let stop = StopFlag()
         return try await withTaskCancellationHandler {
             try await running(
@@ -98,12 +80,9 @@ enum StyleRecovery {
         let frame = try checkInputs(img: img, extracts: explicit)
         report.frame = frame
 
-        // Where the map's data lies, not the ground its tiles span: a map of 2 distant
-        // regions has tiles stretched over the land between them.
         let drawn = RegionSuggestion.drawnGround(of: img)
         report.drawn = drawn
-        // Ground truth: the extracts handed in, or every cached extract the map draws on,
-        // each with its region's outline where the index knows it.
+        // The extracts given, or every cached one the map draws on.
         let extracts =
             explicit.isEmpty
             ? RegionSuggestion.cachedExtracts(drawnOn: drawn, index: RegionIndex.kept())
@@ -113,7 +92,7 @@ enum StyleRecovery {
 
         let (grounds, holders, wholeFrame) = try grounds(of: extracts, frame: frame, named: !explicit.isEmpty, log: log)
         let share = wholeFrame ? 1 : RegionSuggestion.share(of: drawn, on: holders)
-        // Before the map is read: a refusal costs seconds, not minutes of a large map.
+        // Before minutes of reading.
         if share < leastShare {
             guard anyGround else { throw Trouble.tooLittleGround(share: share) }
             log.warn(
@@ -141,7 +120,7 @@ enum StyleRecovery {
             )
         }
 
-        // The zoomed-out drawings too: a reserve's hatch may exist only there.
+        // The hatch of a reserve may be drawn only there.
         let coarse =
             (try? ElementDumper.dump(
                 img: img,
@@ -161,7 +140,7 @@ enum StyleRecovery {
         for extract in extracts { try await matcher.read(extract.file) }
         let evidence = matcher.finish()
         report.groundTags = matcher.groundTags
-        let claimants = StyleCatalog.claimingKeys(inRules: rulesDirectory ?? StyleCatalog.baseStyleDirectory)
+        let claimants = ClaimedBuildingPass.claimingKeys(in: RuleFiles(directory: rulesDirectory ?? StyleFolders.base))
         let layer = try ledger(evidence, into: &report, claimedBy: claimants, stop: stop)
         if let code = layer.code {
             log.append(
@@ -183,7 +162,6 @@ enum StyleRecovery {
             stop: stop
         )
         try Task.checkCancellation()
-        // A map read whole is left alone, however rare its objects are.
         if lookingForMore, !wholeFrame, share < wholeEnough {
             log.step("looking over the rest of the map for the codes not settled")
             let left = try remainder(of: img, off: grounds, outcomes: report.outcomes, rules: rules, stop: stop)
@@ -194,7 +172,7 @@ enum StyleRecovery {
             report.remainder = left
         }
         recoverStyle(from: img, into: &report, log: log, rulesDirectory: rulesDirectory)
-        // Asked last too: a caller writes what is returned.
+        // A caller writes what is returned.
         try Task.checkCancellation()
         return report
     }

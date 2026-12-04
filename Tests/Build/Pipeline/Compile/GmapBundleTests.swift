@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// The BaseCamp folder: what mkgmap is asked for, and how the folder it wrote is found.
 final class GmapBundleTests: XCTestCase {
     private var pipeline: BuildPipeline!
     private var scratch: URL!
@@ -39,8 +38,7 @@ final class GmapBundleTests: XCTestCase {
         pipeline = BuildPipeline(
             recipe: recipe,
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(settings: settings, toolchain: toolchain)
+            toolchain: toolchain
         )
     }
 
@@ -53,8 +51,6 @@ final class GmapBundleTests: XCTestCase {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
-
-    // MARK: The arguments
 
     func testTheGmapiRunNamesTheOverviewAndAsksForProfiles() {
         let options = pipeline.gmapOptions()
@@ -89,7 +85,7 @@ final class GmapBundleTests: XCTestCase {
         XCTAssertTrue(arguments.contains("--output-dir=\(scratch.path)"))
         XCTAssertTrue(arguments.contains("--show-profiles=1"))
         XCTAssertTrue(arguments.contains("--index"), "the search index is rebuilt over the finished tiles")
-        // Inputs go last, the TYP after them; a TYP that is not on disk is left out.
+        // A TYP that is not on disk is left out.
         XCTAssertEqual(arguments.suffix(3), [tiles[0].path, tiles[1].path, typ.path])
         let without = pipeline.combineArguments(
             java: java,
@@ -105,8 +101,7 @@ final class GmapBundleTests: XCTestCase {
         XCTAssertFalse(without.contains("--gmapi"))
     }
 
-    /// The compile alone builds no search index, which the packing run builds over every
-    /// tile anyway, and says each thing once.
+    /// The packing run builds it over every tile.
     func testTheCompileRunLeavesTheIndexToThePackingRun() throws {
         let options = try pipeline.mkgmapOptions(name: "here", outputDir: scratch, tileCount: 2, gmapsupp: false)
         XCTAssertFalse(options.contains("--index"))
@@ -116,8 +111,6 @@ final class GmapBundleTests: XCTestCase {
         XCTAssertTrue(packed.contains("--index"))
     }
 
-    /// House numbers are found only through address search: with no index they are left
-    /// out, whatever the recipe says.
     func testHouseNumbersGoWithTheIndexOnly() throws {
         var recipe = pipeline.recipe
         recipe.houseNumbers = true
@@ -128,19 +121,16 @@ final class GmapBundleTests: XCTestCase {
             let built = BuildPipeline(
                 recipe: recipe,
                 settings: settings,
-                toolchain: toolchain,
-                styles: StyleCatalog(settings: settings, toolchain: toolchain)
+                toolchain: toolchain
             )
             let options = try built.mkgmapOptions(name: "here", outputDir: scratch, tileCount: 2, gmapsupp: true)
             XCTAssertEqual(options.contains("--housenumbers"), index, "index \(index)")
         }
     }
 
-    /// mkgmap refuses an option its help does not list, even one its code reads, and
-    /// fails the whole build: every option kmap passes is one it lists.
+    /// mkgmap refuses an option its help does not list, even one its code reads.
     func testEveryOptionPassedIsOneMkgmapKnows() throws {
         var passed: [String] = []
-        // With the relief layer and summits too: their options are the newest.
         var relief = pipeline.recipe
         relief.demLayer = true
         relief.fixSummits = true
@@ -149,8 +139,7 @@ final class GmapBundleTests: XCTestCase {
         let withRelief = BuildPipeline(
             recipe: relief,
             settings: settings,
-            toolchain: toolchain,
-            styles: StyleCatalog(settings: settings, toolchain: toolchain)
+            toolchain: toolchain
         )
         for built in [pipeline!, withRelief] {
             for gmapsupp in [false, true] {
@@ -158,7 +147,6 @@ final class GmapBundleTests: XCTestCase {
             }
         }
         passed += pipeline.gmapOptions()
-        // The relief layer's own, its clipping outline written as a build writes it.
         Paths.ensure(withRelief.demPolygonFile.deletingLastPathComponent())
         try FileTools.write(Data(), to: withRelief.demPolygonFile)
         defer { FileTools.removeIfPresent(withRelief.demPolygonFile) }
@@ -180,8 +168,6 @@ final class GmapBundleTests: XCTestCase {
         XCTAssertEqual(names.subtracting(MkgmapOptionNames.known), [])
     }
 
-    // MARK: Finding what mkgmap wrote
-
     func testTheFolderIsFoundBesideTheIndexFiles() throws {
         _ = try folder("out/kmap 2026.09 6307.gmap")
         try FileTools.write(Data("x".utf8), to: scratch.appendingPathComponent("out/63070000.mdx"))
@@ -191,7 +177,6 @@ final class GmapBundleTests: XCTestCase {
         )
     }
 
-    /// mkgmap names the folder by the map's title, and a name may start with a dot.
     func testAFolderNamedFromADotIsFoundToo() throws {
         _ = try folder("out/.5 Lorem 2026.09 6307.gmap")
         XCTAssertEqual(
@@ -201,7 +186,7 @@ final class GmapBundleTests: XCTestCase {
     }
 
     func testTheFolderIsFoundInsideAWrapperToo() throws {
-        // Another mkgmap release wraps it in a .gmapi directory.
+        // As another mkgmap release does.
         _ = try folder("out/here.gmapi/here.gmap")
         XCTAssertEqual(
             BuildPipeline.gmapFolder(in: scratch.appendingPathComponent("out"))?.lastPathComponent,
@@ -218,8 +203,6 @@ final class GmapBundleTests: XCTestCase {
 }
 
 extension GmapBundleTests {
-    /// mkgmap splits --dem on commas: the cells go relative to where it runs, so a comma in
-    /// the work folder's path does not cut them in 2.
     func testTheDEMCellsGoRelativeToWhereMkgmapRuns() {
         let work = URL(fileURLWithPath: "/Volumes/Data/Maps, scratch/monaco", isDirectory: true)
         let cells = work.appendingPathComponent("dem-cells", isDirectory: true)

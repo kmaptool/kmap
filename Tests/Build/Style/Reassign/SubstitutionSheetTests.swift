@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// One reading of the sheet, for the build that applies it and the screen that lists it.
 final class SubstitutionSheetTests: XCTestCase {
     private let sheet = """
         # prose before anything
@@ -22,7 +21,7 @@ final class SubstitutionSheetTests: XCTestCase {
         """
 
     func testASheetSavedWithWindowsLineEndingsLosesNothing() {
-        // "Safe to edit by hand" includes an editor that writes CRLF.
+        // As an editor on Windows saves it.
         let crlf = sheet.replacingOccurrences(of: "\n", with: "\r\n")
         XCTAssertEqual(SubstitutionSheet.parse(crlf), SubstitutionSheet.parse(sheet))
         XCTAssertEqual(SubstitutionSheet.parse(crlf).count, 4)
@@ -43,8 +42,6 @@ final class SubstitutionSheetTests: XCTestCase {
     }
 
     func testTheListingIsTheApplication() throws {
-        // The screen and the build read the sheet through the same parser, so the entries
-        // listed are the ones applied.
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("kmap-sheet-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -58,16 +55,26 @@ final class SubstitutionSheetTests: XCTestCase {
             to: dir.appendingPathComponent("points")
         )
         try FileTools.write("highway=path [0x16 resolution 22]\n", to: dir.appendingPathComponent("lines"))
-        let result = try StyleCatalog.applySubstitutions(sheet, in: dir)
+        let result = try SubstitutionApply(sheet).apply(to: RuleFiles(directory: dir))
         XCTAssertEqual(result.applied, 3)
         XCTAssertEqual(result.missed.count, 1, "the two-line rule is not in this points file")
     }
 
-    func testLinesBeforeAnyFileHeaderAreNotAnEntry() {
+    func testLinesBeforeAnyFileHeaderAreAnEntryOfNoFile() {
         let stray = "- orphan [0x10 resolution 24]\n+ orphan [0x11 resolution 24]\n@@ points\n- a=b [0x10]\n"
         let entries = SubstitutionSheet.parse(stray)
         XCTAssertEqual(entries.map(\.file), ["", "points"])
-        // The applier skips what has no file to land in.
+        // The applier reports them.
         XCTAssertTrue(entries.contains { $0.file.isEmpty })
+    }
+
+    func testAnEntryIsFoundWithItsHeaderAndItsOwnLines() {
+        let lines = ["- x", "@@ points", "# a note", "- a", "- b", "+ c", "", "- d", "@@ lines", "- e", "+ f", "+ g"]
+        let found = SubstitutionSheet.located(in: lines)
+        XCTAssertEqual(found.map(\.entry), SubstitutionSheet.parse(lines.joined(separator: "\n")))
+        XCTAssertEqual(found.map(\.header), [nil, 1, 1, 8])
+        XCTAssertEqual(found.map(\.lines), [[0], [3, 4, 5], [7], [9, 10, 11]])
+        XCTAssertEqual(found.map(\.entry.old), [["x"], ["a", "b"], ["d"], ["e"]])
+        XCTAssertEqual(found.map(\.entry.new), [[], ["c"], [], ["f", "g"]])
     }
 }

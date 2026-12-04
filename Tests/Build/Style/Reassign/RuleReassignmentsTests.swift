@@ -2,9 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// Moving a rule onto a different Garmin type. A reassignment is an exact-line substitution
-/// against the installed mkgmap's rule set: a block that differs anywhere matches nothing and
-/// is reported missed, and a block matching twice moves both copies.
+/// A reassignment replaces an exact line: 1 that differs finds nothing, and 1 there twice moves
+/// both.
 final class RuleReassignmentsTests: XCTestCase {
     private var store: URL!
 
@@ -25,8 +24,6 @@ final class RuleReassignmentsTests: XCTestCase {
     ) -> RuleReassignment {
         RuleReassignment(file: file, raw: raw, fromCode: from, toCode: to, note: note)
     }
-
-    // MARK: What gets written
 
     func testASingleLineRuleIsRecordedAsItStandsAndWithItsNewType() throws {
         try RuleReassignments.add(
@@ -51,8 +48,6 @@ final class RuleReassignmentsTests: XCTestCase {
         )
     }
 
-    /// The resolution and anything after it are carried across untouched, so only the type
-    /// changes.
     func testWhatFollowsTheTypeInsideTheBracketsIsCarriedAcross() throws {
         try RuleReassignments.add(
             move("amenity=atm [0x2f06 resolution 24 continue]", from: 0x2f06, to: 0x2f01),
@@ -64,8 +59,7 @@ final class RuleReassignmentsTests: XCTestCase {
         )
     }
 
-    /// A rule written across two lines is substituted whole; the bracket line on its own is
-    /// not unique.
+    /// The line of the type is not unique on its own.
     func testATwoLineRuleIsRecordedWithBothOfItsLines() throws {
         let raw = "cuisine=chinese | cuisine=vietnamese\n    [0x2a04 resolution 22]"
         try RuleReassignments.add(move(raw, from: 0x2a04, to: 0x2a02), to: store)
@@ -85,12 +79,10 @@ final class RuleReassignmentsTests: XCTestCase {
                 "    [0x2a02 resolution 22]"
             ]
         )
-        // The second line's indentation is part of the exact match.
+        // The indentation is part of the match.
         XCTAssertTrue(entry.new[1].hasPrefix("    "))
     }
 
-    /// Only the type bracket changes: matching the bare number could hit a resolution with
-    /// the same digits.
     func testOnlyTheTypeIsSwappedAndNotSomethingThatLooksLikeIt() throws {
         try RuleReassignments.add(
             move(
@@ -123,8 +115,6 @@ final class RuleReassignmentsTests: XCTestCase {
         )
     }
 
-    // MARK: The file it produces
-
     func testTheFileIsInTheSameFormKmapAppliesItsOwnSubstitutionsFrom() throws {
         try RuleReassignments.add(
             move(
@@ -147,16 +137,13 @@ final class RuleReassignmentsTests: XCTestCase {
         XCTAssertEqual(RuleReassignments.entries(in: store).count, 2)
     }
 
-    /// Two substitutions on the same line conflict: the first applies and the second reports
-    /// itself missed, so the second is refused.
+    /// The second would find nothing.
     func testTheSameRuleCannotBeMovedTwice() throws {
         let rule = move("a=1 [0x01 resolution 24]", from: 1, to: 2)
         try RuleReassignments.add(rule, to: store)
         XCTAssertThrowsError(try RuleReassignments.add(rule, to: store))
         XCTAssertEqual(RuleReassignments.entries(in: store).count, 1)
     }
-
-    // MARK: Undoing
 
     func testRemovingOnePutsThatRuleBackAndLeavesTheOthers() throws {
         try RuleReassignments.add(move("a=1 [0x01 resolution 24]", from: 1, to: 2), to: store)
@@ -191,17 +178,16 @@ final class RuleReassignmentsTests: XCTestCase {
         XCTAssertEqual(RuleReassignments.text(in: store), "")
     }
 
-    // MARK: Actually applying to a rule set
-
-    /// Performs the substitution exactly as `StyleCatalog` does: the recorded `-` text must
-    /// be found verbatim, and the rest of the file is left alone.
-    private func apply(_ entry: RuleReassignments.Entry, to text: String) -> String? {
-        let old = entry.old.joined(separator: "\n")
-        guard text.contains(old) else { return nil }
-        return text.replacingOccurrences(
-            of: old,
-            with: entry.new.joined(separator: "\n")
+    /// Nil where the rule was not found as it is.
+    private func applied(to text: String) throws -> String? {
+        let files = RuleFiles(
+            directory: FileManager.default.temporaryDirectory.appendingPathComponent("applied-\(UUID().uuidString)")
         )
+        try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        try files.write(text, to: "points")
+        let outcome = try SubstitutionApply(RuleReassignments.text(in: store)).apply(to: files)
+        return outcome.applied == 1 && outcome.missed.isEmpty ? files.text("points") : nil
     }
 
     func testTheRecordedTextIsFoundInTheRuleFileAndSwapsOnlyThatRule() throws {
@@ -220,7 +206,6 @@ final class RuleReassignmentsTests: XCTestCase {
             encoding: .utf8
         )
 
-        // The rule is taken from the index, as the screen does, rather than retyped.
         let index = try XCTUnwrap(RuleSetIndex.read(styleDirectory: dir))
         let bank = try XCTUnwrap(
             index.meaning(.point, 0x2f06)?.rules
@@ -231,9 +216,8 @@ final class RuleReassignmentsTests: XCTestCase {
             move(bank.raw, from: 0x2f06, to: 0x2f01, note: "banks apart from cash machines"),
             to: store
         )
-        let entry = try XCTUnwrap(RuleReassignments.entries(in: store).first)
 
-        let after = try XCTUnwrap(apply(entry, to: points), "the recorded text was not found")
+        let after = try XCTUnwrap(try applied(to: points), "the recorded text was not found")
         XCTAssertTrue(after.contains("amenity=bank [0x2f01 resolution 24]"), after)
         XCTAssertTrue(
             after.contains("amenity=atm [0x2f06 resolution 24 continue]"),
@@ -267,12 +251,7 @@ final class RuleReassignmentsTests: XCTestCase {
         let chinese = try XCTUnwrap(index.meaning(.point, 0x2a04)?.rules.first)
         try RuleReassignments.add(move(chinese.raw, from: 0x2a04, to: 0x2a02), to: store)
 
-        let after = try XCTUnwrap(
-            apply(
-                try XCTUnwrap(RuleReassignments.entries(in: store).first),
-                to: points
-            )
-        )
+        let after = try XCTUnwrap(try applied(to: points))
         XCTAssertTrue(after.contains("cuisine=chinese | cuisine=vietnamese\n    [0x2a02"), after)
         XCTAssertTrue(
             after.contains("amenity=restaurant & cuisine!=*\n    [0x2a00 resolution 22]"),
@@ -280,12 +259,9 @@ final class RuleReassignmentsTests: XCTestCase {
         )
     }
 
-    /// Against the rule set a build uses: a reassignment built from the index occurs exactly
-    /// once in the file it came from.
     func testAReassignmentBuiltFromTheRealRuleSetMatchesTheRealFile() throws {
-        let dir = StyleCatalog.baseStyleDirectory
+        let dir = try RealBaseStyle.preparedDirectory()
         let points = dir.appendingPathComponent("points")
-        try XCTSkipUnless(FileTools.exists(points), "no materialized style — build once first")
 
         let text = try String(contentsOf: points, encoding: .utf8)
         let index = try XCTUnwrap(RuleSetIndex.read(styleDirectory: dir))
@@ -298,13 +274,13 @@ final class RuleReassignmentsTests: XCTestCase {
         let entry = try XCTUnwrap(RuleReassignments.entries(in: store).first)
 
         XCTAssertEqual(
-            RuleSetIndex.occurrences(
+            RuleText.occurrences(
                 of: entry.old.joined(separator: "\n"),
                 in: text
             ),
             1
         )
-        let after = try XCTUnwrap(apply(entry, to: text))
+        let after = try XCTUnwrap(try applied(to: text))
         XCTAssertNotEqual(after, text)
         XCTAssertEqual(
             after.components(separatedBy: "\n").count,
@@ -313,10 +289,6 @@ final class RuleReassignmentsTests: XCTestCase {
         )
     }
 
-    // MARK: The materialized style's identity
-
-    /// The fingerprint enters the materialized style's identity, so a build cannot reuse a
-    /// style made before the reassignment.
     func testTheFingerprintChangesWithTheContents() throws {
         XCTAssertEqual(RuleReassignments.fingerprint(in: store), "")
 
@@ -334,18 +306,15 @@ final class RuleReassignmentsTests: XCTestCase {
         XCTAssertEqual(RuleReassignments.fingerprint(in: store), before)
     }
 
-    /// A reassignment to a different target stamps a different identity, so a build cannot
-    /// reuse the style made for the first.
     func testMovingToADifferentTypeGivesADifferentFingerprint() throws {
         try RuleReassignments.add(move("a=1 [0x01 resolution 24]", from: 1, to: 2), to: store)
         let toTwo = RuleReassignments.fingerprint(in: store)
 
-        try RuleReassignments.removeAll(at: store)
+        try FileManager.default.removeItem(at: store)
         try RuleReassignments.add(move("a=1 [0x01 resolution 24]", from: 1, to: 3), to: store)
         XCTAssertNotEqual(RuleReassignments.fingerprint(in: store), toTwo)
     }
 
-    /// The file is the user's to annotate: undoing 1 entry leaves every comment.
     func testUndoingOneLeavesTheCommentsWritten() throws {
         try RuleReassignments.add(move("shop=car_wrecker [0x2f0a resolution 24]", from: 0x2f0a, to: 0x2f03), to: store)
         try RuleReassignments.add(move("shop=bicycle [0x2f13 resolution 24]", from: 0x2f13, to: 0x2f03), to: store)
@@ -361,7 +330,6 @@ final class RuleReassignmentsTests: XCTestCase {
         XCTAssertEqual(RuleReassignments.entries(in: store).map(\.old), [["shop=bicycle [0x2f13 resolution 24]"]])
     }
 
-    /// A block written by hand can hold several entries: undoing one leaves the others.
     func testUndoingOneOfABlocksEntriesLeavesTheOthers() throws {
         let text =
             "# my reassignments"
@@ -378,8 +346,6 @@ final class RuleReassignmentsTests: XCTestCase {
         XCTAssertEqual(RuleReassignments.entries(in: store), [entries[1]])
     }
 
-    /// Undoing the last one leaves the file and what the user wrote in it: an empty
-    /// store is one with no entries, not one with no file.
     func testUndoingTheLastOneLeavesTheCommentsWritten() throws {
         try RuleReassignments.add(move("shop=bicycle [0x2f13 resolution 24]", from: 0x2f13, to: 0x2f03), to: store)
         try FileTools.write(RuleReassignments.text(in: store) + "# my own note, kept\n", to: store)
@@ -391,7 +357,6 @@ final class RuleReassignmentsTests: XCTestCase {
         XCTAssertTrue(RuleReassignments.text(in: store).contains("# my own note, kept"))
     }
 
-    /// A file a Windows editor saved keeps its line ends through an add and an undo.
     func testWindowsLineEndsStayWindowsLineEnds() throws {
         try FileTools.write(
             "# mine\r\n@@ points\r\n- a=1 [0x01 resolution 24]\r\n+ a=1 [0x02 resolution 24]\r\n",
@@ -399,15 +364,17 @@ final class RuleReassignmentsTests: XCTestCase {
         )
         try RuleReassignments.add(move("b=2 [0x03 resolution 24]", from: 3, to: 4), to: store)
         XCTAssertEqual(RuleReassignments.entries(in: store).count, 2)
+        func assertWindowsLineEnds() throws {
+            let text = String(decoding: try Data(contentsOf: store), as: UTF8.self)
+            XCTAssertFalse(text.replacingOccurrences(of: "\r\n", with: "").contains("\n"), "no bare line end")
+            XCTAssertTrue(text.hasSuffix("\r\n"))
+        }
+        try assertWindowsLineEnds()
         try RuleReassignments.remove(try XCTUnwrap(RuleReassignments.entries(in: store).first), from: store)
-
-        let bytes = try Data(contentsOf: store)
-        let text = String(decoding: bytes, as: UTF8.self)
-        XCTAssertFalse(text.replacingOccurrences(of: "\r\n", with: "").contains("\n"), "no bare line end")
+        try assertWindowsLineEnds()
         XCTAssertEqual(RuleReassignments.entries(in: store).map(\.old), [["b=2 [0x03 resolution 24]"]])
     }
 
-    /// A file that is not UTF-8 is refused, not read as empty and written over.
     func testAFileThatIsNotUTF8IsLeftAsItIs() throws {
         let bytes: [UInt8] = Array("# mine\n@@ points\n- a=\"".utf8) + [0xE9] + Array("\" [0x01 resolution 24]\n".utf8)
         try Data(bytes).write(to: store)

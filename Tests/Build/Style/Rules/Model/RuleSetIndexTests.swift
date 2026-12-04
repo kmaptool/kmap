@@ -2,12 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// Reading the meaning of a Garmin type code back out of the rule set.
-///
-/// A dropped rule does not fail loudly: it under-reports what a code means, and the style
-/// editor then offers a replacement type on bad information.
+/// A dropped rule fails in silence: the style editor would offer a type on bad information.
 final class RuleSetIndexTests: XCTestCase {
-    /// Writes rule files into a throwaway directory and indexes them.
     private func index(
         points: String = "",
         lines: String = "",
@@ -37,16 +33,13 @@ final class RuleSetIndexTests: XCTestCase {
         return try XCTUnwrap(result, "nothing parsed", file: file, line: line)
     }
 
-    // MARK: The two rule shapes
-
     func testARuleWrittenOnOneLineIsFiledUnderTheCodeItEmits() throws {
         let index = try index(points: "amenity=bank [0x2f06 resolution 24]\n")
         let meaning = try XCTUnwrap(index.meaning(.point, 0x2f06))
         XCTAssertEqual(meaning.tags, ["amenity=bank"])
     }
 
-    /// mkgmap's restaurant block puts the condition on one line and the type on the next;
-    /// attributing those to an empty condition loses the meaning of the codes they emit.
+    /// As the restaurant block of mkgmap.
     func testAConditionOnTheLineAboveItsTypeIsStillItsCondition() throws {
         let index = try index(
             points: """
@@ -63,7 +56,6 @@ final class RuleSetIndexTests: XCTestCase {
         )
     }
 
-    /// An action block alone on the line is a continuation, not a new condition.
     func testAnActionBlockDoesNotBecomeTheCondition() throws {
         let index = try index(
             points: """
@@ -74,8 +66,7 @@ final class RuleSetIndexTests: XCTestCase {
         XCTAssertEqual(index.meaning(.point, 0x2f12)?.tags, ["amenity=cafe"])
     }
 
-    /// Contours are written across three lines with the action block between the condition
-    /// and the type; the block must not replace the condition.
+    /// As the contours are written.
     func testAnActionBlockBetweenAConditionAndItsTypeDoesNotEraseTheCondition() throws {
         let index = try index(
             lines: """
@@ -90,7 +81,6 @@ final class RuleSetIndexTests: XCTestCase {
         )
     }
 
-    /// A condition left hanging on `|` is finished by the next line, not replaced by it.
     func testAConditionBrokenAcrossLinesIsJoinedRatherThanTruncated() throws {
         let index = try index(
             points: """
@@ -101,7 +91,10 @@ final class RuleSetIndexTests: XCTestCase {
         XCTAssertEqual(index.meaning(.point, 0x2e02)?.tags, ["shop=bakery", "shop=organic"])
     }
 
-    // MARK: What must not be counted
+    func testEveryLineOfALongConditionIsKept() throws {
+        let index = try index(points: "shop=a |\n    shop=b |\n    shop=c\n    {name 'x'} [0x2e02 resolution 24]")
+        XCTAssertEqual(index.meaning(.point, 0x2e02)?.tags, ["shop=a", "shop=b", "shop=c"])
+    }
 
     func testTheFinalizerSectionEmitsNothing() throws {
         let index = try index(
@@ -129,8 +122,6 @@ final class RuleSetIndexTests: XCTestCase {
         XCTAssertNotNil(index.meaning(.point, 0x2f07))
     }
 
-    /// The hide feature comments the type off the end of a rule, so a trailing comment is
-    /// never part of the condition.
     func testATrailingCommentIsNotPartOfTheCondition() throws {
         let index = try index(
             points:
@@ -139,10 +130,7 @@ final class RuleSetIndexTests: XCTestCase {
         XCTAssertEqual(index.meaning(.point, 0x2f06)?.conditions, ["amenity=bank"])
     }
 
-    // MARK: Includes
-
-    /// Contours reach the map through `include 'inc/contour_lines'`, so a reader that stops
-    /// at the top-level file finds no contour types.
+    /// As the contours come.
     func testAnIncludedFileContributesItsTypes() throws {
         let index = try index(
             lines: "include 'inc/contour_lines';\nhighway=path [0x16 resolution 22]\n",
@@ -155,9 +143,6 @@ final class RuleSetIndexTests: XCTestCase {
         XCTAssertNotNil(index.meaning(.line, 0x20), "contour types come in through the include")
     }
 
-    // MARK: Tags
-
-    /// One code may carry several meanings; every condition reaching it contributes its tags.
     func testOneCodeCarriesEveryTagThatReachesIt() throws {
         let index = try index(
             points: """
@@ -171,59 +156,6 @@ final class RuleSetIndexTests: XCTestCase {
         XCTAssertEqual(meaning.conditions.count, 3)
     }
 
-    /// A wildcard is a weaker meaning, not a non-meaning: a mop-up rule may be the only one
-    /// reaching its code.
-    func testAMopUpWildcardIsTheMeaningWhenNothingConcreteIsNamed() {
-        XCTAssertEqual(RuleSetIndex.distillTags(from: ["man_made=* & area!=no"]), ["man_made=*"])
-    }
-
-    /// A key that only qualifies the rule, such as `name=*`, says the thing is named rather
-    /// than what it is.
-    func testAKeyThatOnlyQualifiesTheRuleIsNotAMeaning() {
-        XCTAssertEqual(RuleSetIndex.distillTags(from: ["shop=* & name=*"]), ["shop=*"])
-        XCTAssertEqual(
-            RuleSetIndex.distillTags(from: ["highway=path & oneway=yes"]),
-            ["highway=path"]
-        )
-    }
-
-    func testAWildcardGivesWayToAConcreteValueInTheSameCondition() {
-        // `name=*` qualifies the rule; `leisure=park` is what the thing is.
-        XCTAssertEqual(RuleSetIndex.distillTags(from: ["leisure=park & name=*"]), ["leisure=park"])
-    }
-
-    func testANegationIsNotAMeaning() {
-        // `cuisine!=*` says which restaurants the rule does NOT cover.
-        XCTAssertEqual(
-            RuleSetIndex.distillTags(from: ["amenity=restaurant & cuisine!=*"]),
-            ["amenity=restaurant"]
-        )
-    }
-
-    func testInternalKeysAreNotMeanings() {
-        // `kmap:on` is written onto nodes by kmap's own pass; it describes the rule's
-        // context, not the object.
-        XCTAssertEqual(
-            RuleSetIndex.distillTags(from: ["barrier=gate & kmap:on=fence"]),
-            ["barrier=gate"]
-        )
-        XCTAssertEqual(
-            RuleSetIndex.distillTags(from: ["highway=motorway & mkgmap:fast_road=yes"]),
-            ["highway=motorway"]
-        )
-    }
-
-    func testTheSameTagReachingACodeTwiceIsListedOnce() {
-        XCTAssertEqual(
-            RuleSetIndex.distillTags(from: ["shop=car", "shop=car & service=repair"]),
-            ["shop=car", "service=repair"]
-        )
-    }
-
-    // MARK: The exact text a reassignment substitutes on
-
-    /// A reassignment substitutes on the rule's text, so the recorded text must be what the
-    /// file holds, spacing and all; the bracket line on its own is not unique.
     func testARuleKeepsTheExactTextItHasInTheFile() throws {
         let text = "amenity=bank [0x2f06 resolution 24]\n"
         let index = try index(points: text)
@@ -255,8 +187,7 @@ final class RuleSetIndexTests: XCTestCase {
         XCTAssertTrue(rule.raw.contains("conv:m=>ft"), "the action block is part of the rule")
     }
 
-    /// The tail carries the resolution and anything after it; dropping it would change the
-    /// zoom a feature appears at as well as its type.
+    /// It has the zoom.
     func testTheTailAfterTheCodeIsKept() throws {
         let index = try index(
             points:
@@ -268,78 +199,57 @@ final class RuleSetIndexTests: XCTestCase {
         )
     }
 
-    // MARK: Formatting
-
     func testACodeIsWrittenTheWayTheRuleFilesWriteIt() {
         XCTAssertEqual(TypeMeaning.hex(0x16), "0x16")
         XCTAssertEqual(TypeMeaning.hex(0x2f06), "0x2f06")
     }
 
-    // MARK: Against the real thing
-
-    /// mkgmap's rule set as materialized on this machine. Skipped where there is none: it is
-    /// unpacked from mkgmap.jar on the first build.
     func testTheMaterializedStyleParsesIntoTheTypesTheMapActuallyUses() throws {
-        let dir = StyleCatalog.baseStyleDirectory
-        try XCTSkipUnless(
-            FileTools.exists(dir.appendingPathComponent("points")),
-            "no materialized style — run a build first"
-        )
+        let dir = try RealBaseStyle.preparedDirectory()
         let index = try XCTUnwrap(RuleSetIndex.read(styleDirectory: dir))
 
-        // Loose bounds: the rule set travels with the installed mkgmap, so an exact figure
-        // would fail on upgrade.
         XCTAssertGreaterThan(index.codes(.point).count, 100)
         XCTAssertGreaterThan(index.codes(.line).count, 30)
         XCTAssertGreaterThan(index.codes(.polygon).count, 40)
 
-        // Spot checks on codes whose meaning is settled and documented in the TYP source.
         XCTAssertEqual(index.meaning(.point, 0x2a00)?.tags.first, "amenity=restaurant")
         XCTAssertTrue(
             index.meaning(.line, 0x20)?.tags.isEmpty == false,
             "contour lines must come through the include"
         )
 
-        // Every code must carry at least one readable meaning.
-        for meaning in index.all {
+        for meaning in index.byKind.values.flatMap(\.values) {
             XCTAssertFalse(
                 meaning.conditions.isEmpty,
-                "\(meaning.kind) \(meaning.hex) has no rule text"
+                "\(meaning.kind) \(TypeMeaning.hex(meaning.code)) has no rule text"
             )
         }
     }
 
-    /// Every rule's recorded text must occur in the file it came from, and occur once: a
-    /// span that is not found substitutes nothing, and one found twice moves both copies.
     func testEveryRuleSpanIsFoundExactlyOnceInItsOwnFile() throws {
-        let dir = StyleCatalog.baseStyleDirectory
-        try XCTSkipUnless(
-            FileTools.exists(dir.appendingPathComponent("points")),
-            "no materialized style — run a build first"
-        )
+        let dir = try RealBaseStyle.preparedDirectory()
         let index = try XCTUnwrap(RuleSetIndex.read(styleDirectory: dir))
 
         for kind in MapElementKind.allCases {
             let url = dir.appendingPathComponent(kind.ruleFile)
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
 
-            for meaning in index.all where meaning.kind == kind {
+            for meaning in index.byKind[kind, default: [:]].values {
                 for rule in meaning.rules {
-                    // Contours arrive through an include, so their text is in another file.
+                    // Contours are in an include.
                     guard text.contains(rule.condition) else { continue }
-                    let found = RuleSetIndex.occurrences(of: rule.raw, in: text)
+                    let found = RuleText.occurrences(of: rule.raw, in: text)
                     XCTAssertGreaterThan(
                         found,
                         0,
-                        "\(kind) \(meaning.hex): span not found in "
+                        "\(kind) \(TypeMeaning.hex(meaning.code)): span not found in "
                             + kind.ruleFile
                     )
-                    // kmap's protected-area block re-adds a rule mkgmap's style already has;
-                    // a reassignment refuses such a duplicate rather than moving both.
+                    // A reassignment refuses a rule that is there twice.
                     if found > 1 {
                         XCTAssertTrue(
                             rule.raw.contains("nature_reserve"),
-                            "\(kind) \(meaning.hex): unexpected duplicate — "
+                            "\(kind) \(TypeMeaning.hex(meaning.code)): unexpected duplicate — "
                                 + truncate(rule.raw, to: 70)
                         )
                     }

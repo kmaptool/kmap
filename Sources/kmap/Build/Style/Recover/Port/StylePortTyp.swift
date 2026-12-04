@@ -1,32 +1,26 @@
 import Foundation
 
-/// The TYP of a ported look: their drawings on kmap's numbers, over a ground of its own
-/// where their style paints none.
+/// The TYP of a ported look: their drawings on kmap's numbers.
 extension StylePort {
-    /// The ground where their style paints none: kmap's own paper and sea, so the land
-    /// is drawn at all. A polygon missing from the draw order is not drawn, and on a
-    /// fenix an undrawn land goes black. The night pair is the one the reference TYP settled
-    /// on a fenix: a grey that is unmistakably not water.
+    /// The ground where their style paints none: a fenix draws land without a fill black.
     static let paper = "#F4F4F0"
     static let paperAtNight = "#40403D"
     static let seaBlue = "#50A8F8"
     static let seaBlueAtNight = "#004C90"
 
-    /// Whether their style is drawn for night too: most of its painted lines and
-    /// polygons carry night colours. The ground supplied for it then carries them as
-    /// well, and a day-only style gets a day-only ground, or the two would clash.
+    /// Mid-grey.
+    static let darkBelow = 0.5
+
+    /// Most of the lines and polygons it paints have night colours. The ground follows, or the 2
+    /// would clash.
     static func paintsNight(_ typ: TypSource) -> Bool {
         let painted = typ.sections.filter { $0.kind != .point && $0.xpm != nil }
         guard !painted.isEmpty else { return false }
         return painted.filter { !$0.colourSlots.night.isEmpty }.count * 2 > painted.count
     }
 
-    /// Below this brightness a fill is dark: mid-grey.
-    static let darkBelow = 0.5
-
-    /// Whether their day is dark: a TYP has no night-only mode, so a style made for
-    /// the dark carries its dark colours in the day slot, and a paper ground under it
-    /// would show as light holes. Most of the polygon fills darker than mid-grey.
+    /// A style made for the dark has its dark colours by day, as a TYP has no night-only mode, and
+    /// light paper would show as holes.
     static func drawsDark(_ typ: TypSource) -> Bool {
         let fills = typ.sections.filter { $0.kind == .polygon }
             .compactMap { $0.xpm?.dominantColour ?? $0.xpm?.colours.first ?? nil }
@@ -34,8 +28,7 @@ extension StylePort {
         return fills.filter { brightness(of: $0) < darkBelow }.count * 2 > fills.count
     }
 
-    /// Perceived brightness of `#RRGGBB`, its alpha left out; 0 black to 1 white, and 1 for
-    /// anything unreadable.
+    /// 0 black to 1 white, alpha left out, and 1 for anything unreadable.
     static func brightness(of colour: String) -> Double {
         let hex = colour.hasPrefix("#") ? String(colour.dropFirst()) : colour
         guard hex.count == 6 || hex.count == 8, let value = Int(hex.prefix(6), radix: 16) else { return 1 }
@@ -44,8 +37,6 @@ extension StylePort {
         return (0.299 * r + 0.587 * g + 0.114 * b) / 255
     }
 
-    /// The TYP source that carries their drawings on our numbers: each section is
-    /// their block verbatim, with the type line rewritten to ours.
     static func typ(
         from theirs: TypSource,
         ported: [Ported],
@@ -56,7 +47,7 @@ extension StylePort {
         twinsAs: [(ours: Int, meaning: String, as: Int)] = []
     ) -> String {
         let markedEnds = ported.contains {
-            $0.kind == .point && $0.ours == StyleCatalog.ferrataEndCode && theirs.section(.point, $0.theirs) != nil
+            $0.kind == .point && $0.ours == FerrataEndPass.code && theirs.section(.point, $0.theirs) != nil
         }
         var out = header(
             familyID: familyID,
@@ -73,8 +64,7 @@ extension StylePort {
             uniquingKeysWith: { a, _ in a }
         )
 
-        // The ground's numbers are written above; a second section for one would leave
-        // which picture the device takes to chance.
+        // 2 sections for 1 number would leave the picture to chance.
         for port in ported where !Self.landsOnGround(port) {
             guard let section = theirs.section(port.kind, port.theirs) else { continue }
             out.append(
@@ -93,8 +83,7 @@ extension StylePort {
                 )
             )
             out.append("")
-            // Above the ground: their own level, moved up by the two the background and
-            // the land keep to themselves.
+            // Their levels, above the 2 of the background and the land.
             if port.kind == .polygon, let level = theirOrder[port.theirs] {
                 drawOrder.append((port.ours, level + 3))
             }
@@ -110,8 +99,7 @@ extension StylePort {
         return out.joined(separator: "\n") + "\n"
     }
 
-    /// The id block, and the notes the build reads: what is left to the receiver and
-    /// which roads are drawn as another number's road.
+    /// The id block, and the notes the build reads.
     private static func header(
         familyID: Int?,
         productID: Int?,
@@ -120,12 +108,11 @@ extension StylePort {
         twinsAs: [(ours: Int, meaning: String, as: Int)]
     ) -> [String] {
         var out: [String] = []
-        // First, or the compiler reads the file in the platform's charset and gives up
-        // on the first Cyrillic label. Not for labels kept in their page's bytes.
+        // First, or the compiler stops at the first Cyrillic label. Not for labels kept in the
+        // bytes of their page.
         if !TypSource.keptByteForByte(codePage: codePage) { out.append("; -*- coding: UTF-8 -*-") }
         out.append("; ported by kmap: the pictures of a borrowed style, on kmap's numbers")
-        // Read by the build, ignored by the compiler: this file is written against our
-        // numbers, so a number it leaves unpainted is meant to draw nothing.
+        // A number left unpainted is meant to draw nothing.
         out.append("; " + Self.forOurNumbers)
         out.append("[_id]")
         if let familyID { out.append("FID=\(familyID)") }
@@ -133,8 +120,7 @@ extension StylePort {
         if let codePage { out.append("CodePage=\(codePage)") }
         out.append("[end]")
         out.append("")
-        // What their map leaves to the receiver stays a rule of ours, unpainted on
-        // purpose: the receiver draws it, as it does on theirs.
+        // Unpainted on purpose, as on their map.
         for kind in MapElementKind.allCases {
             guard let codes = unstyled[kind], !codes.isEmpty else { continue }
             let listed = codes.sorted().map { String(format: "0x%02x", $0) }.joined(separator: " ")
@@ -144,7 +130,7 @@ extension StylePort {
             )
         }
         if !unstyled.isEmpty { out.append("") }
-        // Read by the build's road twins: a road meaning drawn as another number's road.
+        // For the road twins.
         for twin in twinsAs {
             out.append("; \(Self.twinAs) \(TypeMeaning.hex(twin.ours)) \(twin.meaning) \(TypeMeaning.hex(twin.as))")
         }
@@ -152,12 +138,10 @@ extension StylePort {
         return out
     }
 
-    /// The ground the map stands on, theirs where they paint one, and its draw order.
     private static func ground(from theirs: TypSource) -> (lines: [String], drawOrder: [(code: Int, level: Int)]) {
         var out: [String] = []
         var drawOrder: [(code: Int, level: Int)] = []
-        // The ground the map stands on. No OSM way is its source, so no evidence pairs
-        // it; both sides get it from mkgmap, and the number is the shared name.
+        // mkgmap makes it and no OSM way is its source, so no evidence pairs it.
         for (kind, ours, theirsCode) in Self.generatedTypes {
             if let section = theirs.section(kind, theirsCode) {
                 out.append(
@@ -172,7 +156,7 @@ extension StylePort {
                     )
                 )
             } else if kind == .polygon {
-                // Their style leaves the ground to the device; ours must not.
+                // Theirs may be left to the device, ours not.
                 let sea = ours == Self.seaCode
                 let night = Self.paintsNight(theirs)
                 let dark = Self.drawsDark(theirs)
@@ -194,9 +178,7 @@ extension StylePort {
                 continue
             }
             out.append("")
-            // The order kmap's own palettes keep. Sharing a level is no order at all:
-            // mkgmap writes shapes by descending area, and on a fenix the land loses to
-            // the background and the map goes black.
+            // On 1 level the land loses to the background on a fenix, and the map goes black.
             if kind == .polygon {
                 // 0 the background alone, 1 the land and the overview's land, 2 the sea.
                 let level = ours == Self.backgroundCode ? 0 : (ours == Self.seaCode ? 2 : 1)
@@ -206,8 +188,7 @@ extension StylePort {
         return (out, drawOrder)
     }
 
-    /// The block drawn at a width of its own: only `LineWidth=` changes, and only
-    /// downward - a bitmap's thickness is the picture itself and is left alone.
+    /// Only `LineWidth=` changes, and only down. The width of a bitmap is the picture.
     private static func narrowed(_ block: [String], to width: Int?) -> [String] {
         guard let width else { return block }
         return block.map { line in
@@ -218,8 +199,7 @@ extension StylePort {
         }
     }
 
-    /// Their block with the type lines rewritten to our number; a point's low byte is
-    /// its subtype, written on a line of its own.
+    /// The low byte of a point is its subtype, on a line of its own.
     private static func renumbered(
         _ block: ArraySlice<String>,
         to code: Int,
@@ -239,8 +219,7 @@ extension StylePort {
                 out.append(line)
             }
         }
-        // A point whose block never said SubType still needs one, a low byte of 0 too:
-        // without it `Type=0x2a` reads as the number 0x2a, not 0x2a00.
+        // Without it `Type=0x2a` is 0x2a, not 0x2a00.
         if kind == .point, !wroteSubtype,
             let at = out.firstIndex(where: { TypSource.sets("Type", $0) })
         {
@@ -249,14 +228,13 @@ extension StylePort {
         return out
     }
 
-    /// The ends of a via ferrata where their map has no picture for them, not even a
-    /// climber: the reference TYP's anchor square, so the place is there to tap.
+    /// The square of the reference TYP, so the place can be tapped.
     private static func ferrataEndSquare(cyrillic: Bool) -> [String] {
         let square = [
             "aaaaaaaaa", "abbbbbbba", "abbbbbbba", "abbaaabba", "abbaaabba", "abbaaabba",
             "abbbbbbba", "abbbbbbba", "aaaaaaaaa"
         ].map { "\"" + $0 + "\"" }
-        let code = StyleCatalog.ferrataEndCode
+        let code = FerrataEndPass.code
         var out = ["[_point]", String(format: "Type=0x%02x", code >> 8), String(format: "SubType=0x%02x", code & 0xff)]
         out += ["DayXpm=\"9 9 2 1\"", "\"a c #F8FCF8\"", "\"b c #6E6A66\""] + square
         out.append("String=0x00,Via ferrata")

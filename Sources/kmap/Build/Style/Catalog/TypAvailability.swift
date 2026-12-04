@@ -1,12 +1,9 @@
 import Foundation
 
-/// How a style's TYP can be got at.
 enum TypAvailability: Equatable {
-    /// An mkgmap `.txt` TYP: readable, and editable in place.
+    /// A `.txt`, which can be edited.
     case source
-    /// A compiled `.typ`. Its identity can be read; its contents need a decoder of kmap's
-    /// own, since mkgmap compiles in one direction only.
+    /// A `.typ`, of which kmap reads the identity.
     case binary
-    /// The style draws with whatever the device decides.
     case none
 }

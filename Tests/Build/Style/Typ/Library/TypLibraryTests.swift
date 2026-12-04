@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Covers importing a third-party TYP into the library.
-///
-/// Nothing outside the library is written to: a TYP on a mounted drive, or inside a
-/// container, is copied first. Every test works in a throwaway folder.
+/// Nothing outside the library is written to.
 final class TypLibraryTests: XCTestCase {
     private var folder: URL!
 
@@ -19,8 +16,7 @@ final class TypLibraryTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// A file with a readable TYP header. Only the identity is real; the body is padding,
-    /// which is all `TypInfo` and the importer look at.
+    /// Only the header is real.
     private func makeTyp(named name: String, family: Int, product: Int = 1) throws -> URL {
         var bytes = [UInt8](repeating: 0, count: 0x60)
         bytes[0] = 0x5B  // header length, low byte
@@ -36,13 +32,7 @@ final class TypLibraryTests: XCTestCase {
 
     private func library() -> URL { folder.appendingPathComponent("library", isDirectory: true) }
 
-    // MARK: Copying
-
-    // MARK: Looking around the machine
-
-    /// A Garmin folder laid out here: the scan finds the TYPs within 3 levels, and leaves
-    /// a `.gmap` bundle and kmap's own build output alone. Windows lists a folder in
-    /// reverse, so a skipped folder comes first there, and the ones after it still count.
+    /// Windows lists a folder in reverse, so a skipped one comes first there.
     func testTheScanFindsTheTypsAndSkipsBundlesAndKmapsOwnOutput() throws {
         let garmin = folder.appendingPathComponent("Garmin", isDirectory: true)
         for dir in ["Garmin/maps", "Garmin/old.gmap", "Garmin/built", "Garmin/a/b/c"] {
@@ -60,14 +50,12 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(found.map(\.familyID), [1538, 1535])
     }
 
-    /// A test run has no business with the machine's drives: by default it looks nowhere.
     func testATestRunSearchesNoDriveUnlessTold() {
         XCTAssertTrue(TypLibrary.defaultSearchRoots.isEmpty)
         XCTAssertTrue(TypLibrary.discover(excluding: nil).isEmpty)
     }
 
     func testTheRootsAreDirectoriesThatExistAndNothingElse() {
-        // Mount points per platform, each appended with "Garmin" and tested for existence.
         for root in TypLibrary.searchRoots() {
             XCTAssertTrue(FileTools.exists(root), root.nativePath)
             XCTAssertEqual(root.lastPathComponent, "Garmin")
@@ -90,8 +78,7 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), before, "the original must be untouched")
     }
 
-    /// The binary is kept beside the source it produced, since the source is a
-    /// reconstruction and the original still builds where the decoder refused an element.
+    /// The source is a reconstruction.
     func testTheOriginalBinaryIsKeptButNotListedAsASecondStyle() throws {
         let result = try TypLibrary.take(
             at: try makeTyp(named: "borrowed.typ", family: 1535),
@@ -101,15 +88,13 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertTrue(FileTools.exists(kept))
         XCTAssertEqual(kept.pathExtension, "typ")
 
-        // One import, one style: the originals folder is a subfolder, and listing skips it.
         XCTAssertEqual(
             TypLibrary.contents(in: library()).map(\.lastPathComponent),
             [result.url.lastPathComponent]
         )
     }
 
-    /// A source in a code page, as TYPViewer saves one, comes in as UTF-8 saying so:
-    /// mkgmap then reads the library copy as kmap does.
+    /// As TYPViewer saves one.
     func testATypSourceInACodePageComesInAsUTF8() throws {
         var bytes = Array("[_id]\nFID=6324\nCodePage=1251\n[end]\n[_point]\nType=0x2f00\nString=0x04,".utf8)
         bytes += CodePage.encode("Родник", codePage: 1251) ?? []
@@ -122,7 +107,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertTrue(text.contains("Родник"))
     }
 
-    /// A TYP source is copied verbatim: nothing to decompile, no original to keep.
     func testATypSourceIsCopiedAsItIs() throws {
         let text = "; a hand-written TYP\n[_id]\nFID=6324\nProductCode=1\nCodePage=1252\n[end]\n"
         let file = folder.appendingPathComponent("mine.txt")
@@ -154,13 +138,11 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(landed.lastPathComponent, "style-1535.txt")
     }
 
-    /// A file already in the library may carry edits, so re-importing its original must
-    /// not overwrite it.
+    /// The first may have been edited.
     func testImportingTwiceKeepsBothRatherThanOverwritingTheFirst() throws {
         let source = try makeTyp(named: "borrowed.typ", family: 1535)
         let first = try TypLibrary.take(at: source, into: library()).url
 
-        // Stands in for an edit made after importing.
         try FileTools.write(Data("edited by hand".utf8), to: first)
 
         let second = try TypLibrary.take(at: source, into: library()).url
@@ -173,8 +155,6 @@ final class TypLibraryTests: XCTestCase {
         )
         XCTAssertEqual(TypLibrary.contents(in: library()).count, 2)
     }
-
-    // MARK: What comes back out
 
     func testTheLibraryListsTypsAndSourcesAndNothingElse() throws {
         let library = self.library()
@@ -191,8 +171,6 @@ final class TypLibraryTests: XCTestCase {
     func testAMissingLibraryIsEmptyRatherThanAnError() {
         XCTAssertEqual(TypLibrary.contents(in: folder.appendingPathComponent("nope")), [])
     }
-
-    // MARK: Refusing what is not a TYP
 
     func testAFileThatIsNeitherTypNorImgIsRefused() throws {
         let rubbish = folder.appendingPathComponent("notes.md")
@@ -211,8 +189,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(TypLibrary.contents(in: library()), [])
     }
 
-    // MARK: Writing, and refusing to
-
     func testEditedSourceIsWrittenBackOverTheLibraryFile() throws {
         let library = self.library()
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
@@ -229,8 +205,7 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertFalse(FileTools.exists(stranger))
     }
 
-    /// The materialized style directory is rebuilt from mkgmap on every version change, so
-    /// anything written there is undone.
+    /// It is made again on every version change.
     func testTheMaterializedStyleDirectoryIsNotSomewhereKmapWrites() {
         XCTAssertFalse(
             TypLibrary.mayWrite(
@@ -240,7 +215,7 @@ final class TypLibraryTests: XCTestCase {
         )
         XCTAssertFalse(
             TypLibrary.mayWrite(
-                to: StyleCatalog.baseStyleDirectory
+                to: StyleFolders.base
                     .appendingPathComponent("points")
             )
         )
@@ -255,8 +230,6 @@ final class TypLibraryTests: XCTestCase {
         )
     }
 
-    /// A subfolder is not the library: a path that merely starts with the library's path
-    /// must be refused.
     func testASubfolderOfTheLibraryIsNotTheLibrary() {
         XCTAssertFalse(
             TypLibrary.mayWrite(
@@ -265,8 +238,6 @@ final class TypLibraryTests: XCTestCase {
             )
         )
     }
-
-    // MARK: Adopting a style that cannot be edited where it lies
 
     func testAdoptingWritesAnEditableSourceIntoTheLibrary() throws {
         let landed = try TypLibrary.adopt(
@@ -286,8 +257,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "a")
     }
 
-    // MARK: Managing what is in it
-
     func testDeletingTakesTheFileAndTheOriginalKeptBesideIt() throws {
         let result = try TypLibrary.take(
             at: try makeTyp(named: "borrowed.typ", family: 1535),
@@ -306,7 +275,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(TypLibrary.contents(in: library()), [])
     }
 
-    /// A delete goes through the same guard as a write.
     func testDeletingSomethingOutsideTheLibraryIsRefused() throws {
         let stranger = try makeTyp(named: "theirs.typ", family: 1)
         XCTAssertThrowsError(try TypLibrary.delete(stranger, library: library()))
@@ -328,7 +296,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertFalse(FileTools.exists(landed))
     }
 
-    /// The kept binary follows its source, so a later delete still finds the pair.
     func testRenamingBringsTheKeptOriginalWithIt() throws {
         let result = try TypLibrary.take(
             at: try makeTyp(named: "borrowed.typ", family: 1535),
@@ -350,7 +317,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(TypLibrary.contents(in: library()).count, 2)
     }
 
-    /// Its own name, in any case, leaves it where it is: not `alpha-2`.
     func testRenamingToItsOwnNameKeepsIt() throws {
         let url = try TypLibrary.create(named: "alpha", into: library())
         XCTAssertEqual(try TypLibrary.rename(url, to: "alpha", library: library()), url)
@@ -364,9 +330,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertTrue(FileTools.exists(url))
     }
 
-    // MARK: Starting from nothing
-
-    /// A new style carries no sections: a type with no section is left to the receiver.
     func testANewStyleIsValidAndEmpty() throws {
         let url = try TypLibrary.create(
             named: "From Scratch",
@@ -381,8 +344,7 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(url.pathExtension, "txt")
     }
 
-    /// A draw-order block is present from the start: a polygon added later is not drawn
-    /// without an entry in one.
+    /// A polygon added later is not drawn without an entry in one.
     func testANewStyleHasSomewhereToPutADrawOrderEntry() throws {
         let url = try TypLibrary.create(named: "scratch", into: library())
         let text = try String(contentsOf: url, encoding: .utf8)
@@ -396,16 +358,11 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(TypLibrary.contents(in: library()).count, 2)
     }
 
-    // MARK: Where it looks
-
-    /// The library is the destination, never a source: as a search root it would offer
-    /// every file in it back for importing into itself.
+    /// It would offer every file for importing into itself.
     func testTheLibraryIsNotOneOfThePlacesSearchedForImports() {
         let roots = TypLibrary.searchRoots().map(\.standardizedFileURL.path)
         XCTAssertFalse(roots.contains(TypLibrary.directory.standardizedFileURL.path))
     }
-
-    // MARK: What was taken, and when
 
     func testAnImportIsWrittenDownWithWhereItCameFrom() throws {
         let library = self.library()
@@ -442,7 +399,7 @@ final class TypLibraryTests: XCTestCase {
     }
 
     func testTheLogIsNotAStyle() {
-        // The log lives in the library folder, which is listed as styles.
+        // The folder of the log is listed as styles.
         XCTAssertFalse(
             ["typ", "txt"].contains(
                 TypLibrary.importLog().pathExtension.lowercased()
@@ -450,13 +407,10 @@ final class TypLibraryTests: XCTestCase {
         )
     }
 
-    // MARK: Telling one TYP from another
-
-    /// A family id is not an identity: one product ships several TYPs under one family.
+    /// 1 product has several TYPs under 1 family.
     func testTwoTypsOfTheSameFamilyAreNotTheSameFile() throws {
         let one = try makeTyp(named: "style_1.typ", family: 1540)
         let two = try makeTyp(named: "style_2.typ", family: 1540)
-        // Same identity, different bytes.
         var bytes = try Data(contentsOf: two)
         bytes[0x50] = 0x7F
         try FileTools.write(bytes, to: two)
@@ -485,7 +439,6 @@ final class TypLibraryTests: XCTestCase {
 
         let held = TypLibrary.held(in: library)
 
-        // The file that was imported: held exactly, and the library entry is named.
         let same = TypCandidate(
             url: taken,
             isEmbedded: false,
@@ -501,7 +454,6 @@ final class TypLibraryTests: XCTestCase {
         }
         XCTAssertTrue(name.contains("taken"))
 
-        // Another TYP of the same product: the weaker claim only.
         let sibling = try makeTyp(named: "sibling.typ", family: 1540, product: 1)
         var bytes = try Data(contentsOf: sibling)
         bytes[0x50] = 0x11
@@ -518,7 +470,6 @@ final class TypLibraryTests: XCTestCase {
         )
         XCTAssertEqual(TypLibrary.holding(of: other, in: held), .family)
 
-        // Something else entirely.
         let stranger = TypCandidate(
             url: taken,
             isEmbedded: false,
@@ -554,10 +505,6 @@ final class TypLibraryTests: XCTestCase {
         )
     }
 
-    // MARK: A second copy of the same product
-
-    /// A second import of the same file lands beside the first under a dated name, since
-    /// the copy already in the library may carry edits.
     func testASecondImportIsDatedRatherThanNumbered() throws {
         let library = self.library()
         let source = try makeTyp(named: "sample_style.typ", family: 3332)
@@ -593,7 +540,7 @@ final class TypLibraryTests: XCTestCase {
         _ = try TypLibrary.take(at: source, into: library, on: day)
         let second = try TypLibrary.take(at: source, into: library, on: day)
 
-        // The kept binary is named after its entry, which is how a held file is found.
+        // A held file is found by that name.
         guard let original = second.original else {
             return XCTFail("a compiled import keeps its original")
         }
@@ -611,8 +558,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertNotEqual(taken.fingerprint, 0)
     }
 
-    // MARK: Copying and going back
-
     func testADuplicateIsADatedCopyWithItsOriginalBeside() throws {
         let library = self.library()
         let source = try makeTyp(named: "sample.typ", family: 3332)
@@ -629,7 +574,6 @@ final class TypLibraryTests: XCTestCase {
             "edited by hand",
             "a copy is of what is there, edits and all"
         )
-        // A copy needs an original of its own to be restorable.
         XCTAssertNotNil(TypLibrary.original(of: copy, library: library))
     }
 
@@ -642,8 +586,7 @@ final class TypLibraryTests: XCTestCase {
         try FileTools.write("ruined", to: taken.url)
         try TypLibrary.restore(taken.url, library: library)
 
-        // Everything but the header, which names the file it was decompiled from: the
-        // source file at import, the kept copy here.
+        // The header names the file it was decompiled from.
         func body(_ text: String) -> [String] {
             Array(
                 text.split(separator: "\n", omittingEmptySubsequences: false)
@@ -675,9 +618,7 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertTrue(FileTools.exists(outside), "and it is still there")
     }
 
-    // MARK: The map a style came out of
-
-    /// A Garmin container by its signature only: `DSKIMG` at 0x10 is all `isImg` reads.
+    /// `isImg` reads `DSKIMG` at 0x10 and nothing else.
     private func makeImg(named name: String) throws -> URL {
         var bytes = [UInt8](repeating: 0, count: 0x40)
         for (i, b) in Array("DSKIMG".utf8).enumerated() { bytes[0x10 + i] = b }
@@ -686,7 +627,6 @@ final class TypLibraryTests: XCTestCase {
         return url
     }
 
-    /// The import log is what remembers which map a TYP was taken from.
     func testTheMapAStyleWasTakenFromIsReadBackFromTheLog() throws {
         let img = try makeImg(named: "source-map.img")
         let entry = folder.appendingPathComponent("source-map-1520.txt")
@@ -700,7 +640,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(TypLibrary.importedSource(of: entry, library: folder), img)
     }
 
-    /// Log lines exist in two shapes, with and without the fingerprint column; both answer.
     func testTheOlderLogShapeWithoutAFingerprintStillAnswers() throws {
         let img = try makeImg(named: "old.img")
         let entry = folder.appendingPathComponent("old-style.txt")
@@ -720,15 +659,13 @@ final class TypLibraryTests: XCTestCase {
             "the drive it named is not there"
         )
 
-        // A TYP taken on its own: the source is a .typ, so there is no map to read.
         let lone = try makeTyp(named: "lone.typ", family: 1)
         let loneEntry = folder.appendingPathComponent("lone-1.txt")
         TypLibrary.recordImport(from: lone, to: loneEntry, note: "rights", in: folder)
         XCTAssertNil(TypLibrary.importedSource(of: loneEntry, library: folder))
     }
 
-    /// A rename takes the map along; a delete forgets it, so a style later taking the
-    /// name does not offer to recover from another's map.
+    /// A later style of the name would be recovered from another's map.
     func testTheMapFollowsARenameAndGoesWithADelete() throws {
         let img = try makeImg(named: "taken.img")
         let entry = try TypLibrary.create(named: "taken", into: folder)
@@ -754,8 +691,7 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(TypLibrary.importedSource(of: entry, library: folder), second)
     }
 
-    /// `Foo Bar.typ` is the style `foo-bar`: a new `foo-bar.txt` would take that id, and a
-    /// profile that saved it would build the newcomer.
+    /// `Foo Bar.typ` is the style `foo-bar`, which a profile may hold.
     func testANameIsTakenByAFileWhoseIdItWouldShare() throws {
         let library = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(
             "kmap-lib-\(UUID().uuidString)"
@@ -764,13 +700,13 @@ final class TypLibraryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: library) }
         try FileTools.write("x", to: library.appendingPathComponent("Foo Bar.typ"))
         XCTAssertEqual(TypLibrary.freeName("foo-bar", extension: "txt", in: library).lastPathComponent, "foo-bar-2.txt")
-        // 2 files of 1 id hand out `foo-bar-2`, which a profile may hold.
+        // A profile may hold `foo-bar-2`.
         try FileTools.write("x", to: library.appendingPathComponent("foo-bar.txt"))
         XCTAssertEqual(TypLibrary.freeName("foo-bar", extension: "txt", in: library).lastPathComponent, "foo-bar-3.txt")
         XCTAssertEqual(TypLibrary.freeName("other", extension: "txt", in: library).lastPathComponent, "other.txt")
     }
 
-    /// A `.typ` and a `.txt` of 1 name would be 1 style, and share 1 kept original.
+    /// They would be 1 style and share 1 original.
     func testANameIsTakenWhicheverTheExtension() throws {
         let library = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(
             "kmap-lib-\(UUID().uuidString)"
@@ -788,7 +724,6 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertNotNil(TypLibrary.original(of: library.appendingPathComponent("base.txt"), library: library))
     }
 
-    /// An edit saved over a file with Windows line ends keeps them.
     func testASaveKeepsWindowsLineEnds() throws {
         let library = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(
             "kmap-lib-\(UUID().uuidString)"
@@ -801,7 +736,7 @@ final class TypLibraryTests: XCTestCase {
         XCTAssertEqual(String(decoding: try Data(contentsOf: url), as: UTF8.self), "[_id]\r\nFID=2\r\n[end]\r\n")
     }
 
-    /// A Baltic file kept byte for byte refuses a Cyrillic label rather than saving `?`.
+    /// Saved, it would be `?`.
     func testASaveThePageCannotHoldIsRefusedAndTheFileKept() throws {
         let library = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(
             "kmap-lib-\(UUID().uuidString)"
