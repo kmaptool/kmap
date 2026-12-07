@@ -1,54 +1,42 @@
 import Foundation
 
-/// Which elevation sources one build asked for, read from the recipe.
+/// In the order tried: the first to answer wins.
+struct ElevationSources: Sendable {
+    let ids: [String]
 
-extension BuildPipeline {
-    /// The sources kmap reads itself that this build asked for, in the order asked.
-    /// Matched by whole id, never by prefix.
-    var directSources: [any DEMSource] {
-        demSourceList.compactMap(DEMSources.named)
-    }
-
-    /// The sources the recipe names, in the order it names them, which is the order they
-    /// are tried in: the first to answer wins.
-    var demSourceList: [String] {
-        recipe.demSources.lowercased()
-            .split(separator: ",")
+    init(_ list: String) {
+        ids = list.lowercased().split(separator: ",")
             .map { CopernicusDEM.canonicalSourceID($0.trimmingCharacters(in: .whitespaces)) }
             .filter { !$0.isEmpty }
     }
 
-    /// Viewfinder resolutions asked for, in the order asked.
-    var viewfinderResolutions: [Int] {
-        demSourceList.compactMap { source in
-            guard source.hasPrefix("view"), let resolution = Int(source.dropFirst(4)),
-                resolution == 1 || resolution == 3
-            else { return nil }
-            return resolution
-        }
-    }
-
-    /// The `.hgt` directories of the sources listed before this one. A cell one of them
-    /// already converted needs no coarser copy: the DEM and the contours take the first
-    /// directory holding a cell, so a copy fetched anyway would never be read. This is
-    /// what makes the source list a chain — `copernicus1,copernicus3` fetches GLO-30
-    /// where it exists and GLO-90 only over its gaps.
-    func earlierSourceDirectories(before source: String) -> [URL] {
-        var out: [URL] = []
-        for id in demSourceList {
-            if id == source { break }
+    var steps: [ElevationFetchSource] {
+        var steps: [ElevationFetchSource] = []
+        for id in ids {
             if let source = DEMSources.named(id) {
-                out.append(source.cacheDirectory)
-            } else if id.hasPrefix("view"), let resolution = Int(id.dropFirst(4)) {
-                out.append(ViewfinderDEM.cacheDirectory(resolution))
+                steps.append(.direct(source))
+            } else if let resolution = Self.viewfinderResolution(id), resolution == 1 || resolution == 3 {
+                if case .viewfinder(let run)? = steps.last {
+                    steps[steps.count - 1] = .viewfinder(run + [resolution])
+                } else {
+                    steps.append(.viewfinder([resolution]))
+                }
             }
         }
-        return out
+        return steps
     }
 
-    /// Whether a source listed before this one already holds the cell.
-    func cellSettledEarlier(_ directories: [URL], lat: Int, lon: Int) -> Bool {
-        let name = "\(HGTName.of(lat: lat, lon: lon)).hgt"
-        return directories.contains { FileTools.exists($0.appendingPathComponent(name)) }
+    func left(_ cells: [(lat: Int, lon: Int)], to source: String) -> [(lat: Int, lon: Int)] {
+        let earlier = ids.prefix { $0 != source }.compactMap { id in
+            DEMSources.named(id)?.cacheDirectory ?? Self.viewfinderResolution(id).map(ViewfinderDEM.cacheDirectory)
+        }
+        return cells.filter { cell in
+            let name = "\(HGTName.of(lat: cell.lat, lon: cell.lon)).hgt"
+            return !earlier.contains { FileTools.exists($0.appendingPathComponent(name)) }
+        }
+    }
+
+    private static func viewfinderResolution(_ id: String) -> Int? {
+        id.hasPrefix("view") ? Int(id.dropFirst(4)) : nil
     }
 }

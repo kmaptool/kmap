@@ -28,6 +28,27 @@ extension Toolchain {
         log.ok("\(pack.file.lastPathComponent) ready — \(Fmt.bytes(FileTools.size(of: pack.file)))")
     }
 
+    /// Installs the mkgmap release kmap knows, `Toolchain.mkgmapRelease`.
+    /// - Parameter checkingUse: off for the patch a build renews before its first mkgmap
+    ///   run: the build's own hold on the tools would refuse it.
+    func installMkgmap(
+        log: Log,
+        runner: ProcessRunner,
+        progress: InstallProgress? = nil,
+        checkingUse: Bool = true
+    ) async throws {
+        try await installJarBundle(
+            Toolchain.mkgmapRelease,
+            jarName: "mkgmap.jar",
+            destination: Paths.tools.appendingPathComponent("mkgmap", isDirectory: true),
+            keeping: [Toolchain.patchedMkgmapName],
+            checkingUse: checkingUse,
+            log: log,
+            progress: progress
+        )
+        WarmStartFiles.forgetAll(for: Paths.tools.appendingPathComponent("mkgmap/mkgmap.jar"))
+    }
+
     /// Downloads a pinned mkgmap.org.uk zip, checks it, finds the jar inside it, and
     /// installs it plus its lib/.
     private func installJarBundle(
@@ -114,26 +135,5 @@ extension Toolchain {
             return url
         }
         return nil
-    }
-
-    /// Installs the mkgmap release kmap knows, `Toolchain.mkgmapRelease`.
-    /// - Parameter checkingUse: off for the patch a build renews before its first mkgmap
-    ///   run: the build's own hold on the tools would refuse it.
-    func installMkgmap(
-        log: Log,
-        runner: ProcessRunner,
-        progress: InstallProgress? = nil,
-        checkingUse: Bool = true
-    ) async throws {
-        try await installJarBundle(
-            Toolchain.mkgmapRelease,
-            jarName: "mkgmap.jar",
-            destination: Paths.tools.appendingPathComponent("mkgmap", isDirectory: true),
-            keeping: [Toolchain.patchedMkgmapName],
-            checkingUse: checkingUse,
-            log: log,
-            progress: progress
-        )
-        JavaWarmStart.forgetAll(for: Paths.tools.appendingPathComponent("mkgmap/mkgmap.jar"))
     }
 }

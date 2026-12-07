@@ -69,9 +69,9 @@ extension Toolchain {
                 ) {
                     line in log.output(line)
                 }
-            } catch ProcessRunner.RunError.cancelled {
+            } catch ProcessRunError.cancelled {
                 // A stop, not a list that would not refresh.
-                throw ProcessRunner.RunError.cancelled
+                throw ProcessRunError.cancelled
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

@@ -3,46 +3,15 @@ import XCTest
 @testable import kmap
 
 final class TileSplitterTests: SplitTestCase {
-    private struct Objects {
-        var nodes: [Int64: MapPoint] = [:]
-        var ways: [Int64: [Int64]] = [:]
-        var relations: [Int64: PBFWriter.Relation] = [:]
-    }
-
-    private func splitter(
-        _ input: URL,
-        into name: String,
-        areas: [TileArea]? = nil,
-        maxNodes: Int = 1_000_000,
-        leastTiles: Int = 1,
-        shapeOverlap: Int32 = TileOverlap.shape,
-        mapID: Int = 63050001,
-        progress: ProgressReport = .silent,
-        shouldStop: @escaping () -> Bool = { false }
-    ) throws -> TileSplitter {
-        let out = path(name)
-        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        return TileSplitter(
-            options: SplitOptions(
-                inputs: [input],
-                outputDirectory: out,
-                mapID: mapID,
-                maxNodes: maxNodes,
-                leastTiles: leastTiles,
-                leastNodesPerTile: 1,
-                description: "test",
-                areas: areas,
-                shapeOverlap: shapeOverlap
-            ),
-            progress: progress,
-            shouldStop: shouldStop
-        ) { _ in }
+    private var grid: [TileArea] {
+        let side = MapUnits.grain * 8
+        return (0..<9).map { area($0 / 3 * side, $0 % 3 * side, ($0 / 3 + 1) * side, ($0 % 3 + 1) * side) }
     }
 
     func testTileNumbersRunOnFromTheOneGiven() throws {
         let input = try extract("ids.osm.pbf", nodes: [(1, 100), (2, 3000)])
         let result = try splitter(input, into: "ids", areas: sideBySide).run()
-        XCTAssertEqual(result.tiles.map(\.mapID), ["63050001", "63050002"])
+        XCTAssertEqual(result.map(\.mapID), ["63050001", "63050002"])
     }
 
     func testAnExtractWithNoNodesIsRefusedRatherThanSplitIntoNothing() throws {
@@ -68,7 +37,6 @@ final class TileSplitterTests: SplitTestCase {
 
     func testAStopAskedForLaterStillEndsTheSplit() throws {
         let input = try extract("later.osm.pbf", nodes: [(id: 1, lon: 100), (id: 2, lon: 3000)])
-        // At the first block read.
         let reached = Locked(0.0)
         let splitter = try splitter(
             input,
@@ -102,10 +70,10 @@ final class TileSplitterTests: SplitTestCase {
     func testTheAreasItCutsAreTakenBack() throws {
         let input = try nodeFile("edge.osm.pbf", [(1...20).map { (Int64($0), 10, $0 % 2 == 0 ? 180 : 179.5) }])
         let cut = try splitter(input, into: "cut").run()
-        XCTAssertGreaterThan(cut.tiles.map(\.area.maxLon).max() ?? 0, MapUnits.halfCircle)
-        let again = try splitter(input, into: "again", areas: cut.tiles.map(\.area)).run()
-        XCTAssertEqual(again.tiles.map(\.area), cut.tiles.map(\.area))
-        XCTAssertEqual(again.tiles.map(\.nodes), cut.tiles.map(\.nodes))
+        XCTAssertGreaterThan(cut.map(\.area.maxLon).max() ?? 0, MapUnits.halfCircle)
+        let again = try splitter(input, into: "again", areas: cut.map(\.area)).run()
+        XCTAssertEqual(again.map(\.area), cut.map(\.area))
+        XCTAssertEqual(again.map(\.nodes), cut.map(\.nodes))
     }
 
     func testAreasOffTheGridAreMovedOntoIt() throws {
@@ -114,12 +82,12 @@ final class TileSplitterTests: SplitTestCase {
             area(0, 0, scaled(4096), scaled(2048) + 5), area(0, scaled(2048) + 5, scaled(4096), scaled(4096) - 9)
         ]
         let result = try splitter(input, into: "off", areas: off).run()
-        XCTAssertEqual(result.tiles.map(\.area), sideBySide)
-        XCTAssertEqual(result.tiles.map(\.nodes), [1, 1])
+        XCTAssertEqual(result.map(\.area), sideBySide)
+        XCTAssertEqual(result.map(\.nodes), [1, 1])
     }
 
-    /// A ring of 2 ways across tiles 0 and 1 of a row of 3 that ends 1000 units short of tile 2,
-    /// and a wood just past the border of tiles 0 and 1.
+    /// A ring of 2 ways across tiles 0 and 1 of a row of 3, ending 1000 units short of tile 2, and
+    /// a wood just past the border of tiles 0 and 1.
     func testTheOverlapGivenReachesTheNodesAndTheRings() throws {
         let side = MapUnits.grain * 8
         let row = (0..<3).map { area(0, Int32($0) * side, side, Int32($0 + 1) * side) }
@@ -149,8 +117,8 @@ final class TileSplitterTests: SplitTestCase {
         try writer.finish()
         for (overlap, wood, ring) in [(0, [1], [0, 1]), (2048, [0, 1], [0, 1, 2])] as [(Int32, [Int], [Int])] {
             let name = "overlap-\(overlap)"
-            let tiles = try splitter(url, into: name, areas: row, shapeOverlap: overlap).run().tiles.map { tile in
-                var reader = TileReader()
+            let tiles = try splitter(url, into: name, areas: row, shapeOverlap: overlap).run().map { tile in
+                var reader = TileContentsReader()
                 try PBFReader(url: path(name).appendingPathComponent("\(tile.mapID).osm.pbf")).read(into: &reader)
                 return reader.tile
             }
@@ -161,8 +129,8 @@ final class TileSplitterTests: SplitTestCase {
 
     func testAsManyTilesAreCutAsAreWanted() throws {
         let input = try extract("many.osm.pbf", nodes: (1...400).map { (Int64($0), Int32($0 * 10)) })
-        XCTAssertEqual(try splitter(input, into: "one").run().tiles.count, 1)
-        XCTAssertGreaterThanOrEqual(try splitter(input, into: "four", leastTiles: 4).run().tiles.count, 4)
+        XCTAssertEqual(try splitter(input, into: "one").run().count, 1)
+        XCTAssertGreaterThanOrEqual(try splitter(input, into: "four", leastTiles: 4).run().count, 4)
     }
 
     func testMoreTilesThanNumbersAreRefusedOnceTheyAreCounted() throws {
@@ -186,7 +154,6 @@ final class TileSplitterTests: SplitTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path("sparse").path), [])
     }
 
-    /// 2 regions with an ocean between them, on 1 latitude.
     func testNoTileReachesOverTheGroundBetweenFarRegions() throws {
         func region(_ name: String, at lon: Double, ids: ClosedRange<Int64>) throws -> URL {
             let url = path(name)
@@ -217,7 +184,7 @@ final class TileSplitterTests: SplitTestCase {
                     leastNodesPerTile: 1,
                     description: ""
                 )
-            ) { _ in }.run().tiles
+            ) { _ in }.run()
             XCTAssertTrue(count.contains(tiles.count), "\(tiles.count) tiles")
             XCTAssertEqual(tiles.reduce(0) { $0 + $1.nodes }, 400)
             for tile in tiles {
@@ -232,7 +199,7 @@ final class TileSplitterTests: SplitTestCase {
 
     func testAreasItCutsOnARoundCoordinateAreNudged() throws {
         let cells = (0..<64).map { (id: Int64($0 + 1), lat: degrees(1000), lon: degrees(Int32($0) * 2048 + 1000)) }
-        let cut = try splitter(nodeFile("even.osm.pbf", [cells]), into: "even", maxNodes: 32).run().tiles.map(\.area)
+        let cut = try splitter(nodeFile("even.osm.pbf", [cells]), into: "even", maxNodes: 32).run().map(\.area)
         XCTAssertEqual(cut, [area(0, 0, 2048, 33 * 2048), area(0, 33 * 2048, 2048, 64 * 2048)])
     }
 
@@ -240,17 +207,17 @@ final class TileSplitterTests: SplitTestCase {
         let round = Int32(1 << 16)
         let input = try nodeFile("round.osm.pbf", [[(1, degrees(1000), degrees(1000))]])
         let halves = [area(0, 0, 2048 * 8, round), area(0, round, 2048 * 8, round * 2)]
-        let cut = try splitter(input, into: "round", areas: halves).run().tiles.map(\.area)
+        let cut = try splitter(input, into: "round", areas: halves).run().map(\.area)
         XCTAssertEqual(cut, BoundaryNudge.offPowersOfTwo(halves))
         XCTAssertNotEqual(cut, halves)
     }
 
-    /// Objects of up to 3 versions, spread over 3 overlapping files.
+    /// SplitObjects of up to 3 versions, spread over 3 overlapping files.
     func testOverlappingFilesSplitAsTheirFirstCopiesWouldInOneFile() throws {
         var random = SplitMix64(state: 20_261_207)
         for round in 0..<60 {
             let files = (0..<Int.random(in: 2...3, using: &random)).map { _ in objects(using: &random) }
-            var merged = Objects()
+            var merged = SplitObjects()
             for file in files {
                 merged.nodes.merge(file.nodes) { first, _ in first }
                 merged.ways.merge(file.ways) { first, _ in first }
@@ -269,14 +236,39 @@ final class TileSplitterTests: SplitTestCase {
         }
     }
 
-    private var grid: [TileArea] {
-        let side = MapUnits.grain * 8
-        return (0..<9).map { area($0 / 3 * side, $0 % 3 * side, ($0 / 3 + 1) * side, ($0 % 3 + 1) * side) }
+    private func splitter(
+        _ input: URL,
+        into name: String,
+        areas: [TileArea]? = nil,
+        maxNodes: Int = 1_000_000,
+        leastTiles: Int = 1,
+        shapeOverlap: Int32 = TileOverlap.shape,
+        mapID: Int = 63050001,
+        progress: ProgressReport = .silent,
+        shouldStop: @escaping () -> Bool = { false }
+    ) throws -> TileSplitter {
+        let out = path(name)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        return TileSplitter(
+            options: SplitOptions(
+                inputs: [input],
+                outputDirectory: out,
+                mapID: mapID,
+                maxNodes: maxNodes,
+                leastTiles: leastTiles,
+                leastNodesPerTile: 1,
+                description: "test",
+                areas: areas,
+                shapeOverlap: shapeOverlap
+            ),
+            progress: progress,
+            shouldStop: shouldStop
+        ) { _ in }
     }
 
     /// Some of 60 nodes, 30 ways and 12 relations, each in 1 of 3 versions, some beyond the map.
-    private func objects(using random: inout SplitMix64) -> Objects {
-        var made = Objects()
+    private func objects(using random: inout SplitMix64) -> SplitObjects {
+        var made = SplitObjects()
         let side = MapUnits.grain * 24
         func versions(_ id: Int64) -> SplitMix64 {
             SplitMix64(state: UInt64(id) &* 31 &+ UInt64.random(in: 0..<3, using: &random))
@@ -307,7 +299,7 @@ final class TileSplitterTests: SplitTestCase {
         return made
     }
 
-    private func write(_ objects: Objects, to name: String) throws -> URL {
+    private func write(_ objects: SplitObjects, to name: String) throws -> URL {
         let url = path(name)
         let writer = try PBFWriter(to: url)
         writer.header()

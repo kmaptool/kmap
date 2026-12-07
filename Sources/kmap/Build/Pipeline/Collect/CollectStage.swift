@@ -1,0 +1,55 @@
+import Foundation
+
+struct CollectStage: BuildStep {
+    let context: BuildContext
+    let work: WorkFolder
+
+    func run(_ map: CompiledMap) throws -> [BuildOutput] {
+        board.set(.collect, .running, t("copying"))
+        let (folder, lock) = claimedDestination()
+        defer { withExtendedLifetime(lock) {} }
+        Paths.ensure(folder)
+        defer { if FileTools.isEmptyFolder(folder) { FileTools.removeIfPresent(folder) } }
+        let written = try OutputPlacement(context: context).place(outputs(of: map, in: folder))
+        guard !written.isEmpty else { throw BuildError.noOutput(recipe.areaSlug) }
+        if map.gmap != nil {
+            log.append(
+                "BaseCamp tells maps apart by family id: another kmap map installed with id"
+                    + " \(recipe.familyID) replaces this one there"
+            )
+        }
+        if recipe.customPOIs { CustomPOIs(context: context).write(to: folder) }
+        // A record that fails does not undo the maps.
+        do {
+            let manifest = BuildManifest(recipe: recipe, outputs: written)
+            try FileTools.write(manifest.text, to: folder.appendingPathComponent(BuildManifest.name))
+        } catch {
+            log.warn("\(BuildManifest.name) could not be written: \(ErrorWords.of(error))")
+        }
+        work.cleanUp()
+        board.set(.collect, .done, tn("%d file(s)", written.count))
+        return written
+    }
+
+    private func outputs(of map: CompiledMap, in folder: URL) -> [(source: URL, destination: URL)] {
+        let cards = map.cards.enumerated().map { index, card in
+            (card, folder.appendingPathComponent(recipe.fileName(ordinal: index + 1, of: map.cards.count)))
+        }
+        return cards
+            + [map.gmap].compactMap { $0 }.map {
+                ($0, folder.appendingPathComponent(recipe.gmapName, isDirectory: true))
+            }
+    }
+
+    /// A numbered folder's lock may be another build's.
+    private func claimedDestination() -> (folder: URL, lock: HeldLock?) {
+        var lock: HeldLock?
+        let folder = recipe.freeDestination { candidate in
+            guard BuildRecipe.isFree(candidate) else { return true }
+            guard candidate != recipe.destinationDirectory else { return false }
+            lock = HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: candidate))
+            return lock == nil
+        }
+        return (folder, lock)
+    }
+}

@@ -2,54 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Extracts either side of a tile border.
 class SplitTestCase: XCTestCase {
-    struct Tile {
-        var nodes: Set<Int64> = []
-        var lons: [Int64: Double] = [:]
-        var ways: [Int64: [Int64]] = [:]
-        var relations: Set<Int64> = []
-        /// Every object written, repeats and all.
-        var written = 0
-    }
-
-    struct TileReader: OSMSink {
-        var tile = Tile()
-        mutating func node(
-            id: Int64,
-            lat: Double,
-            lon: Double,
-            tags: ArraySlice<Int32>,
-            block: OSMBlock
-        ) {
-            tile.written += 1
-            tile.nodes.insert(id)
-            tile.lons[id] = lon
-        }
-        mutating func way(
-            id: Int64,
-            refs: ArraySlice<Int64>,
-            keys: ArraySlice<Int32>,
-            values: ArraySlice<Int32>,
-            block: OSMBlock
-        ) {
-            tile.written += 1
-            tile.ways[id] = Array(refs)
-        }
-        mutating func relation(
-            id: Int64,
-            memberKinds: ArraySlice<Int32>,
-            memberIDs: ArraySlice<Int64>,
-            memberRoles: ArraySlice<Int32>,
-            keys: ArraySlice<Int32>,
-            values: ArraySlice<Int32>,
-            block: OSMBlock
-        ) {
-            tile.written += 1
-            tile.relations.insert(id)
-        }
-    }
-
     /// Spreads the fixtures wider than the shape overlap.
     static let fixtureScale: Int32 = 4
 
@@ -82,7 +35,7 @@ class SplitTestCase: XCTestCase {
 
     func degrees(_ units: Int32) -> Double { MapUnits.degrees(units) }
 
-    func splitTiles(inputs: [URL], areas: [TileArea]) throws -> [Tile] {
+    func splitTiles(inputs: [URL], areas: [TileArea]) throws -> [TileContents] {
         let out = directory.appendingPathComponent("tiles-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let splitter = TileSplitter(
@@ -96,9 +49,9 @@ class SplitTestCase: XCTestCase {
             )
         ) { _ in }
         let result = try splitter.run()
-        return try result.tiles.map { tile in
-            var reader = TileReader()
-            try PBFReader(url: out.appendingPathComponent("\(tile.mapID).osm.pbf"))
+        return try result.map { tile in
+            var reader = TileContentsReader()
+            try PBFReader(url: out.appendingPathComponent(tile.fileName))
                 .read(into: &reader)
             return reader.tile
         }

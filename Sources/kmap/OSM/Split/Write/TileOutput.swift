@@ -1,13 +1,9 @@
 import Foundation
 
-/// Writes the tiles. Objects are handed over in file order, as the first copy of a repeat
-/// counts.
+/// Objects go in file order, as the first copy of a repeat counts.
 struct TileOutput {
-    private enum Step { case nodes, ways, finish }
-
-    /// Weighted by seconds on Germany.
-    private static let course = ProgressCourse<Step>([(.nodes, 20.7), (.ways, 17.3), (.finish, 1.2)])
-    /// The input and the console.
+    /// Seconds on Germany.
+    private static let course = ProgressCourse<TileWritePart>([(.nodes, 20.7), (.ways, 17.3), (.finish, 1.2)])
     private static let otherOpenFiles = 64
 
     let inputs: SplitInputs
@@ -18,7 +14,6 @@ struct TileOutput {
     /// Repeats between several inputs are dropped 1 by 1.
     private var isBucketed: Bool { inputs.count == 1 }
 
-    /// A split that fails leaves no tile.
     func write(
         _ areas: [TileArea],
         to directory: URL,
@@ -29,7 +24,7 @@ struct TileOutput {
         var writers: [TileWriter] = []
         do {
             for (index, area) in areas.enumerated() {
-                let url = directory.appendingPathComponent("\(mapID + index).osm.pbf")
+                let url = directory.appendingPathComponent(SplitTile.fileName("\(mapID + index)"))
                 writers.append(try TileWriter(url: url, area: area))
             }
             try writeNodes(into: writers, report: report.part(.nodes, of: Self.course))

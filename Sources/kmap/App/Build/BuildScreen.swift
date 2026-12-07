@@ -1,9 +1,23 @@
 import Foundation
 
-/// Watches a running build: stage list on top, live output below.
 final class BuildScreen: Screen {
+    private static let detailColumn = 26
+    private static let leastWidthForBars = 60
+    private static let barWidth = 10...24
+    private static let roomAfterBar = 30
+
+    private let pipeline: BuildPipeline
+    private var started = false
+    private var logScroll = 0
+    private var logNewest: Int?
+    private var showingDetail = false
+
+    init(pipeline: BuildPipeline) {
+        self.pipeline = pipeline
+    }
+
     var page: Page {
-        // The primary region plus a count: several names overflow the bar.
+        // Several names overflow the bar.
         let extra = pipeline.recipe.extraRegions.count
         return Page(t("build"), subject: pipeline.recipe.region.name + (extra > 0 ? " +\(extra)" : ""), keys: keys)
     }
@@ -19,23 +33,6 @@ final class BuildScreen: Screen {
             return hints
         }
         return [Hint(key: "^C", label: t("cancel build")), Hint(key: "↑↓", label: t("scroll log")), detail]
-    }
-
-    private static let detailColumn = 26
-    private static let leastWidthForBars = 60
-    private static let barWidth = 10...24
-    private static let roomAfterBar = 30
-
-    private let pipeline: BuildPipeline
-    private var started = false
-    private var logScroll = 0
-    /// The newest line the log pane had at its last drawing.
-    private var logNewest: Int?
-    /// Whether the pane shows what the tools printed as well as what kmap says.
-    private var showingDetail = false
-
-    init(pipeline: BuildPipeline) {
-        self.pipeline = pipeline
     }
 
     func tick(_ ctx: AppContext) {
@@ -54,28 +51,22 @@ final class BuildScreen: Screen {
         case .down, .char("j"): logScroll = max(0, logScroll - 1)
         case .pageUp: logScroll += ListState.pageStep
         case .pageDown: logScroll = max(0, logScroll - ListState.pageStep)
-        // Clamped when drawn.
         case .home: logScroll = pipeline.log.snapshot().count
         case .end: logScroll = 0
         case .char("v"): showingDetail.toggle()
         case .enter:
             if snapshot.finished { return .popToRoot }
         case .char("o"):
-            // Reveal rather than open: the next step is copying the file to the device.
+            // Reveal, not open: the file goes to the device next.
             if snapshot.finished, let first = snapshot.outputs.first { Reveal.show(first.url) }
         case .char("l"):
             if snapshot.finished { return .replace(LibraryScreen()) }
         case .esc:
-            // Only once the work is over: a running pipeline would be unreachable. An unfinished
-            // build goes back to its form, its changes kept.
+            // A running build would be out of reach.
             if snapshot.finished { return Self.succeeded(snapshot) ? .popToRoot : .pop }
         default: break
         }
         return .none
-    }
-
-    private static func succeeded(_ snapshot: BuildPipeline.Snapshot) -> Bool {
-        snapshot.failure == nil && !snapshot.cancelled
     }
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
@@ -89,8 +80,12 @@ final class BuildScreen: Screen {
         renderLog(into: s, rect: rect, theme: theme, y: &y)
     }
 
+    private static func succeeded(_ snapshot: BuildSnapshot) -> Bool {
+        snapshot.failure == nil && !snapshot.cancelled
+    }
+
     private func renderOverallBar(
-        _ snapshot: BuildPipeline.Snapshot,
+        _ snapshot: BuildSnapshot,
         into s: Surface,
         rect: Rect,
         ctx: AppContext,
@@ -128,9 +123,8 @@ final class BuildScreen: Screen {
         y += 2
     }
 
-    /// One row per stage: marker, title, and either its bar or its detail line.
     private func renderStages(
-        _ snapshot: BuildPipeline.Snapshot,
+        _ snapshot: BuildSnapshot,
         into s: Surface,
         rect: Rect,
         ctx: AppContext,
@@ -141,11 +135,9 @@ final class BuildScreen: Screen {
         let detailX = rect.x + max(Self.detailColumn, titlesEnd + 2)
         for stage in snapshot.stages {
             guard y < rect.maxY - 4 else { break }
-            // A held stage reads as not started, like the ones after it.
             let held = stage.isHeld(among: snapshot.stages)
             let active = stage.status == .running && !held
             let (marker, markerTone) = marker(for: held ? .pending : stage.status, theme: theme, frame: ctx.frame)
-            // A stage that runs beside the others: a rule down the gutter and an indent.
             let indent = stage.id.runsBeside ? 2 : 0
             if stage.id.runsBeside {
                 s.put(rect.x, y, Glyph.v, Style(fg: theme.rule, bg: theme.appBg))
@@ -184,7 +176,7 @@ final class BuildScreen: Screen {
         }
     }
 
-    private func marker(for status: BuildPipeline.StageStatus, theme: Theme, frame: Int) -> (String, Color) {
+    private func marker(for status: StageStatus, theme: Theme, frame: Int) -> (String, Color) {
         switch status {
         case .pending: return ("·", theme.faint)
         case .running: return (String(Widgets.spinner(frame)), theme.accent)
@@ -194,9 +186,8 @@ final class BuildScreen: Screen {
         }
     }
 
-    /// The failure, or the finished outputs and where they landed.
     private func renderResult(
-        _ snapshot: BuildPipeline.Snapshot,
+        _ snapshot: BuildSnapshot,
         into s: Surface,
         rect: Rect,
         theme: Theme,
@@ -213,7 +204,6 @@ final class BuildScreen: Screen {
             )
             y += 1
         } else if snapshot.finished && !snapshot.outputs.isEmpty {
-            // Where not every file has a row, the heading says how many there are.
             let rows = rect.maxY - 2 - (y + 1)
             let count = snapshot.outputs.count
             s.sectionRule(
@@ -226,8 +216,6 @@ final class BuildScreen: Screen {
             y += 1
             for (at, output) in snapshot.outputs.enumerated() {
                 guard y < rect.maxY - 2 else { break }
-                // The last row there is room for says how many more did not fit, or how
-                // many there are where none fit.
                 let left = snapshot.outputs.count - at
                 if left > 1, y == rect.maxY - 3 {
                     let count = at == 0 ? tn("%d file(s)", left) : tn("and %d more", left)
@@ -246,7 +234,7 @@ final class BuildScreen: Screen {
                 y += 1
             }
             guard y < rect.maxY - 1 else { return }
-            // Where the files went: "-2" and on where an earlier build has the folder.
+            // An earlier build may have the folder without a number.
             let landedIn = snapshot.outputs[0].url.deletingLastPathComponent()
             s.text(
                 rect.x,
@@ -258,15 +246,12 @@ final class BuildScreen: Screen {
         }
     }
 
-    /// The log, scrolled back however far the person has gone.
     private func renderLog(into s: Surface, rect: Rect, theme: Theme, y: inout Int) {
         guard y < rect.maxY - 1 else { return }
         let logRect = Rect(x: rect.x, y: y + 1, w: rect.w, h: max(0, rect.maxY - y - 1))
         let lines = pipeline.log.snapshot().filter { showingDetail || $0.severity > .debug }
         logScroll = Widgets.logScroll(logScroll, holding: lines, after: logNewest)
         logNewest = lines.last?.seq
-        // Held where the first line meets the top, so the label and the next key down
-        // start from where the pane really is.
         logScroll = Widgets.logScroll(logScroll, lines: lines.count, height: logRect.h)
         s.sectionRule(
             rect,

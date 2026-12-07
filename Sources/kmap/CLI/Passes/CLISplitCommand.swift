@@ -1,16 +1,9 @@
 import Foundation
 
-/// `kmap split`: an extract cut into tiles with kmap's own splitter, for comparison
-/// against splitter.jar on the same input.
-///
-///     kmap split extract.osm.pbf --output-dir tiles --mapid 63410001 \
-///         --max-nodes 1600000 [--use-areas areas.list]
-///
-/// Areas off the grid of 2048 map units are moved onto it.
-/// Several extracts are cut as 1 map, as a build of several regions cuts them.
+/// `kmap split extract.osm.pbf --output-dir tiles --mapid 63410001 --max-nodes 1600000
+/// [--use-areas areas.list]`. Several extracts are cut as 1 map.
 extension CLI {
-    /// What the splitter is told when the flags say nothing: splitter.jar's own defaults,
-    /// so the two can be compared on equal terms.
+    /// splitter.jar's, to compare the 2.
     private static let defaultMapID = 63410001
     private static let defaultMaxNodes = 1_600_000
     private static let defaultTileDescription = "map"
@@ -62,8 +55,8 @@ extension CLI {
         let splitter = TileSplitter(options: options) { CLILog.line($0) }
         do {
             let started = Date()
-            let result = try splitter.run()
-            for tile in result.tiles {
+            let tiles = try splitter.run()
+            for tile in tiles {
                 let a = tile.area
                 CLILog.line(
                     String(
@@ -82,7 +75,7 @@ extension CLI {
             CLIOutput.result([
                 "outputDir": .string(outputDir),
                 "tiles": .array(
-                    result.tiles.map { tile in
+                    tiles.map { tile in
                         [
                             "mapID": .string(tile.mapID), "nodes": .int(tile.nodes),
                             "minLat": .double(MapUnits.degrees(tile.area.minLat)),
@@ -100,11 +93,9 @@ extension CLI {
         }
     }
 
-    /// An areas.list as splitter.jar writes it, one `id: lat,lon to lat,lon` per line in
-    /// map units; comments and lines that do not parse are skipped.
     static func parseAreas(_ text: String) -> [TileArea] {
         var parsed: [TileArea] = []
-        // `Lines`: one written on Windows ends its lines in CRLF.
+        // It may come from Windows.
         for line in TextLines.of(text) {
             let row = line.trimmingCharacters(in: .whitespaces)
             guard !row.hasPrefix("#"), let colon = row.firstIndex(of: ":") else { continue }

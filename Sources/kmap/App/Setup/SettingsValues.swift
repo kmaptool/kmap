@@ -1,13 +1,13 @@
 import Foundation
 
-/// Reading and writing the settings behind the rows.
 extension SettingsScreen {
-    /// Heap sizes in GB; 0 derives it from the machine's memory.
+    /// In GB; 0 derives it from the memory.
     static let heapChoices = [0, 2, 4, 6, 8, 12, 16, 20, 24, 32, 48, 64]
-    /// Nodes per tile: smaller tiles build faster and there are more of them.
     static let nodeChoices = [800_000, 1_200_000, 1_600_000, 2_000_000, 2_400_000]
     static let defaultNodeChoice = 2
     private static let connectionRange = 1...PartFiles.maxParts
+
+    private static var clearing: Set<Field> = []
 
     func currentText(_ field: Field, _ ctx: AppContext) -> String {
         let s = ctx.settings.settings
@@ -22,8 +22,7 @@ extension SettingsScreen {
 
     func commit(_ field: Field, _ ctx: AppContext) {
         let value = draft.trimmingCharacters(in: .whitespaces)
-        // Kept as typed, so a folder relative to where kmap started would be another one
-        // for each kmap started elsewhere.
+        // Relative, it would be another folder for a kmap started elsewhere.
         if field == .output || field == .work, !value.isEmpty, !Paths.isFullPath(value) {
             refuse(t("%@ is not a full path — start it at the root or with ~", value))
             return
@@ -40,14 +39,12 @@ extension SettingsScreen {
         switch saved {
         case .success:
             message = t("saved")
-            // The tools found before are found again, or the old ones run until a restart.
+            // Or the old ones run until a restart.
             if field == .mkgmapJar || field == .javaBinary { ctx.refreshTools(force: true) }
         case .failure(let error): refuse(t("could not save the settings: %@", error.localizedDescription))
         }
     }
 
-    /// The values a row offers and the index of the current one; nil where the answer
-    /// is free text.
     func dropdown(_ field: Field, _ ctx: AppContext) -> (labels: [String], at: Int)? {
         let settings = ctx.settings.settings
         switch field {
@@ -104,8 +101,6 @@ extension SettingsScreen {
         if case .failure(let error) = saved { refuse(t("could not save the settings: %@", error.localizedDescription)) }
     }
 
-    /// One step along the row's list. The language and the switch wrap; the rest stop
-    /// at their ends.
     func adjust(_ field: Field?, by delta: Int, _ ctx: AppContext) {
         guard let field, let open = dropdown(field, ctx) else { return }
         let count = open.labels.count
@@ -114,22 +109,6 @@ extension SettingsScreen {
         choose(field, at: at, ctx)
     }
 
-    func dropdownForTesting(_ field: Field, _ ctx: AppContext) -> (labels: [String], at: Int)? {
-        dropdown(field, ctx)
-    }
-
-    func chooseForTesting(_ field: Field, at index: Int, _ ctx: AppContext) {
-        choose(field, at: index, ctx)
-    }
-
-    /// Applied at once, so the labels redraw in the language chosen.
-    private func use(_ language: Lang, _ ctx: AppContext) {
-        L10n.use(language, in: ctx.settings)
-        message = t("saved")
-    }
-
-    /// Asks before emptying a cache, and refuses while a build or a download may be
-    /// reading or writing it.
     func askToClear(_ field: Field, _ ctx: AppContext) {
         guard !Self.clearing.contains(field) else {
             message = t("clearing…")
@@ -172,13 +151,11 @@ extension SettingsScreen {
             refuse(t("a build or a download is running — clear the cache once it ends"))
             return
         }
-        // Off the render loop: a cache of tens of gigabytes takes a while to size and empty.
         message = t("clearing…")
         // 1 clear at a time per cache.
         guard Self.clearing.insert(field).inserted else { return }
         let elevation = field == .clearElevation
         let cache = elevation ? Paths.hgtCache : Paths.pbfCache
-        // Held while the files go, so no build starts on them meanwhile.
         Paths.ensure(Paths.locks)
         // Asked again under the lock: one may have started since the question.
         guard let inUse = HeldLock(trying: CacheClearing.inUseLock(elevation: elevation)), inUse.isHeld,
@@ -198,20 +175,22 @@ extension SettingsScreen {
         }
     }
 
-    /// Whether any kmap holds a build's work lock or a download's.
     static func buildOrDownloadRunning(in locks: URL = Paths.locks) -> Bool {
         FileTools.contents(of: locks).contains { lock in
             let name = lock.lastPathComponent
-            guard name.hasPrefix(BuildPipeline.workLockPrefix) || name.hasPrefix("download-") else { return false }
+            guard name.hasPrefix(FolderLock.workPrefix) || name.hasPrefix(Downloader.lockPrefix) else { return false }
             return HeldLock(trying: lock) == nil
         }
     }
-
-    private static var clearing: Set<Field> = []
 
     nonisolated static func cleared(_ gone: (files: Int, bytes: Int64), elevation: Bool) -> String {
         let size = Fmt.bytes(gone.bytes)
         return elevation
             ? tn("cleared %d tile(s), %@", gone.files, size) : tn("cleared %d extract(s), %@", gone.files, size)
+    }
+
+    private func use(_ language: Lang, _ ctx: AppContext) {
+        L10n.use(language, in: ctx.settings)
+        message = t("saved")
     }
 }

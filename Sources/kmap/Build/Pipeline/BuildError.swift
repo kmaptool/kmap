@@ -1,12 +1,11 @@
 import Foundation
 
 enum BuildError: Error, LocalizedError {
-    case missingTool(String)
+    case missingTool(String, hint: String?)
     case notDownloadable(String)
     case noBoundingBox(String)
     case noContours(String)
     case noElevationTiles
-    case splitterOutput(String)
     case noTiles
     case tileTooDense(Int, failed: [Int])
     case javaOutOfMemory(Int)
@@ -25,10 +24,13 @@ enum BuildError: Error, LocalizedError {
     case familyIDOutOfRange(Int)
     case badProductName
 
+    static var noJava: BuildError { .missingTool("Java", hint: t("install with: %@", Platform.installHint(.java))) }
+    static var noMkgmap: BuildError { .missingTool("mkgmap", hint: t("install it from the Toolchain screen")) }
+
     var errorDescription: String? {
         switch self {
-        case .missingTool(let name):
-            return t("missing tool: %@", name)
+        case .missingTool(let name, let hint):
+            return t("missing tool: %@", name) + (hint.map { " — " + $0 } ?? "")
         case .notDownloadable(let name):
             return t("%@ has no .osm.pbf download — pick one of its sub-regions", name)
         case .noBoundingBox(let name):
@@ -41,8 +43,6 @@ enum BuildError: Error, LocalizedError {
             )
         case .noElevationTiles:
             return t("no .hgt elevation tiles were downloaded, so the DEM layer cannot be built")
-        case .splitterOutput(let detail):
-            return t("splitter did not produce what was expected: %@", detail)
         case .noTiles:
             return t("splitter produced no tiles")
         case .tileTooDense(let nodes, _):

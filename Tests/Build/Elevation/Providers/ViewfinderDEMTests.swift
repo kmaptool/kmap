@@ -34,7 +34,7 @@ final class ViewfinderDEMTests: XCTestCase {
         XCTAssertFalse(ViewfinderDEM.isComplete(url, resolution: 3))
         try FileTools.write(Data(count: 2 * 1201 * 1201), to: url)
         XCTAssertTrue(ViewfinderDEM.isComplete(url, resolution: 3))
-        // The same bytes are not a complete one-arc-second tile.
+        // The same bytes are not a complete 1 arc second tile.
         XCTAssertFalse(ViewfinderDEM.isComplete(url, resolution: 1))
     }
 
@@ -76,7 +76,7 @@ final class ViewfinderDEMTests: XCTestCase {
     }
 
     func testAnArchiveThatWouldNotUnpackSaysSoAndIsNotSea() {
-        let trouble = ViewfinderDEM.Trouble.unpackedInPart("L37.zip", 9)
+        let trouble = ViewfinderTrouble.unpackedInPart("L37.zip", 9)
         XCTAssertTrue(trouble.description.contains("L37.zip"))
         XCTAssertTrue(trouble.description.contains("did not unpack whole"))
     }
@@ -139,7 +139,7 @@ final class ViewfinderDEMTests: XCTestCase {
     }
 
     func testTheArchivesClaimingATileComeBackInASettledOrder() {
-        // Archives overlap, so several claim one degree; a settled order keeps which is
+        // Archives overlap, so several claim 1 degree; a settled order keeps which is
         // downloaded first repeatable.
         var index = ViewfinderDEM.Index()
         index.entries["https://x/L32.zip"] = ["N44E033"]
@@ -175,9 +175,9 @@ final class ViewfinderDEMTests: XCTestCase {
     }
 
     func testTheImageMapIsFivePixelsToTheDegree() {
-        // 1800×900 pixels for 360°×180°, the centre being the equator at the meridian.
+        // 1800 x 900 pixels for 360 x 180 deg, the centre being the equator at the meridian.
         XCTAssertEqual(ViewfinderDEM.innerAreas("900,445,905,450"), ["N00E000"])
-        // Half-open in both directions: one degree east, still the row at the equator.
+        // Half-open in both directions: 1 degree east, still the row at the equator.
         XCTAssertEqual(ViewfinderDEM.innerAreas("905,445,910,450"), ["N00E001"])
     }
 

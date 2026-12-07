@@ -11,7 +11,16 @@ import FoundationNetworking
 /// Everything lands under the kmap directory; nothing is written outside it except through
 /// the machine's package manager.
 extension Toolchain {
-    /// Takes one tool back off. Only the patch can be removed; deleting the jar kmap built
+    /// The longest another install's swap is waited for: removing a JDK on Windows is slow.
+    private static let swapWait: TimeInterval = 120
+
+    /// Held shared by every build for its whole run: a tool swapped under one fails it
+    /// midway, and Windows moves no file a program has open.
+    static var inUseLock: URL { Paths.locks.appendingPathComponent("tools-in-use.lock") }
+
+    private static var swapsLock: URL { Paths.locks.appendingPathComponent("tool-swaps.lock") }
+
+    /// Takes 1 tool back off. Only the patch can be removed; deleting the jar kmap built
     /// leaves the stock mkgmap beside it to take over on the next build.
     func remove(_ id: String, log: Log) throws {
         defer { invalidate() }
@@ -30,32 +39,8 @@ extension Toolchain {
         }
     }
 
-    private func removeOwn(_ id: String, log: Log) throws {
-        switch id {
-        case "java":
-            guard FileTools.exists(JavaDownload.home) else {
-                throw InstallError.failed(t("kmap installed no Java of its own"))
-            }
-            log.step(t("removing the Java kmap installed"))
-            FileTools.removeIfPresent(JavaDownload.home)
-            log.ok(t("removed"))
-
-        case "mkgmap-patch":
-            let jar = Toolchain.patchedMkgmapURL
-            guard FileTools.exists(jar) else {
-                throw InstallError.failed(t("the patched mkgmap is not there"))
-            }
-            log.step(t("removing the patched mkgmap"))
-            FileTools.removeIfPresent(jar)
-            JavaWarmStart.forgetAll(for: jar)
-            log.ok(t("removed — builds will use the stock mkgmap"))
-        default:
-            throw InstallError.unsupported(t("%@ cannot be removed", id))
-        }
-    }
-
     /// The command an install would run as root, or nil where it needs none. Returned only
-    /// where sudo would not ask for a password, so the screen can show what one keystroke
+    /// where sudo would not ask for a password, so the screen can show what 1 keystroke
     /// would change across the machine.
     func rootInstallCommand(for id: String) -> String? {
         let need: PackageManager.Need
@@ -81,7 +66,7 @@ extension Toolchain {
         }
     }
 
-    /// Whether two installs must not run at once: either fetches what the other is.
+    /// Whether 2 installs must not run at once: either fetches what the other is.
     static func overlap(_ id: String, _ other: String) -> Bool {
         prerequisites(of: id).contains(other) || prerequisites(of: other).contains(id)
     }
@@ -109,10 +94,6 @@ extension Toolchain {
             FileTools.settleSetAside(in: tools.appendingPathComponent("mkgmap", isDirectory: true))
         }
     }
-
-    /// Held shared by every build for its whole run: a tool swapped under one fails it
-    /// midway, and Windows moves no file a program has open.
-    static var inUseLock: URL { Paths.locks.appendingPathComponent("tools-in-use.lock") }
 
     /// Refuses while a build runs, as one that replaces or removes kmap's Java or mkgmap.
     static func refuseWhileBuilding() throws {
@@ -145,9 +126,6 @@ extension Toolchain {
         return try withExtendedLifetime(held) { try body() }
     }
 
-    /// The longest another install's swap is waited for: removing a JDK on Windows is slow.
-    private static let swapWait: TimeInterval = 120
-
     /// Puts `fresh` in the place of a tool no build is running. Where none is there yet no
     /// build runs it, and one that fetches its first mkgmap goes ahead.
     static func replaceUnused(_ destination: URL, with fresh: URL) throws {
@@ -162,8 +140,6 @@ extension Toolchain {
         Paths.ensure(Paths.locks)
         return try FileLock.holding(swapsLock, body)
     }
-
-    private static var swapsLock: URL { Paths.locks.appendingPathComponent("tool-swaps.lock") }
 
     /// - Parameter downloading: fetch into kmap's own directory even where the machine's
     ///   package manager could install it. Only Java can be had both ways.
@@ -242,6 +218,30 @@ extension Toolchain {
 
         default:
             throw InstallError.unsupported(t("nothing known about \"%@\"", id))
+        }
+    }
+
+    private func removeOwn(_ id: String, log: Log) throws {
+        switch id {
+        case "java":
+            guard FileTools.exists(JavaDownload.home) else {
+                throw InstallError.failed(t("kmap installed no Java of its own"))
+            }
+            log.step(t("removing the Java kmap installed"))
+            FileTools.removeIfPresent(JavaDownload.home)
+            log.ok(t("removed"))
+
+        case "mkgmap-patch":
+            let jar = Toolchain.patchedMkgmapURL
+            guard FileTools.exists(jar) else {
+                throw InstallError.failed(t("the patched mkgmap is not there"))
+            }
+            log.step(t("removing the patched mkgmap"))
+            FileTools.removeIfPresent(jar)
+            WarmStartFiles.forgetAll(for: jar)
+            log.ok(t("removed — builds will use the stock mkgmap"))
+        default:
+            throw InstallError.unsupported(t("%@ cannot be removed", id))
         }
     }
 }

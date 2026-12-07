@@ -1,14 +1,10 @@
 import Foundation
 
-/// The degree cells a set of regions actually needs. Both the build and the cost
-/// estimate come through here, so the figure quoted on the build screen and the fetch
-/// the build performs always agree: each region's own boxes, trimmed to the region
-/// outlines where they can be had.
+/// The degree cells of regions, the same for the build and the cost estimate.
 enum ElevationFootprint {
-    /// How far past a cell's rectangle an outline may pass and still keep the cell.
+    /// An outline may pass this far from a cell and still keep it.
     static let margin = 0.1
 
-    /// Every degree cell of a box, by its south-west corner.
     static func cellOrigins(of bbox: BBox) -> [(lat: Int, lon: Int)] {
         let snapped = bbox.snappedOutward()
         var cells: [(lat: Int, lon: Int)] = []
@@ -24,9 +20,7 @@ enum ElevationFootprint {
         return cells
     }
 
-    /// Every degree cell of the regions' own rectangles, deduplicated, in a settled
-    /// order: the raw list the outline trim starts from. The union of the regions' own
-    /// boxes, never the single box around them all.
+    /// Each region's boxes, never the box around them all.
     static func boxCells(of regions: [Region], fallback: BBox = .empty) -> [(lat: Int, lon: Int)] {
         var seen = Set<String>()
         var out: [(lat: Int, lon: Int)] = []
@@ -40,10 +34,7 @@ enum ElevationFootprint {
         return out
     }
 
-    /// Cuts the cells lying wholly outside every outline. A region without rings keeps the
-    /// cells of its boxes and, as the margin reaches them, their neighbours: better fetched
-    /// than clipped. Kept by lookup, not 1 square ring per cell: rings tested against every
-    /// cell took minutes for a country without its outline.
+    /// A region without rings keeps the cells of its boxes.
     static func trim(
         _ all: [(lat: Int, lon: Int)],
         ringsPerRegion: [(region: Region, rings: [RegionOutline.Ring]?)],
@@ -61,7 +52,6 @@ enum ElevationFootprint {
             }
         }
         guard !rings.isEmpty || !boxed.isEmpty else { return all }
-        // The boxes' own cells among those listed, by position.
         let kept = Set(
             all.filter { boxed.contains(HGTName.of(lat: $0.lat, lon: $0.lon)) }.map { $0.lat * 1000 + $0.lon }
         )
@@ -87,9 +77,7 @@ enum ElevationFootprint {
         return out
     }
 
-    /// The trimmed footprint in 1 call, fetching each region's outline itself: what the
-    /// cost estimate uses. The build assembles the same pieces in `trimElevationCells`,
-    /// where the missing outlines are also logged.
+    /// For the cost estimate; a build trims by `ElevationGround`.
     static func cells(of regions: [Region], fallback: BBox = .empty) async -> [(lat: Int, lon: Int)] {
         let all = boxCells(of: regions, fallback: fallback)
         var perRegion: [(region: Region, rings: [RegionOutline.Ring]?)] = []

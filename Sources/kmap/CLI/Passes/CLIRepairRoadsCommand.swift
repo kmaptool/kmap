@@ -1,7 +1,5 @@
 import Foundation
 
-/// `kmap repair-roads`: the annotate pass on its own. Road ends OSM left short of their
-/// junction, barriers, descriptions and repeated venues, written to a repaired copy.
 extension CLI {
     static func repairRoads(_ arguments: [String]) -> Int32 {
         let flags = Flags(arguments, valued: ["labels", "limit", "sources"])
@@ -23,8 +21,7 @@ extension CLI {
         guard !URL(fileURLWithPath: files[1]).sameFile(as: URL(fileURLWithPath: files[0])) else {
             return CLIOutput.refuse("repair-roads: the output is the input — name another file")
         }
-        // With --sources the ground is read as a build naming them reads it; without, from
-        // COP1 alone.
+        // As a build with these sources reads it.
         var ground = [CopernicusDEM.glo30.cacheDirectory]
         if let sources = flags.value("sources") {
             let unknown = DEMSources.unknownIDs(in: sources)
@@ -36,13 +33,13 @@ extension CLI {
                             ? "the list is empty" : "no source called \(unknown.joined(separator: ", "))")
                 )
             }
-            ground = BuildPipeline.rankedDEMDirectories(chosen: chosen)
+            ground = DEMDirectories.ranked(chosen: chosen)
         }
         var pass = AnnotatePass(
             source: URL(fileURLWithPath: files[0]),
             destination: URL(fileURLWithPath: files[1])
         )
-        // The build's range: past it nothing more joins, and the search grid grows as its square.
+        // As in a build: the search grid grows as the square.
         let radii = BuildOptions.repairRadiusMetres
         let limit = flags.double("limit") ?? BuildRecipe.defaultHealRadius
         guard flags.notNumbers(["limit"]).isEmpty, radii.contains(limit) else {

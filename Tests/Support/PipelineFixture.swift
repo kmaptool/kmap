@@ -9,7 +9,29 @@ enum PipelineFixture {
         _ change: (inout BuildRecipe) -> Void = { _ in }
     ) -> BuildPipeline {
         let settings = SettingsStore()
-        let toolchain = Toolchain(settings: settings)
+        return BuildPipeline(
+            recipe: recipe(workRoot: workRoot, regions: regions, change),
+            settings: settings,
+            toolchain: Toolchain(settings: settings)
+        )
+    }
+
+    static func context(
+        workRoot: URL? = nil,
+        regions: Int = 1,
+        _ change: (inout BuildRecipe) -> Void = { _ in }
+    ) -> BuildContext { context(recipe(workRoot: workRoot, regions: regions, change)) }
+
+    static func context(_ recipe: BuildRecipe, log: Log = Log()) -> BuildContext {
+        let settings = SettingsStore()
+        return BuildContext(recipe: recipe, settings: settings, toolchain: Toolchain(settings: settings), log: log)
+    }
+
+    static func recipe(
+        workRoot: URL? = nil,
+        regions: Int = 1,
+        _ change: (inout BuildRecipe) -> Void = { _ in }
+    ) -> BuildRecipe {
         let region = Region(
             id: "continent/small-region",
             name: "Small Region",
@@ -45,10 +67,6 @@ enum PipelineFixture {
             )
         }
         change(&recipe)
-        return BuildPipeline(
-            recipe: recipe,
-            settings: settings,
-            toolchain: toolchain
-        )
+        return recipe
     }
 }

@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// `async` throughout: the test list of Linux cannot name a synchronous main-actor method.
+/// `async` throughout: Linux's test list cannot name a synchronous main-actor method.
 @MainActor
 final class ScreenKeysTests: XCTestCase {
     private var library: URL!
@@ -14,7 +14,6 @@ final class ScreenKeysTests: XCTestCase {
         try MainActor.assumeIsolated {
             ctx = AppContext()
 
-            // The screens drive the real library.
             let originals = TypLibrary.originalsDirectory()
             let before = Set(
                 (TypLibrary.contents() + TypLibrary.contents(in: originals))
@@ -33,28 +32,6 @@ final class ScreenKeysTests: XCTestCase {
             )
             style = try XCTUnwrap(StyleCatalog.libraryStyle(at: library))
         }
-    }
-
-    private func select(_ screen: Screen, steps: Int) {
-        for _ in 0..<steps { _ = screen.handle(.down, ctx: ctx) }
-    }
-
-    /// Several screens build their rows when drawn.
-    private func settle(_ screen: Screen, width: Int = 110, height: Int = 40) {
-        let surface = Surface()
-        surface.resize(width, height)
-        surface.clear(ctx.theme.base)
-        screen.tick(ctx)
-        screen.render(
-            into: surface,
-            rect: Rect(x: 2, y: 2, w: width - 4, h: height - 4),
-            ctx: ctx
-        )
-    }
-
-    private func pushed(_ route: Route) -> Screen? {
-        if case .push(let screen) = route { return screen }
-        return nil
     }
 
     func testEnterOpensAStyleFromTheList() async throws {
@@ -90,7 +67,6 @@ final class ScreenKeysTests: XCTestCase {
             "/ should start a search"
         )
 
-        // Both refuse a style that is not editable.
         let deleting = StyleListScreen().alsoSettled(self)
         selectOwnStyle(in: deleting)
         _ = deleting.handle(.char("d"), ctx: ctx)
@@ -154,7 +130,6 @@ final class ScreenKeysTests: XCTestCase {
     }
 
     func testRestoringSaysSoWhereThereIsNothingKeptToGoBackTo() async throws {
-        // Adopted, so no binary is kept beside it.
         XCTAssertNil(TypLibrary.original(of: library))
 
         let screen = StyleListScreen()
@@ -180,45 +155,9 @@ final class ScreenKeysTests: XCTestCase {
         )
     }
 
-    private func selectLibraryStyle(_ screen: StyleListScreen, named name: String? = nil) {
-        settle(screen)
-        _ = screen.handle(.char("/"), ctx: ctx)
-        for c in name ?? style.name { _ = screen.handle(.char(c), ctx: ctx) }
-        _ = screen.handle(.enter, ctx: ctx)
-        settle(screen)
-    }
-
-    /// Only an import keeps the original binary.
-    private func importedStyle() throws -> MapStyle {
-        var bytes = [UInt8](repeating: 0, count: 0x60)
-        bytes[0] = 0x5B
-        for (i, b) in Array("GARMIN TYP".utf8).enumerated() { bytes[2 + i] = b }
-        bytes[0x2F] = 0x2A  // family 42
-        bytes[0x31] = 0x01
-        let source = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("zz-keys-import-\(UUID().uuidString.prefix(6)).typ")
-        try FileTools.write(Data(bytes), to: source)
-        addTeardownBlock { try? FileManager.default.removeItem(at: source) }
-
-        let taken = try TypLibrary.take(at: source)
-        return try XCTUnwrap(StyleCatalog.libraryStyle(at: taken.url))
-    }
-
     func testTheStylesListReachesItsCommandsFromARussianLayout() async {
         let screen = StyleListScreen().alsoSettled(self)
         XCTAssertTrue(pushed(screen.handle(.char("ш"), ctx: ctx)) is ImportTypScreen)
-    }
-
-    private func selectOwnStyle(in screen: StyleListScreen) {
-        let styles = ctx.styles.availableStyles()
-        // The temporary folder is behind a symlink.
-        let wanted = library.resolvingSymlinksInPath()
-        guard
-            let index = styles.firstIndex(where: {
-                $0.typURL?.resolvingSymlinksInPath() == wanted
-            })
-        else { return XCTFail("the adopted style is not in the list") }
-        select(screen, steps: index)
     }
 
     func testEnterOpensATypeThatHasASection() async throws {
@@ -228,7 +167,7 @@ final class ScreenKeysTests: XCTestCase {
             "the fixture must style at least one polygon"
         )
 
-        // The screen folds runs of codes, so rows are not those of the document.
+        // The screen folds runs of codes, so rows are not the document's.
         let screen = TypeBrowserScreen(document: document, kind: .polygon)
         settle(screen)
         var opened = false
@@ -369,7 +308,6 @@ final class ScreenKeysTests: XCTestCase {
             "it joins its new level after the others there"
         )
 
-        // The next press puts it on a level of its own.
         _ = screen.handle(.right, ctx: ctx)
         order = TypSource.parse(try String(contentsOf: library, encoding: .utf8)).drawOrder
         XCTAssertEqual(order.first { $0.code == 0x4b }?.level, 3)
@@ -385,7 +323,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertEqual(order.first { $0.code == 0x4b }?.level, 1, "and nothing under 1")
     }
 
-    /// The caption above is no way round to the bottom.
     func testAPageUpAtTheTopStaysThere() async throws {
         let screen = DrawOrderScreen(document: StyleDocument.load(style))
         settle(screen)
@@ -441,7 +378,6 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertTrue(screen.title.contains("point"), screen.title)
     }
 
-    /// Only where there is a file dialog.
     func testThePathFieldsOfferBrowsingWhereThereIsSomethingToBrowseWith() async {
         let importer = ImportTypScreen()
         settle(importer)
@@ -526,38 +462,12 @@ final class ScreenKeysTests: XCTestCase {
             .maxNodes, .keepWork
         ] {
             XCTAssertNotNil(
-                SettingsScreen().dropdownForTesting(field, ctx),
+                SettingsScreen().dropdown(field, ctx),
                 "\(field) should offer a list"
             )
         }
-        XCTAssertNil(SettingsScreen().dropdownForTesting(.output, ctx))
-        XCTAssertNil(SettingsScreen().dropdownForTesting(.mkgmapJar, ctx))
-    }
-
-    /// In the root of this run.
-    private func installFakeSeaPack() throws {
-        Paths.ensure(Paths.tools)
-        try FileTools.write(Data(repeating: 0, count: 2_000_000), to: Paths.seaData)
-        addTeardownBlock { FileTools.removeIfPresent(Paths.seaData) }
-    }
-
-    /// A probe runs every tool for its version, which takes seconds.
-    private func knownToolchain() -> ToolchainScreen {
-        func tool(_ id: String, _ name: String) -> ToolStatus {
-            ToolStatus(id: id, name: name, detail: "", state: .ready, installable: true)
-        }
-        ctx.useForTesting(tools: [
-            tool("java", "Java"),
-            tool("mkgmap", "mkgmap"),
-            tool("sea", "coastlines"),
-            tool("bounds", "boundaries")
-        ])
-        // Before the first tick, which asks the mirrors: a probe in flight at the exit crashed the
-        // process.
-        ctx.useForTesting(packNews: [:])
-        let screen = ToolchainScreen()
-        screen.tick(ctx)
-        return screen
+        XCTAssertNil(SettingsScreen().dropdown(.output, ctx))
+        XCTAssertNil(SettingsScreen().dropdown(.mkgmapJar, ctx))
     }
 
     func testUpdatingSomethingThatIsNotADataPackSaysSo() async {
@@ -611,20 +521,20 @@ final class ScreenKeysTests: XCTestCase {
         settings.update { $0.maxNodesPerTile = SettingsScreen.nodeChoices[0] }
         let screen = SettingsScreen()
         XCTAssertEqual(
-            screen.dropdownForTesting(.maxNodes, ctx)?.at,
+            screen.dropdown(.maxNodes, ctx)?.at,
             0,
             "the list opens on the value in force"
         )
-        screen.chooseForTesting(.maxNodes, at: 3, ctx)
+        screen.choose(.maxNodes, at: 3, ctx)
         XCTAssertEqual(ctx.settings.settings.maxNodesPerTile, SettingsScreen.nodeChoices[3])
 
         settings.update { $0.toolchainUpdates = .monthly }
-        XCTAssertEqual(screen.dropdownForTesting(.toolchainUpdates, ctx)?.labels.count, 6)
+        XCTAssertEqual(screen.dropdown(.toolchainUpdates, ctx)?.labels.count, 6)
         XCTAssertEqual(
-            screen.dropdownForTesting(.toolchainUpdates, ctx)?.at,
+            screen.dropdown(.toolchainUpdates, ctx)?.at,
             ToolchainUpdates.allCases.firstIndex(of: .monthly)
         )
-        screen.chooseForTesting(
+        screen.choose(
             .toolchainUpdates,
             at: ToolchainUpdates.allCases.firstIndex(of: .never)!,
             ctx
@@ -632,17 +542,17 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertEqual(ctx.settings.settings.toolchainUpdates, .never)
 
         settings.update { $0.javaHeapGB = 0 }
-        XCTAssertEqual(screen.dropdownForTesting(.heap, ctx)?.at, 0)
+        XCTAssertEqual(screen.dropdown(.heap, ctx)?.at, 0)
         XCTAssertTrue(
-            screen.dropdownForTesting(.heap, ctx)?.labels.first?.contains("auto") ?? false,
+            screen.dropdown(.heap, ctx)?.labels.first?.contains("auto") ?? false,
             "a heap of nothing reads as automatic, with the size it worked out"
         )
-        screen.chooseForTesting(.heap, at: 4, ctx)
+        screen.choose(.heap, at: 4, ctx)
         XCTAssertEqual(ctx.settings.settings.javaHeapGB, SettingsScreen.heapChoices[4])
 
-        screen.chooseForTesting(.keepWork, at: 1, ctx)
+        screen.choose(.keepWork, at: 1, ctx)
         XCTAssertTrue(ctx.settings.settings.keepWorkFiles)
-        screen.chooseForTesting(.keepWork, at: 0, ctx)
+        screen.choose(.keepWork, at: 0, ctx)
         XCTAssertFalse(ctx.settings.settings.keepWorkFiles)
     }
 
@@ -665,7 +575,6 @@ final class ScreenKeysTests: XCTestCase {
         surface.clear(ctx.theme.base)
         let rect = Rect(x: 2, y: 2, w: 106, h: 36)
         screen.render(into: surface, rect: rect, ctx: ctx)
-        // An open list is an overlay.
         screen.renderOverlay(into: surface, rect: rect, ctx: ctx)
         let drawn = surface.compose()
         for language in Lang.allCases {
@@ -819,7 +728,7 @@ final class ScreenKeysTests: XCTestCase {
             )
         )
         settle(screen)
-        // Colour 1 is there already, so painting with it would change nothing.
+        // Colour 1 is there already, so painting with it changes nothing.
         _ = screen.handle(.tab, ctx: ctx)
         _ = screen.handle(.down, ctx: ctx)
         _ = screen.handle(.tab, ctx: ctx)
@@ -910,7 +819,7 @@ final class ScreenKeysTests: XCTestCase {
             )
         )
         XCTAssertTrue(screen.wantsMouse)
-        // Mouse reporting takes text selection away from the terminal.
+        // Mouse reporting takes text selection from the terminal.
         XCTAssertFalse(StyleListScreen().wantsMouse)
         XCTAssertFalse(TypeBrowserScreen(document: StyleDocument.load(style)).wantsMouse)
     }
@@ -936,6 +845,89 @@ final class ScreenKeysTests: XCTestCase {
         _ = screen.handle(.mouse(event), ctx: ctx)
         XCTAssertTrue(screen.title.hasSuffix("·"), "a click on the canvas should paint")
     }
+
+    private func select(_ screen: Screen, steps: Int) {
+        for _ in 0..<steps { _ = screen.handle(.down, ctx: ctx) }
+    }
+
+    /// Several screens build their rows when drawn.
+    private func settle(_ screen: Screen, width: Int = 110, height: Int = 40) {
+        let surface = Surface()
+        surface.resize(width, height)
+        surface.clear(ctx.theme.base)
+        screen.tick(ctx)
+        screen.render(
+            into: surface,
+            rect: Rect(x: 2, y: 2, w: width - 4, h: height - 4),
+            ctx: ctx
+        )
+    }
+
+    private func pushed(_ route: Route) -> Screen? {
+        if case .push(let screen) = route { return screen }
+        return nil
+    }
+
+    private func selectLibraryStyle(_ screen: StyleListScreen, named name: String? = nil) {
+        settle(screen)
+        _ = screen.handle(.char("/"), ctx: ctx)
+        for c in name ?? style.name { _ = screen.handle(.char(c), ctx: ctx) }
+        _ = screen.handle(.enter, ctx: ctx)
+        settle(screen)
+    }
+
+    /// Only an import keeps the original binary.
+    private func importedStyle() throws -> MapStyle {
+        var bytes = [UInt8](repeating: 0, count: 0x60)
+        bytes[0] = 0x5B
+        for (i, b) in Array("GARMIN TYP".utf8).enumerated() { bytes[2 + i] = b }
+        bytes[0x2F] = 0x2A  // family 42
+        bytes[0x31] = 0x01
+        let source = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("zz-keys-import-\(UUID().uuidString.prefix(6)).typ")
+        try FileTools.write(Data(bytes), to: source)
+        addTeardownBlock { try? FileManager.default.removeItem(at: source) }
+
+        let taken = try TypLibrary.take(at: source)
+        return try XCTUnwrap(StyleCatalog.libraryStyle(at: taken.url))
+    }
+
+    private func selectOwnStyle(in screen: StyleListScreen) {
+        let styles = ctx.styles.availableStyles()
+        // The temporary folder is behind a symlink.
+        let wanted = library.resolvingSymlinksInPath()
+        guard
+            let index = styles.firstIndex(where: {
+                $0.typURL?.resolvingSymlinksInPath() == wanted
+            })
+        else { return XCTFail("the adopted style is not in the list") }
+        select(screen, steps: index)
+    }
+
+    private func installFakeSeaPack() throws {
+        Paths.ensure(Paths.tools)
+        try FileTools.write(Data(repeating: 0, count: 2_000_000), to: Paths.seaData)
+        addTeardownBlock { FileTools.removeIfPresent(Paths.seaData) }
+    }
+
+    /// A probe runs every tool for its version, which takes seconds.
+    private func knownToolchain() -> ToolchainScreen {
+        func tool(_ id: String, _ name: String) -> ToolStatus {
+            ToolStatus(id: id, name: name, detail: "", state: .ready, installable: true)
+        }
+        ctx.useForTesting(tools: [
+            tool("java", "Java"),
+            tool("mkgmap", "mkgmap"),
+            tool("sea", "coastlines"),
+            tool("bounds", "boundaries")
+        ])
+        // Before the first tick, which asks the mirrors: a probe in flight at exit crashes the
+        // process.
+        ctx.useForTesting(packNews: [:])
+        let screen = ToolchainScreen()
+        screen.tick(ctx)
+        return screen
+    }
 }
 
 private extension StyleListScreen {
@@ -954,7 +946,7 @@ extension ScreenKeysTests {
         XCTAssertFalse(ReassignScreen.isNumber(0x2f03, for: .line))
         XCTAssertFalse(ReassignScreen.isNumber(0x80, for: .polygon))
         XCTAssertFalse(ReassignScreen.isNumber(0x2_0000, for: .point))
-        // As GType.checkType of mkgmap.
+        // As mkgmap's GType.checkType.
         XCTAssertFalse(ReassignScreen.isNumber(0x2f, for: .point))
         XCTAssertFalse(ReassignScreen.isNumber(0x0b01, for: .point))
         XCTAssertTrue(ReassignScreen.isNumber(0x0b00, for: .point))

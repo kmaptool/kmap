@@ -1,19 +1,7 @@
 import Foundation
 
-/// The zoom ladder: which map detail level is shown at which zoom. More levels means
-/// smoother zooming and larger tiles.
 struct LevelsProfile: Equatable {
-    let id: String
-    /// Catalogue keys rather than text; see `LabelLanguage`.
-    let nameKey: String
-    let levels: String
-    let overviewLevels: String
-    let noteKey: String
-
-    var name: String { t(nameKey) }
-    var note: String { t(noteKey) }
-
-    /// mkgmap's default: four levels, smaller maps, visible jumps when zooming.
+    /// 4 levels: smaller maps, visible jumps when zooming.
     static let standard = LevelsProfile(
         id: "standard",
         nameKey: "Standard (4 levels)",
@@ -22,24 +10,37 @@ struct LevelsProfile: Equatable {
         noteKey: "mkgmap's default — smaller maps, coarser zoom steps"
     )
 
-    /// Seven tile levels, `0:24` down to `6:17`; mkgmap refuses a ninth ("Too many levels,
-    /// the maximum is 8"). Rungs are spent at the coarse end so far zooms stay drawn: on a
-    /// receiver, rung 24 is about 300 m, 23 about 600 m, 22 about 1.2 km, 21 about 3 km.
+    /// mkgmap takes at most 8. More at the coarse end, so far zooms stay drawn: on a receiver
+    /// level 24 is about 300 m, 23 600 m, 22 1.2 km, 21 3 km.
     static let smooth = LevelsProfile(
         id: "smooth",
         nameKey: "Smooth (8 levels)",
         levels: "0:24, 1:23, 2:22, 3:21, 4:19, 5:18, 6:17",
-        // Level 16 belongs to the overview submap, not to the tiles: a receiver re-renders
-        // per map holding data at the new level, so one submap replaces many tiles there.
+        // In the overview: 1 submap replaces many at the far zooms.
         overviewLevels: "7:16, 8:15, 9:14, 10:13",
         noteKey: "smooth zoom close in; the overview never goes empty"
     )
 
     static let all = [standard, smooth]
 
+    /// The coarse levels' spacings, finest first. Goes with `DEMOptions.overviewDistance`: the
+    /// last sets the farthest zoom with hillshading.
+    private static let demBands = [26496, 52992, 106048]
+    private static let spacingOneArcSecond = 3312.0, spacingThreeArcSeconds = 9936.0
+    /// mkgmap rounds a spacing to a multiple of this anyway.
+    private static let demDistStep = 16
+
+    let id: String
+    let nameKey: String
+    let levels: String
+    let overviewLevels: String
+    let noteKey: String
+
+    var name: String { t(nameKey) }
+    var note: String { t(noteKey) }
+
     var levelCount: Int { levels.split(separator: ",").count }
 
-    /// The resolution roads are routed on.
     var finest: Int {
         levels.split(separator: ",").compactMap {
             $0.split(separator: ":").last.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
@@ -47,18 +48,8 @@ struct LevelsProfile: Equatable {
         .max() ?? 24
     }
 
-    /// DEM spacings for the coarse end of the ladder, one per zoom level, finest first.
-    /// Valid only together with `--overview-dem-dist` in StageCompile: the coarsest entry
-    /// sets the farthest zoom that still gets hillshading.
-    private static let demBands = [26496, 52992, 106048]
-    /// A source's own spacing in the same units: one arc second, and three.
-    private static let spacingOneArcSecond = 3312.0, spacingThreeArcSeconds = 9936.0
-    /// mkgmap rounds a spacing to a multiple of this anyway.
-    private static let demDistStep = 16
-
     func demDists(oneArcSecond: Bool) -> String {
-        // The fine end climbs geometrically from the source's own spacing to the first
-        // named band, so the ladder stays monotonic whatever its length and source.
+        // Up from the source's spacing to the first band, so the ladder stays monotonic.
         let start =
             oneArcSecond
             ? LevelsProfile.spacingOneArcSecond

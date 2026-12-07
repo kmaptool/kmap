@@ -48,7 +48,7 @@ final class TileOutputTests: SplitTestCase {
             ) { ways.append(id) }
         }
         var wayCounts: [Int64: Int] = [:]
-        for tile in result.tiles {
+        for tile in result {
             var reader = Counter()
             try PBFReader(url: out.appendingPathComponent("\(tile.mapID).osm.pbf"))
                 .read(into: &reader)

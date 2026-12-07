@@ -17,9 +17,9 @@ final class TileListingTests: SplitTestCase {
                 areas: sideBySide
             )
         ) { _ in }
-        let result = try splitter.run()
+        _ = try splitter.run()
 
-        let list = try String(contentsOf: result.areasList, encoding: .utf8)
+        let list = try String(contentsOf: out.appendingPathComponent(TileListing.areasListName), encoding: .utf8)
         XCTAssertTrue(list.contains("63410001: 0,0 to \(scaled(4096)),\(scaled(2048))"), list)
         XCTAssertTrue(
             list.contains(
@@ -28,13 +28,13 @@ final class TileListingTests: SplitTestCase {
             list
         )
 
-        let args = try String(contentsOf: result.templateArgs, encoding: .utf8)
+        let args = try String(contentsOf: out.appendingPathComponent(TileListing.templateArgsName), encoding: .utf8)
         XCTAssertTrue(args.contains("mapname: 63410001"), args)
         XCTAssertTrue(args.contains("input-file: 63410002.osm.pbf"), args)
         XCTAssertTrue(args.contains("description: a test map"), args)
     }
 
-    /// The build reads the degrees, `kmap split` the units.
+    /// `kmap split` reads the units, a person the degrees.
     func testAnAreaIsListedInUnitsAndInDegrees() {
         let quarter = MapUnits.circle / 4
         let tile = SplitTile(mapID: "63410001", area: area(-quarter / 2, 2048, quarter / 4, quarter), nodes: 1)

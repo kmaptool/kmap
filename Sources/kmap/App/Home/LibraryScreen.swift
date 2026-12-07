@@ -1,7 +1,13 @@
 import Foundation
 
-/// The maps kmap has produced, in the output folder.
 final class LibraryScreen: Screen {
+    private var files: [URL] = []
+    private var details: [URL: (bytes: Int64, modified: String)] = [:]
+    private var list = ListState()
+    private var message: String?
+    private var pendingDelete: URL?
+    private var scanned = false
+
     var page: Page { Page(t("library"), keys: keys) }
 
     private var keys: [Hint] {
@@ -18,37 +24,10 @@ final class LibraryScreen: Screen {
         return hints
     }
 
-    private var files: [URL] = []
-    /// Each file's size and date, read once a scan: drawn every frame, asked of the disk once.
-    private var details: [URL: (bytes: Int64, modified: String)] = [:]
-    private var list = ListState()
-    private var message: String?
-    private var pendingDelete: URL?
-    private var scanned = false
-
     func tick(_ ctx: AppContext) {
         guard !scanned else { return }
         scanned = true
         rescan(ctx)
-    }
-
-    /// Newest first.
-    private func rescan(_ ctx: AppContext) {
-        let found = BuiltMaps.outputs(under: ctx.settings.settings.outputURL)
-            .map { (url: $0, modified: FileTools.modified(of: $0)) }
-            .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
-        files = found.map(\.url)
-        details = Dictionary(
-            found.map { ($0.url, (FileTools.treeSize(of: $0.url), $0.modified.map { Fmt.timestamp($0) } ?? "")) },
-            uniquingKeysWith: { first, _ in first }
-        )
-    }
-
-    /// The name, under its build folder where it has one.
-    private func displayName(_ url: URL, root: URL) -> String {
-        let parent = url.deletingLastPathComponent()
-        guard parent.path != root.path else { return url.lastPathComponent }
-        return parent.lastPathComponent + "/" + url.lastPathComponent
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
@@ -84,32 +63,6 @@ final class LibraryScreen: Screen {
         return .none
     }
 
-    private func delete(_ target: URL, _ ctx: AppContext) {
-        // Not under a build writing into the same folder.
-        let folder = target.deletingLastPathComponent()
-        Paths.ensure(Paths.locks)
-        // Held, not gone ahead without it: this removes a map.
-        guard let held = HeldLock(trying: BuildPipeline.lock(BuildPipeline.outputLockPrefix, for: folder)) else {
-            message = t("another build is writing into %@ — wait for it to end, or stop it", Paths.display(folder))
-            return
-        }
-        guard held.isHeld else {
-            message = t(
-                "kmap cannot open its lock files in %@, so it cannot tell whether a build writes there",
-                Paths.display(Paths.locks)
-            )
-            return
-        }
-        defer { withExtendedLifetime(held) {} }
-        do {
-            try FileTools.remove(target)
-            message = t("deleted")
-        } catch {
-            message = t("could not delete: %@", error.localizedDescription)
-        }
-        rescan(ctx)
-    }
-
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
         let faint = Style(fg: theme.faint, bg: theme.appBg)
@@ -140,7 +93,7 @@ final class LibraryScreen: Screen {
             let file = files[index]
             let detail = details[file] ?? (0, "")
             let trailing = "\(Fmt.bytes(detail.bytes))   \(detail.modified)"
-            // Cut in the middle: 2 maps of 1 long folder differ in the file's name.
+            // Cut in the middle: maps of 1 folder differ at the end.
             let room = rect.w - 1 - Widgets.markerWidth - trailing.count - 2
             Widgets.row(
                 s,
@@ -170,5 +123,47 @@ final class LibraryScreen: Screen {
                 Style(fg: pendingDelete != nil ? theme.danger : theme.dim, bg: theme.appBg)
             )
         }
+    }
+
+    private func rescan(_ ctx: AppContext) {
+        let found = BuiltMaps.outputs(under: ctx.settings.settings.outputURL)
+            .map { (url: $0, modified: FileTools.modified(of: $0)) }
+            .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+        files = found.map(\.url)
+        details = Dictionary(
+            found.map { ($0.url, (FileTools.treeSize(of: $0.url), $0.modified.map { Fmt.timestamp($0) } ?? "")) },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private func displayName(_ url: URL, root: URL) -> String {
+        let parent = url.deletingLastPathComponent()
+        guard parent.path != root.path else { return url.lastPathComponent }
+        return parent.lastPathComponent + "/" + url.lastPathComponent
+    }
+
+    private func delete(_ target: URL, _ ctx: AppContext) {
+        let folder = target.deletingLastPathComponent()
+        Paths.ensure(Paths.locks)
+        // Not while a build writes into this folder.
+        guard let held = HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: folder)) else {
+            message = t("another build is writing into %@ — wait for it to end, or stop it", Paths.display(folder))
+            return
+        }
+        guard held.isHeld else {
+            message = t(
+                "kmap cannot open its lock files in %@, so it cannot tell whether a build writes there",
+                Paths.display(Paths.locks)
+            )
+            return
+        }
+        defer { withExtendedLifetime(held) {} }
+        do {
+            try FileTools.remove(target)
+            message = t("deleted")
+        } catch {
+            message = t("could not delete: %@", error.localizedDescription)
+        }
+        rescan(ctx)
     }
 }

@@ -4,12 +4,10 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Downloads one file over several connections, resuming whatever a previous run left in
+/// Downloads a file over several connections, resuming whatever a previous run left in
 /// `.partN` files. The ranges go through a `RangeSession`; the files are `PartFiles`.
 final class Downloader: Sendable {
-    let progress = DownloadProgress()
-    private let log: Log
-    private let session: RangeSession
+    static let lockPrefix = "download-"
 
     /// Consecutive retries allowed per part. Any byte that arrives resets the count, so
     /// this bounds a dead connection rather than a slow one.
@@ -21,20 +19,59 @@ final class Downloader: Sendable {
     /// Clean answers in a row that bring no byte before a part is given up as short.
     static let fruitlessAnswers = 3
 
-    /// A retry waits twice as long as the last one, in seconds, up to this.
+    /// A retry waits double the last one, in seconds, up to this.
     static let backoffCap = 8
+
+    let progress = DownloadProgress()
+
+    private let log: Log
+
+    private let session: RangeSession
 
     init(log: Log) {
         self.log = log
         session = RangeSession(progress: progress)
     }
 
-    func cancel() { session.cancel() }
-
     /// Whether `cancel()` has been called.
     var wasCancelled: Bool { session.isCancelled }
 
-    // MARK: Download
+    /// The file the lock on `destination`'s download is held on. Named with its folder
+    /// too: 2 sources keep tiles of 1 name, each in its own.
+    static func lockFile(for destination: URL) -> URL {
+        let folder = destination.deletingLastPathComponent().lastPathComponent
+        return Paths.locks.appendingPathComponent(
+            "\(lockPrefix)\(FileTools.slugify(folder))-\(FileTools.slugify(destination.lastPathComponent)).lock"
+        )
+    }
+
+    /// Whether `error` is transient: a 5xx status, or a connection-level `URLError`. A
+    /// 4xx, a checksum failure, a full disk and a cancellation are all final. Asked by
+    /// domain and code: on Linux the error is an NSError that need not cast to URLError.
+    static func worthRetrying(_ error: Error) -> Bool {
+        if case DownloadError.badStatus(let code) = error { return code == 429 || (500...599).contains(code) }
+        let found = error as NSError
+        guard found.domain == NSURLErrorDomain else { return false }
+        switch URLError.Code(rawValue: found.code) {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
+            .dnsLookupFailed, .notConnectedToInternet, .resourceUnavailable,
+            .badServerResponse, .zeroByteResource:
+            return true
+        // Linux's FoundationNetworking reports a connection closed midway so.
+        case .unknown:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Sleeps before the retry after `failures` consecutive failures: 2, 4, 8 seconds.
+    static func backOff(after failures: Int) async throws {
+        let seconds = min(backoffCap, 1 << failures)
+        try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+    }
+
+    func cancel() { session.cancel() }
 
     /// Downloads `url` to `destination`, resuming any `.partN` files left by a previous
     /// run.
@@ -64,29 +101,6 @@ final class Downloader: Sendable {
         }
     }
 
-    /// The download, started over once where the server's copy was replaced while it ran.
-    private func restartingIfChanged(url: URL, to destination: URL, connections: Int) async throws -> Int64 {
-        do {
-            return try await download(url: url, to: destination, connections: connections, ranged: nil)
-        } catch DownloadError.changedMeanwhile {
-            // Its parts are of the copy before; the next probe sizes the new one.
-            log.warn("\(destination.lastPathComponent) changed on the server meanwhile — starting over")
-            let files = PartFiles(destination: destination)
-            files.removeParts()
-            FileTools.removeIfPresent(files.layout)
-            return try await download(url: url, to: destination, connections: connections, ranged: nil)
-        }
-    }
-
-    /// The file the lock on `destination`'s download is held on. Named with its folder
-    /// too: 2 sources keep tiles of 1 name, each in its own.
-    static func lockFile(for destination: URL) -> URL {
-        let folder = destination.deletingLastPathComponent().lastPathComponent
-        return Paths.locks.appendingPathComponent(
-            "download-\(FileTools.slugify(folder))-\(FileTools.slugify(destination.lastPathComponent)).lock"
-        )
-    }
-
     /// The lock on `destination`'s download, waited for while another kmap holds it: both
     /// would write into the same part files.
     func holdingDownload(of destination: URL) async throws -> HeldLock {
@@ -101,6 +115,56 @@ final class Downloader: Sendable {
             }
             if wasCancelled { throw DownloadError.cancelled }
             try await Task.sleep(nanoseconds: 500_000_000)
+        }
+    }
+
+    /// Downloads bytes `start..<start + count` of `url`, resuming a part file. The server
+    /// must serve ranges.
+    ///
+    /// - Parameter locking: false where no other kmap writes `destination`, or the caller
+    ///   holds a lock over it.
+    func download(url: URL, from start: Int64, count: Int64, to destination: URL, locking: Bool = true) async throws {
+        // A range a damaged index names: its end would overflow.
+        guard start >= 0, count > 0, start <= Int64.max - count else {
+            throw DownloadError.io("\(url.lastPathComponent): no such range as \(count) bytes from \(start)")
+        }
+        Paths.ensure(destination.deletingLastPathComponent())
+        // 2 kmaps would append to 1 part: one waits, and finds it done.
+        let lock = locking ? try await holdingDownload(of: destination) : nil
+        defer { withExtendedLifetime(lock) {} }
+        if FileTools.size(of: destination) == count { return }
+        let part = RangeSession.Part(
+            index: 0,
+            start: start,
+            end: start + count - 1,
+            url: PartFiles(destination: destination).part(0)
+        )
+        if part.written > part.length { FileTools.removeIfPresent(part.url) }
+        progress.begin(total: count, partTotals: [count], alreadyOnDisk: part.written)
+        progress.seedPart(0, bytes: part.written)
+        progress.setStage("downloading")
+        // Picked up again inside for as long as answers bring bytes.
+        try await fetch(part: part, from: url, ranged: true)
+        try Task.checkCancellation()
+        guard part.written == count else {
+            FileTools.removeIfPresent(part.url)
+            throw DownloadError.io("\(url.lastPathComponent): \(part.written) of \(count) bytes arrived")
+        }
+        FileTools.removeIfPresent(destination)
+        try FileTools.move(part.url, to: destination)
+    }
+
+    /// The download, started over once where the server's copy was replaced while it ran.
+    private func restartingIfChanged(url: URL, to destination: URL, connections: Int) async throws -> Int64 {
+        do {
+            return try await download(url: url, to: destination, connections: connections, ranged: nil)
+        } catch DownloadError.changedMeanwhile {
+            // Its parts are of the copy before; the next probe sizes the new one.
+            log.warn("\(destination.lastPathComponent) changed on the server meanwhile — starting over")
+            let files = PartFiles(destination: destination)
+            files.removeParts()
+            FileTools.removeIfPresent(files.layout)
+            return try await download(url: url, to: destination, connections: connections, ranged: nil)
         }
     }
 
@@ -183,42 +247,6 @@ final class Downloader: Sendable {
         return info.size - alreadyOnDisk
     }
 
-    /// Downloads bytes `start..<start + count` of `url`, resuming a part file. The server
-    /// must serve ranges.
-    ///
-    /// - Parameter locking: false where no other kmap writes `destination`, or the caller
-    ///   holds a lock over it.
-    func download(url: URL, from start: Int64, count: Int64, to destination: URL, locking: Bool = true) async throws {
-        // A range a damaged index names: its end would overflow.
-        guard start >= 0, count > 0, start <= Int64.max - count else {
-            throw DownloadError.io("\(url.lastPathComponent): no such range as \(count) bytes from \(start)")
-        }
-        Paths.ensure(destination.deletingLastPathComponent())
-        // 2 kmaps would append to 1 part: one waits, and finds it done.
-        let lock = locking ? try await holdingDownload(of: destination) : nil
-        defer { withExtendedLifetime(lock) {} }
-        if FileTools.size(of: destination) == count { return }
-        let part = RangeSession.Part(
-            index: 0,
-            start: start,
-            end: start + count - 1,
-            url: PartFiles(destination: destination).part(0)
-        )
-        if part.written > part.length { FileTools.removeIfPresent(part.url) }
-        progress.begin(total: count, partTotals: [count], alreadyOnDisk: part.written)
-        progress.seedPart(0, bytes: part.written)
-        progress.setStage("downloading")
-        // Picked up again inside for as long as answers bring bytes.
-        try await fetch(part: part, from: url, ranged: true)
-        try Task.checkCancellation()
-        guard part.written == count else {
-            FileTools.removeIfPresent(part.url)
-            throw DownloadError.io("\(url.lastPathComponent): \(part.written) of \(count) bytes arrived")
-        }
-        FileTools.removeIfPresent(destination)
-        try FileTools.move(part.url, to: destination)
-    }
-
     /// Fetches one part, resuming where it stopped for as long as it makes progress.
     private func fetch(part: RangeSession.Part, from url: URL, ranged: Bool) async throws {
         var failures = 0
@@ -274,33 +302,5 @@ final class Downloader: Sendable {
                 try await Self.backOff(after: failures)
             }
         }
-    }
-
-    // MARK: Retrying
-
-    /// Whether `error` is transient: a 5xx status, or a connection-level `URLError`. A
-    /// 4xx, a checksum failure, a full disk and a cancellation are all final. Asked by
-    /// domain and code: on Linux the error is an NSError that need not cast to URLError.
-    static func worthRetrying(_ error: Error) -> Bool {
-        if case DownloadError.badStatus(let code) = error { return code == 429 || (500...599).contains(code) }
-        let found = error as NSError
-        guard found.domain == NSURLErrorDomain else { return false }
-        switch URLError.Code(rawValue: found.code) {
-        case .timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
-            .dnsLookupFailed, .notConnectedToInternet, .resourceUnavailable,
-            .badServerResponse, .zeroByteResource:
-            return true
-        // Linux's FoundationNetworking reports a connection closed midway so.
-        case .unknown:
-            return true
-        default:
-            return false
-        }
-    }
-
-    /// Sleeps before the retry after `failures` consecutive failures: 2, 4, 8 seconds.
-    static func backOff(after failures: Int) async throws {
-        let seconds = min(backoffCap, 1 << failures)
-        try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
     }
 }

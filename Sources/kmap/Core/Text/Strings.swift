@@ -1,7 +1,7 @@
 import Foundation
 
-/// The translations, compiled in so kmap stays 1 file. A key is its own English text. A new
-/// language needs a `Lang` case, a rule in `L10n.plural(_:in:)` and a table here.
+/// Compiled in so kmap stays 1 file. A key is its own English text. A new language needs a `Lang`
+/// case, a rule in `L10n.plural(_:in:)` and a table here.
 enum Strings {
     private static let russian: [String: String] = [
         "#RRGGBB or none": "#RRGGBB или нет",
@@ -78,6 +78,7 @@ enum Strings {
         "%d unused": "%d не используется",
         "%d/%d ready": "%d/%d готово",
         "tiles built: %d/%d": "собрано тайлов: %d/%d",
+        "cells converted: %d/%d": "преобразовано ячеек: %d/%d",
         "cells traced: %d/%d": "обработано ячеек: %d/%d",
         "1251 for Cyrillic names, 1252 for the rest": "1251 для кириллических названий, 1252 для остальных",
         "A .gpi beside the map, holding every object that has an OSM description. The only Garmin format with a real description field.":
@@ -698,6 +699,7 @@ enum Strings {
         "inspect": "смотреть",
         "install": "установить",
         "install all missing": "установить всё недостающее",
+        "install it from the Toolchain screen": "установите на экране «Инструменты»",
         "install with: %@": "установите через: %@",
         "Windows 10 version 1803 and later include tar — this one has none":
             "в Windows 10 начиная с 1803 tar входит в состав системы — на этой машине его нет",
@@ -934,7 +936,6 @@ enum Strings {
         "upper limit on one map tile; the default suits most machines":
             "предел размера одного тайла; по умолчанию подходит почти всем",
         "solid colours, no pattern": "сплошные цвета, без узора",
-        "splitter did not produce what was expected: %@": "splitter выдал неожиданный результат: %@",
         "splitter produced no tiles": "splitter не выдал ни одного тайла",
         "start a pattern from this type's own colour": "начать узор с собственного цвета этого типа",
         "start one": "начать",
@@ -1066,6 +1067,7 @@ enum Strings {
         "reading the extract": "чтение выгрузки",
         "not requested": "не запрошено",
         "preparing": "подготовка",
+        "converting": "преобразование",
         "preparing style": "подготовка стиля",
         "copying": "копирование",
         "checking tools": "проверка инструментов",
@@ -1168,7 +1170,6 @@ enum Strings {
         "needs root, press Enter on its row: %@": "устанавливается от root, Enter на строке пакета: %@"
     ]
 
-    /// "one", "few", "many".
     private static let russianPlurals: [String: [String: String]] = [
         "%d free code(s) — ⏎ unfolds them": [
             "one": "%d свободный код — ⏎ развернёт",
@@ -1412,7 +1413,6 @@ enum Strings {
         ]
     ]
 
-    //
     // Counted strings only; every other key is its own English text.
     private static let englishPlurals: [String: [String: String]] = [
         "%d free code(s) — ⏎ unfolds them": [
@@ -1616,7 +1616,7 @@ enum Strings {
         }
     }
 
-    /// By CLDR category. English is here too, as a counted string cannot fall back to its key.
+    /// By CLDR category. English too, as a counted string cannot fall back to its key.
     static func plural(_ key: String, in language: Lang) -> [String: String]? {
         switch language {
         case .en: return englishPlurals[key]

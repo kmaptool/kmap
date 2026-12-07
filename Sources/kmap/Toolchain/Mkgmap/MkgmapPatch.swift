@@ -8,6 +8,19 @@ import Foundation
 /// The Java of the patch, which is GPL as mkgmap is, lives in `MkgmapPatchEdits.swift`; see
 /// NOTICE.md.
 extension Toolchain {
+    /// The rebuild in flight, and whether one has failed in this process.
+    private static let renewal = Locked<(current: MkgmapPatchRenewal?, failed: Bool)>((nil, false))
+
+    /// The patch an older kmap built, or one compiled for a newer Java than the one that
+    /// runs mkgmap now, which would not load its classes.
+    var patchIsStale: Bool {
+        Toolchain.isStalePatch(Toolchain.patchedMkgmapURL, runtime: findJava()?.major)
+    }
+
+    /// Held while mkgmap or its patch is installed or rebuilt, by every kmap: they share
+    /// the download and the folder.
+    static var mkgmapLock: URL { Paths.locks.appendingPathComponent("mkgmap-install.lock") }
+
     /// Compiles for the Java that runs mkgmap where it is older than the JDK compiling:
     /// classes for a newer Java do not load in it. Nothing where they agree, as a JDK 8
     /// has no `--release`.
@@ -20,12 +33,6 @@ extension Toolchain {
     static func classRelease(kit: Int?, runtime: Int?) -> Int? {
         guard let kit else { return nil }
         return releaseOptions(kit: kit, runtime: runtime).isEmpty ? kit : max(runtime ?? kit, 8)
-    }
-
-    /// The patch an older kmap built, or one compiled for a newer Java than the one that
-    /// runs mkgmap now, which would not load its classes.
-    var patchIsStale: Bool {
-        Toolchain.isStalePatch(Toolchain.patchedMkgmapURL, runtime: findJava()?.major)
     }
 
     /// The same for `jar`, run by a Java of `runtime`. A jar never patched is not stale.
@@ -43,13 +50,6 @@ extension Toolchain {
         guard let release, let runtime, runtime >= 8 else { return false }
         return runtime < release
     }
-
-    /// Held while mkgmap or its patch is installed or rebuilt, by every kmap: they share
-    /// the download and the folder.
-    static var mkgmapLock: URL { Paths.locks.appendingPathComponent("mkgmap-install.lock") }
-
-    /// The rebuild in flight, and whether one has failed in this process.
-    private static let renewal = Locked<(current: MkgmapPatchRenewal?, failed: Bool)>((nil, false))
 
     /// Rebuilds the patch an older kmap left, so asking for the patch once is enough.
     /// Nothing is installed where no patched jar is. One rebuild runs at a time and every
@@ -92,38 +92,6 @@ extension Toolchain {
         }
     }
 
-    /// The rebuild itself, with a runner of its own: a caller's runner stopped would stop
-    /// it for every caller.
-    /// - Returns: whether the patch is current, and why not where it failed.
-    private func rebuildStalePatch(log: Log) async -> (renewed: Bool, failure: String?) {
-        guard patchIsStale else { return (mkgmapIsPatched, nil) }
-        Paths.ensure(Paths.locks)
-        // Another kmap's rebuild or install of mkgmap first, for a Java of its own: asked
-        // again once it is done, so the last rebuild is for the oldest Java that asked. Then
-        // shared as a build holds it, so no install of Java swaps it meanwhile. Waited for in
-        // that order, or the wait keeps an install it waits on from swapping its tool in.
-        guard let held = await HeldLock.waiting(for: Toolchain.mkgmapLock),
-            let tools = await HeldLock.waiting(for: Toolchain.inUseLock, shared: true)
-        else { return (false, nil) }
-        defer { withExtendedLifetime((tools, held)) {} }
-        guard patchIsStale else {
-            invalidate()
-            return (mkgmapIsPatched, nil)
-        }
-        do {
-            Self.removeAbandonedStaging()
-            defer { invalidate() }
-            try await patchMkgmap(log: log, runner: ProcessRunner(), checkingUse: false)
-            return (true, nil)
-        } catch {
-            var stopped = Task.isCancelled || error is CancellationError
-            if case ProcessRunner.RunError.cancelled = error { stopped = true }
-            guard !stopped else { return (false, nil) }
-            Toolchain.renewal.withLock { $0.failed = true }
-            return (false, (error as? LocalizedError)?.errorDescription ?? "\(error)")
-        }
-    }
-
     func patchMkgmap(
         log: Log,
         runner: ProcessRunner,
@@ -132,7 +100,7 @@ extension Toolchain {
     ) async throws {
         let stock = try await stockMkgmap(log: log, runner: runner, progress: progress, checkingUse: checkingUse)
         progress?.step(t("building the patched mkgmap"))
-        // The patch is compiled here, so it takes a JDK — not whichever Java runs mkgmap.
+        // The patch is compiled here, so it takes a JDK, not whichever Java runs mkgmap.
         guard let java = findJavaKit(), java.isKit else {
             throw InstallError.unsupported(
                 findJava() == nil
@@ -240,8 +208,40 @@ extension Toolchain {
         }
         if swaps.count > 1 { log.append("copied lib/ beside the patched jar") }
         // The JVM's cache was recorded for the jar that was here.
-        JavaWarmStart.forgetAll(for: Toolchain.patchedMkgmapURL)
+        WarmStartFiles.forgetAll(for: Toolchain.patchedMkgmapURL)
         log.ok("patched mkgmap at \(Paths.display(Toolchain.patchedMkgmapURL))")
+    }
+
+    /// The rebuild itself, with a runner of its own: a caller's runner stopped would stop
+    /// it for every caller.
+    /// - Returns: whether the patch is current, and why not where it failed.
+    private func rebuildStalePatch(log: Log) async -> (renewed: Bool, failure: String?) {
+        guard patchIsStale else { return (mkgmapIsPatched, nil) }
+        Paths.ensure(Paths.locks)
+        // Another kmap's rebuild or install of mkgmap first, for a Java of its own: asked
+        // again once it is done, so the last rebuild is for the oldest Java that asked. Then
+        // shared as a build holds it, so no install of Java swaps it meanwhile. Waited for in
+        // that order, or the wait keeps an install it waits on from swapping its tool in.
+        guard let held = await HeldLock.waiting(for: Toolchain.mkgmapLock),
+            let tools = await HeldLock.waiting(for: Toolchain.inUseLock, shared: true)
+        else { return (false, nil) }
+        defer { withExtendedLifetime((tools, held)) {} }
+        guard patchIsStale else {
+            invalidate()
+            return (mkgmapIsPatched, nil)
+        }
+        do {
+            Self.removeAbandonedStaging()
+            defer { invalidate() }
+            try await patchMkgmap(log: log, runner: ProcessRunner(), checkingUse: false)
+            return (true, nil)
+        } catch {
+            var stopped = Task.isCancelled || error is CancellationError
+            if case ProcessRunError.cancelled = error { stopped = true }
+            guard !stopped else { return (false, nil) }
+            Toolchain.renewal.withLock { $0.failed = true }
+            return (false, (error as? LocalizedError)?.errorDescription ?? "\(error)")
+        }
     }
 
     /// An unpatched jar to build from; a stock release is fetched when none is installed.

@@ -1,14 +1,12 @@
 import Foundation
 
-/// Splits OSM extracts into map tiles. What touches several tiles is written whole to each.
+/// What touches several tiles is written whole to each.
 struct TileSplitter {
-    private enum Phase { case measure, place, plan, write }
-
     private let options: SplitOptions
     private let log: (String) -> Void
     private let inputs: SplitInputs
     private let progress: ProgressReport
-    private let course: ProgressCourse<Phase>
+    private let course: ProgressCourse<SplitterPart>
 
     /// - Parameter shouldStop: true ends the split with a `CancellationError` and no tiles.
     init(
@@ -21,13 +19,13 @@ struct TileSplitter {
         self.progress = progress
         self.log = log
         inputs = SplitInputs(options.inputs, shouldStop: shouldStop)
-        // Weighted by seconds on Germany.
+        // Seconds on Germany.
         course = ProgressCourse([
             (.measure, options.areas == nil ? 1.8 : 0), (.place, 4.4), (.plan, 32.9), (.write, 39.7)
         ])
     }
 
-    func run() throws -> SplitResult {
+    func run() throws -> [SplitTile] {
         try options.validate()
         var clock = StepClock(log: log)
 
@@ -61,10 +59,10 @@ struct TileSplitter {
             report: report(.write)
         )
         clock.took("wrote the tiles")
-        return try TileListing(tiles: tiles, description: options.description).write(to: options.outputDirectory)
+        try TileListing(tiles: tiles, description: options.description).write(to: options.outputDirectory)
+        return tiles
     }
 
-    /// Nothing is counted where the areas were given.
     private func chooseAreas() throws -> (areas: [TileArea], counted: Int?) {
         if let given = options.areas {
             let snapped = GridSnap.snapped(given)
@@ -82,5 +80,5 @@ struct TileSplitter {
         return (BoundaryNudge.offPowersOfTwo(areas), counted)
     }
 
-    private func report(_ phase: Phase) -> ProgressReport { progress.part(phase, of: course) }
+    private func report(_ phase: SplitterPart) -> ProgressReport { progress.part(phase, of: course) }
 }

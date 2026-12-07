@@ -17,44 +17,6 @@ final class ChildProcessStopAllTests: XCTestCase {
         XCTAssertTrue(ChildProcess.waitForExit(tool, within: 2))
     }
 
-    private func scratchFile() -> URL {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("pid-\(UUID().uuidString)")
-        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
-        return file
-    }
-
-    /// The pid a script wrote, once it has.
-    private func pid(in file: URL) -> pid_t? {
-        for _ in 0..<250 {
-            if let text = try? String(contentsOf: file, encoding: .utf8), text.hasSuffix("\n"),
-                let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
-            {
-                return pid
-            }
-            usleep(20_000)
-        }
-        return nil
-    }
-
-    /// Gone, or dead and waiting to be reaped: in a container whose first process reaps
-    /// late, a killed orphan stays a zombie a while, which `kill(pid, 0)` still finds.
-    private func isGone(_ pid: pid_t, within seconds: Double) -> Bool {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline {
-            if kill(pid, 0) != 0 { return true }
-            #if os(Linux)
-            if let stat = try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8),
-                let close = stat.lastIndex(of: ")"),
-                stat[stat.index(after: close)...].trimmingCharacters(in: .whitespaces).hasPrefix("Z")
-            {
-                return true
-            }
-            #endif
-            usleep(20_000)
-        }
-        return false
-    }
-
     /// What a tool forks is in its group, and goes with it: its workers would otherwise
     /// outlive kmap.
     func testWhatAToolForkedIsStoppedWithIt() throws {
@@ -133,7 +95,7 @@ final class ChildProcessStopAllTests: XCTestCase {
         do {
             _ = try await ProcessRunner().run("/bin/sh", ["-c", "true"]) { _ in }
             XCTFail("a tool started while leaving")
-        } catch ProcessRunner.RunError.cancelled {}
+        } catch ProcessRunError.cancelled {}
         XCTAssertNil(ProcessProbe.exitCode("/bin/sh", ["-c", "true"]), "a probe neither")
 
         let late = Process()
@@ -143,6 +105,44 @@ final class ChildProcessStopAllTests: XCTestCase {
         ChildProcess.track(late)
         defer { ChildProcess.untrack(late) }
         XCTAssertTrue(ChildProcess.waitForExit(late, within: 2))
+    }
+
+    private func scratchFile() -> URL {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("pid-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        return file
+    }
+
+    /// The pid a script wrote, once it has.
+    private func pid(in file: URL) -> pid_t? {
+        for _ in 0..<250 {
+            if let text = try? String(contentsOf: file, encoding: .utf8), text.hasSuffix("\n"),
+                let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            {
+                return pid
+            }
+            usleep(20_000)
+        }
+        return nil
+    }
+
+    /// Gone, or dead and waiting to be reaped: in a container whose first process reaps
+    /// late, a killed orphan stays a zombie a while, which `kill(pid, 0)` still finds.
+    private func isGone(_ pid: pid_t, within seconds: Double) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if kill(pid, 0) != 0 { return true }
+            #if os(Linux)
+            if let stat = try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8),
+                let close = stat.lastIndex(of: ")"),
+                stat[stat.index(after: close)...].trimmingCharacters(in: .whitespaces).hasPrefix("Z")
+            {
+                return true
+            }
+            #endif
+            usleep(20_000)
+        }
+        return false
     }
 }
 #endif

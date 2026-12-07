@@ -2,41 +2,33 @@ import XCTest
 
 @testable import kmap
 
-/// Running mkgmap. Every long command kmap runs goes through here, and the build reads
-/// the reported result rather than the tool's own words.
 final class ProcessRunnerTests: XCTestCase {
-    private func collect(
-        _ executable: String,
-        _ arguments: [String],
-        allowFailure: Bool = false
-    ) async throws -> (result: ProcessRunner.Result, lines: [String]) {
-        let lock = NSLock()
-        var lines: [String] = []
-        let result = try await ProcessRunner().run(
-            executable,
-            arguments,
-            allowFailure: allowFailure
-        ) { line in
-            lock.lock(); lines.append(line); lock.unlock()
-        }
-        return (result, lines)
-    }
-
     func testOutputArrivesLineByLineAndTheExitCodeIsReported() async throws {
         let (result, lines) = try await collect(TestShell.path, TestShell.arguments(.twoLines))
         XCTAssertEqual(result.exitCode, 0)
         XCTAssertEqual(lines, ["one", "two"])
     }
 
+    /// A build reads what the last lines meant as soon as the tool is gone.
+    func testEveryLineIsDeliveredBeforeTheRunReturns() async throws {
+        for _ in 0..<10 {
+            let seen = Locked(0)
+            _ = try await ProcessRunner().run(TestShell.path, TestShell.arguments(.twoLines)) { _ in
+                Thread.sleep(forTimeInterval: 0.03)
+                seen.withLock { $0 += 1 }
+            }
+            XCTAssertEqual(seen.withLock { $0 }, 2)
+        }
+    }
+
     func testWhatIsPrintedWithoutATrailingNewlineIsNotLost() async throws {
-        // mkgmap's last line before it exits often arrives without one.
+        // As the last one often is.
         let (_, lines) = try await collect(TestShell.path, TestShell.arguments(.withoutTrailingNewline))
         XCTAssertEqual(lines, ["no newline here"])
     }
 
     func testLinesEndedTheWindowsWayAreStillLines() async throws {
-        // Swift counts "\r\n" as one Character, so `firstIndex(of: "\n")` finds none of
-        // them and the whole run arrives as a single line.
+        // Swift counts "\r\n" as 1 Character.
         let (_, lines) = try await collect(
             TestShell.path,
             TestShell.arguments(.twoLinesWithCarriageReturns)
@@ -45,8 +37,7 @@ final class ProcessRunnerTests: XCTestCase {
     }
 
     func testStandardErrorIsGatheredWithStandardOutput() async throws {
-        // Java writes its failures to stderr; reading only stdout leaves an exit code
-        // with nothing to explain it.
+        // Java writes its failures there.
         let (_, lines) = try await collect(TestShell.path, TestShell.arguments(.toBothStreams))
         XCTAssertEqual(Set(lines), ["out", "err"])
     }
@@ -55,13 +46,12 @@ final class ProcessRunnerTests: XCTestCase {
         do {
             _ = try await collect(TestShell.path, TestShell.arguments(.failWithReason))
             XCTFail("a failing command came back as success")
-        } catch let error as ProcessRunner.RunError {
+        } catch let error as ProcessRunError {
             guard case .failed(_, let code, let tail) = error else {
                 return XCTFail("wrong error: \(error)")
             }
             XCTAssertEqual(code, 3)
             XCTAssertTrue(tail.contains("the reason"), "\(tail)")
-            // The message a person reads carries both.
             XCTAssertTrue(error.errorDescription?.contains("3") ?? false)
             XCTAssertTrue(error.errorDescription?.contains("the reason") ?? false)
         }
@@ -76,7 +66,7 @@ final class ProcessRunnerTests: XCTestCase {
         do {
             _ = try await collect(TestShell.nowhere, [])
             XCTFail("launched something that does not exist")
-        } catch let error as ProcessRunner.RunError {
+        } catch let error as ProcessRunError {
             guard case .launchFailed = error else { return XCTFail("wrong error: \(error)") }
         } catch {
             XCTFail("wrong error: \(error)")
@@ -84,7 +74,7 @@ final class ProcessRunnerTests: XCTestCase {
     }
 
     func testTheEnvironmentIsAddedToTheOneKmapHasRatherThanReplacingIt() async throws {
-        // Java needs PATH and HOME to work at all; handing it only JAVA_OPTS would break it.
+        // Java needs PATH and HOME.
         let (_, lines) = try await collect(
             TestShell.path,
             TestShell.arguments(.reportEnvironment)
@@ -117,7 +107,7 @@ final class ProcessRunnerTests: XCTestCase {
         ) { line in
             lock.lock(); lines.append(line); lock.unlock()
         }
-        // Compared by what the path resolves to: /tmp is a link to /private/tmp here.
+        // /tmp is a link here.
         XCTAssertEqual(
             lines.first.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path },
             directory.resolvingSymlinksInPath().path
@@ -125,8 +115,7 @@ final class ProcessRunnerTests: XCTestCase {
     }
 
     func testAChildDoesNotInheritTheTerminal() async throws {
-        // Left alone the child inherits kmap's own stdin, which is the terminal in raw
-        // mode, and a tool that asks something would swallow keystrokes and wait.
+        // Or a tool that asks something swallows keystrokes and waits.
         let (_, lines) = try await collect(TestShell.path, TestShell.arguments(.echoWhatWasTyped))
         XCTAssertEqual(lines, ["got:"])
     }
@@ -141,9 +130,26 @@ final class ProcessRunnerTests: XCTestCase {
         do {
             _ = try await runner.run(TestShell.path, TestShell.arguments(.sleep)) { _ in }
             XCTFail("the command was not stopped")
-        } catch let error as ProcessRunner.RunError {
+        } catch let error as ProcessRunError {
             guard case .cancelled = error else { return XCTFail("wrong error: \(error)") }
         }
         XCTAssertLessThan(Date().timeIntervalSince(started), 20)
+    }
+
+    private func collect(
+        _ executable: String,
+        _ arguments: [String],
+        allowFailure: Bool = false
+    ) async throws -> (result: ProcessRunner.Result, lines: [String]) {
+        let lock = NSLock()
+        var lines: [String] = []
+        let result = try await ProcessRunner().run(
+            executable,
+            arguments,
+            allowFailure: allowFailure
+        ) { line in
+            lock.lock(); lines.append(line); lock.unlock()
+        }
+        return (result, lines)
     }
 }

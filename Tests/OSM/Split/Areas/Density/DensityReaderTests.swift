@@ -85,7 +85,7 @@ final class DensityReaderTests: SplitTestCase {
                 ]
             )
         ) { _ in }
-        let areas = try splitter.run().tiles.map(\.area)
+        let areas = try splitter.run().map(\.area)
 
         XCTAssertFalse(areas.isEmpty)
         for area in areas {
@@ -99,10 +99,6 @@ final class DensityReaderTests: SplitTestCase {
     func testTheCutTellsHowManyNodesItCounted() throws {
         let input = try extract("count.osm.pbf", nodes: [(1, 100), (2, 200), (3, 9000)])
         XCTAssertEqual(try read([input]).map(\.total), [2], "node 3 is outside the declared box")
-    }
-
-    private func read(_ inputs: [URL], log: @escaping (String) -> Void = { _ in }) throws -> [DensityTable] {
-        try DensityReader(inputs: SplitInputs(inputs), log: log).read()
     }
 
     func testAnOutlineStandsInOnlyForABoxRoundEveryLongitude() throws {
@@ -129,5 +125,9 @@ final class DensityReaderTests: SplitTestCase {
         XCTAssertEqual(try read([west, empty, east]).map(\.total).sorted(), [3, 5])
         XCTAssertEqual(try read([east, beside]).map(\.total), [7], "0.2 deg apart")
         XCTAssertEqual(try read([empty]).count, 0)
+    }
+
+    private func read(_ inputs: [URL], log: @escaping (String) -> Void = { _ in }) throws -> [DensityTable] {
+        try DensityReader(inputs: SplitInputs(inputs), log: log).read()
     }
 }

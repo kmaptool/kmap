@@ -2,19 +2,9 @@ import XCTest
 
 @testable import kmap
 
-/// Splitting a child's output into lines as it arrives in chunks.
 final class LineCollectorTests: XCTestCase {
-    private func collect(_ chunks: [[UInt8]]) -> [String] {
-        var lines: [String] = []
-        let collector = LineCollector { lines.append($0) }
-        for chunk in chunks { collector.ingest(bytes: chunk) }
-        collector.finish()
-        return lines
-    }
-
     func testAChunkCutInsideACyrillicLetterLosesNothing() {
-        // A pipe hands over whatever fits; a cut inside a two-byte letter used to make the
-        // whole chunk undecodable, and every complete line before the cut went with it.
+        // A pipe hands over whatever fits, which may cut a 2-byte letter.
         let text = Array("Way 12 (name=Улица Ленина) dropped\nRGN section too big\nОшибка\n".utf8)
         let cut = text.firstIndex(of: 0xD0)! + 1
         let lines = collect([Array(text[..<cut]), Array(text[cut...])])
@@ -34,5 +24,21 @@ final class LineCollectorTests: XCTestCase {
         XCTAssertEqual(lines.count, 500)
         XCTAssertEqual(lines.first, "line 1")
         XCTAssertEqual(lines.last, "line 500")
+    }
+
+    func testALastLineWithNoEndIsInTheReport() {
+        let collector = LineCollector { _ in }
+        collector.ingest(bytes: Array("first\nOut of memory".utf8))
+        XCTAssertEqual(collector.snapshot, ["first"])
+        collector.finish()
+        XCTAssertEqual(collector.snapshot, ["first", "Out of memory"])
+    }
+
+    private func collect(_ chunks: [[UInt8]]) -> [String] {
+        var lines: [String] = []
+        let collector = LineCollector { lines.append($0) }
+        for chunk in chunks { collector.ingest(bytes: chunk) }
+        collector.finish()
+        return lines
     }
 }

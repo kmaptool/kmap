@@ -23,6 +23,15 @@ struct TileArea: Equatable {
         )
     }
 
+    var bbox: BBox {
+        BBox(
+            minLon: MapUnits.degrees(minLon),
+            minLat: MapUnits.degrees(minLat),
+            maxLon: MapUnits.degrees(maxLon),
+            maxLat: MapUnits.degrees(maxLat)
+        )
+    }
+
     var centre: MapPoint {
         MapPoint(lat: minLat + (maxLat - minLat) / 2, lon: minLon + (maxLon - minLon) / 2)
     }
@@ -39,7 +48,6 @@ struct TileArea: Equatable {
         minLon <= -MapUnits.halfCircle || maxLon >= MapUnits.halfCircle
     }
 
-    /// The part past 180 deg, carried round the circle.
     var acrossTheSeam: TileArea? {
         let half = MapUnits.halfCircle, circle = MapUnits.circle
         var part = self

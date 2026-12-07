@@ -60,7 +60,7 @@ final class TileWriterTests: SplitTestCase {
         runs.add(nodes: run)
         try runs.finish()
         for name in ["single.osm.pbf", "runs.osm.pbf"] {
-            var reader = TileReader()
+            var reader = TileContentsReader()
             try PBFReader(url: path(name)).read(into: &reader)
             XCTAssertEqual(reader.tile.lons[1] ?? 0, 180.01, accuracy: 1e-6, name)
         }

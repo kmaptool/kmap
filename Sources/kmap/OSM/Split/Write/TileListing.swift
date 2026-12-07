@@ -1,6 +1,5 @@
 import Foundation
 
-/// The files beside the tiles.
 struct TileListing {
     static let areasListName = "areas.list", templateArgsName = "template.args"
 
@@ -28,16 +27,13 @@ struct TileListing {
         for tile in tiles {
             text += "\nmapname: \(tile.mapID)\n"
             text += "description: \(description)\n"
-            text += "input-file: \(tile.mapID).osm.pbf\n"
+            text += "input-file: \(tile.fileName)\n"
         }
         return text
     }
 
-    func write(to directory: URL) throws -> SplitResult {
-        let list = directory.appendingPathComponent(Self.areasListName)
-        let args = directory.appendingPathComponent(Self.templateArgsName)
-        try FileTools.write(areasList, to: list)
-        try FileTools.write(templateArgs, to: args)
-        return SplitResult(tiles: tiles, areasList: list, templateArgs: args)
+    func write(to directory: URL) throws {
+        try FileTools.write(areasList, to: directory.appendingPathComponent(Self.areasListName))
+        try FileTools.write(templateArgs, to: directory.appendingPathComponent(Self.templateArgsName))
     }
 }
