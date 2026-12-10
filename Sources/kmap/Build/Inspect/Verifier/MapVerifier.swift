@@ -1,7 +1,5 @@
 import Foundation
 
-/// Structural checks on a finished map, so a problem is caught here rather than on the
-/// device. Everything reported is read straight out of the container, no guesses.
 enum MapVerifier {
     static func verify(_ url: URL) -> Report {
         var report = Report(url: url)
@@ -36,7 +34,6 @@ enum MapVerifier {
             )
         )
 
-        // Map tiles: every one needs TRE + RGN + LBL to draw at all.
         var tiles: Set<String> = []
         var extensions: [String: Set<String>] = [:]
         for sub in directory {
@@ -56,27 +53,19 @@ enum MapVerifier {
         return report
     }
 
-    /// Whether any settlement is drawn at all. A style pass once silenced every place
-    /// rule, and the map came out without a single town or village on it. Nil where
-    /// the tiles cannot be read as elements: their structure is the tile check's.
     private static func settlementFinding(of url: URL) -> Finding? {
-        struct Found: Error {}
-        let world = [ImgElements.Ground(BBox(minLon: -180, minLat: -90, maxLon: 180, maxLat: 90))]
+        let world = [ImgGround(BBox(minLon: -180, minLat: -90, maxLon: 180, maxLat: 90))]
         var found = false
         for coarser in [false, true] where !found {
             do {
-                // The first one is enough: the walk is stopped through its own tick.
-                try ImgElements.read(
-                    img: url,
-                    grounds: world,
-                    extendedAreasAndPoints: false,
-                    coarserLevels: coarser,
-                    tick: { if found { throw Found() } },
-                    tile: { if found { throw Found() } }
+                // The first one is enough: the tick stops the walk.
+                try ImgElements(img: url, grounds: world, extendedAreasAndPoints: false, coarserLevels: coarser).read(
+                    tick: { if found { throw SettlementFound() } },
+                    tile: { if found { throw SettlementFound() } }
                 ) { kind, type, _ in
                     if kind == .point, GarminStandard.cityTypes.contains(type) { found = true }
                 }
-            } catch is Found {
+            } catch is SettlementFound {
                 break
             } catch {
                 return nil
@@ -200,7 +189,6 @@ enum MapVerifier {
         )
     }
 
-    /// The TYP, and whether the device will actually apply it.
     private static func typFinding(of url: URL, tiles: Set<String>) -> Finding {
         guard let identity = ImgContainer.typIdentity(in: url) else {
             return Finding(

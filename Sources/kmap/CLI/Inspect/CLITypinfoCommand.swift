@@ -1,8 +1,9 @@
 import Foundation
 
-/// `kmap typinfo`: what kmap can see inside a Garmin `.img`. Its sub-files, the zoom
-/// ladder tile by tile, and the identity of the TYP where there is one.
+/// `kmap typinfo`: sub-files, zoom ladders and TYP identity of a Garmin `.img`.
 extension CLI {
+    private typealias Rung = (level: Int, resolution: Int, count: Int)
+
     /// The sub-files worth a line each: the style, the search index and the map set.
     private static let listedSubFiles: Set<String> = ["TYP", "MDR", "MPS"]
 
@@ -33,8 +34,7 @@ extension CLI {
             maps.append(describeImg(url))
         }
         CLIOutput.result(["maps": .array(maps)])
-        // The per-file verdicts are the answer; the code says whether every file could be
-        // read at all, so a script need not parse to notice a wrong path.
+        // Nonzero when a file could not be read, so a script notices a wrong path without parsing.
         return unreadable == 0 ? 0 : 1
     }
 
@@ -78,16 +78,12 @@ extension CLI {
         ]
     }
 
-    private typealias Rung = (level: Int, resolution: Int, count: Int)
-
-    /// The zoom ladder of every tile: which levels it holds and at what resolution each
-    /// draws. Two maps of the same ground can differ only here and look nothing alike
-    /// when zoomed out.
+    /// Levels and resolutions of every tile: 2 maps of the same ground may differ only here.
     private static func ladders(of url: URL, in directory: [ImgContainer.SubFile]) -> [String: [Rung]] {
         var ladders: [String: [Rung]] = [:]
         for tre in directory where tre.ext.uppercased() == "TRE" {
             guard let data = ImgContainer.read(tre, from: url),
-                let tree = try? ImgElements.Tree(data, tile: tre.name)
+                let tree = try? SubdivisionTree(data, tile: tre.name)
             else { continue }
             var seen: [Int: (shift: Int, count: Int)] = [:]
             for division in tree.subdivisions {
@@ -99,9 +95,8 @@ extension CLI {
         return ladders
     }
 
-    /// Distinct ladders, each with the tiles that share it: an overview submap has its
-    /// own, and a detail tile that lost its finest level draws nothing of what the style
-    /// puts there.
+    /// Distinct ladders with the tiles sharing each. A detail tile without its finest level draws
+    /// none of the style's detail.
     private static func printLadders(_ ladders: [String: [Rung]]) {
         var shapes: [String: [String]] = [:]
         for (tile, ladder) in ladders {

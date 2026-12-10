@@ -85,7 +85,6 @@ final class ReassignScreen: Screen {
         return read
     }
 
-    /// What can be bound here: every code some rule emits.
     var sources: [StyleTypeRow] {
         filtered(rows.filter { $0.isEmitted && $0.code != fixedTarget })
     }
@@ -102,36 +101,8 @@ final class ReassignScreen: Screen {
         }
     }
 
-    static func parseCode(_ text: String) -> Int? {
-        var t = text.trimmingCharacters(in: .whitespaces).lowercased()
-        if t.hasPrefix("0x") { t.removeFirst(2) }
-        guard !t.isEmpty, let value = Int(t, radix: 16), value > 0 else { return nil }
-        return value
-    }
-
-    /// As GType.checkType of mkgmap: another number would stop every later build.
-    static func isNumber(_ code: Int, for kind: MapElementKind) -> Bool {
-        let code = spelled(code, for: kind)
-        if (0x10000...0x1ffff).contains(code) { return code & 0xff <= 0x1f }
-        switch kind {
-        case .line: return (0x01...0x3f).contains(code)
-        case .polygon: return (0x01...0x7f).contains(code) && code != 0x4a
-        case .point:
-            guard (0x0100...0x7fff).contains(code) else { return false }
-            let subtype = code & 0xff
-            // A city takes no subtype; these 3 ranges may be indexed, which leaves 5 bits.
-            if code < 0x1100 { return subtype == 0 }
-            if (0x1600..<0x1e00).contains(code) || (0x2a00..<0x3100).contains(code)
-                || (0x6400..<0x6700).contains(code)
-            {
-                return subtype <= 0x1f
-            }
-            return subtype <= 0x3f
-        }
-    }
-
-    static func spelled(_ code: Int, for kind: MapElementKind) -> Int {
-        kind == .polygon && (0x100..<0x10000).contains(code) && code & 0xff == 0 ? code >> 8 : code
+    func render(into s: Surface, rect: Rect, ctx: AppContext) {
+        ReassignView(screen: self).render(into: s, rect: rect, ctx: ctx)
     }
 
     private func filtered(_ candidates: [StyleTypeRow]) -> [StyleTypeRow] {
@@ -166,7 +137,6 @@ final class ReassignScreen: Screen {
                 return .none
             }
             chosen = rule
-            // Opened from the target.
             if let fixedTarget { return commit(to: fixedTarget) }
             go(to: .target)
         case .esc:
@@ -187,7 +157,7 @@ final class ReassignScreen: Screen {
         notice.clear()
     }
 
-    /// A reassignment replaces 1 exact line, so a rule absent or there twice is refused.
+    /// A reassignment replaces 1 exact line: a rule absent or repeated is refused.
     private func objection(to rule: TypeRule) -> String? {
         let url = (document.style.styleDirectory ?? StyleFolders.base).appendingPathComponent(
             kind.ruleFile
@@ -219,7 +189,7 @@ final class ReassignScreen: Screen {
             typed.append(c)
         case .enter:
             if typing {
-                guard let target = Self.parseCode(typed) else {
+                guard let target = GarminTypeNumber.parse(typed) else {
                     notice.say(t("%@ is not a type code — write it as 0x2f01", typed), error: true)
                     return .none
                 }
@@ -230,8 +200,7 @@ final class ReassignScreen: Screen {
         case .esc:
             if typing { typing = false; return .none }
             if filter.clear() { return .none }
-            stage = .rule
-            filter.list = ListState()
+            go(to: .rule)
         case .ctrl("c"): return .quit
         default:
             if !typing { _ = filter.take(key, count: targets.count) }
@@ -240,9 +209,9 @@ final class ReassignScreen: Screen {
     }
 
     private func commit(to target: Int) -> Route {
-        let target = Self.spelled(target, for: kind)
+        let target = GarminTypeNumber.spelled(target, for: kind)
         guard let rule = chosen else { return .none }
-        guard Self.isNumber(target, for: kind) else {
+        guard GarminTypeNumber.isValid(target, for: kind) else {
             notice.say(t("not a type this kind of element can take"), error: true)
             return .none
         }

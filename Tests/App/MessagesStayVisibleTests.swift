@@ -21,21 +21,6 @@ final class MessagesStayVisibleTests: XCTestCase {
         }
     }
 
-    private func drawn(_ screen: Screen, _ width: Int, _ height: Int) -> String {
-        let surface = Surface()
-        surface.resize(width, height)
-        surface.clear(ctx.theme.base)
-        screen.tick(ctx)
-        let rect = Rect(x: 2, y: 2, w: width - 4, h: height - 4)
-        screen.render(into: surface, rect: rect, ctx: ctx)
-        screen.renderOverlay(into: surface, rect: rect, ctx: ctx)
-        return surface.asText()
-    }
-
-    private func type(_ text: String, into screen: Screen) {
-        for character in text { _ = screen.handle(.char(character), ctx: ctx) }
-    }
-
     func testASettingsRefusalIsDrawn() async {
         for (width, height) in [(80, 24), (80, 26), (110, 40)] {
             let screen = SettingsScreen()
@@ -85,10 +70,10 @@ final class MessagesStayVisibleTests: XCTestCase {
                 img: URL(fileURLWithPath: "/tmp/x.img"),
                 typ: URL(fileURLWithPath: "/nonexistent-dir/r18.txt")
             )
-            var report = StyleRecovery.Report()
+            var report = RecoveryReport()
             report.style = "; recovered\n"
             for i in 0..<60 {
-                report.outcomes["L\(i)"] = StyleRecovery.Outcome(
+                report.outcomes["L\(i)"] = CodeOutcome(
                     kind: .line,
                     type: i,
                     witnesses: 1,
@@ -156,7 +141,7 @@ final class MessagesStayVisibleTests: XCTestCase {
     /// A finished recovery not saved is not left on 1 key, Esc or ^C.
     func testAnUnsavedRecoveryIsNotLeftUnasked() async {
         let screen = RecoverScreen(img: URL(fileURLWithPath: "/tmp/x.img"), typ: URL(fileURLWithPath: "/tmp/r18.txt"))
-        var report = StyleRecovery.Report()
+        var report = RecoveryReport()
         report.style = "; recovered\n"
         screen.report = report
         screen.phase = .done
@@ -167,5 +152,20 @@ final class MessagesStayVisibleTests: XCTestCase {
         if case .quit = screen.handle(.ctrl("c"), ctx: ctx) { XCTFail("quit on ^C") }
         _ = screen.handle(.right, ctx: ctx)
         if case .quit = screen.handle(.enter, ctx: ctx) {} else { XCTFail("a yes leaves") }
+    }
+
+    private func drawn(_ screen: Screen, _ width: Int, _ height: Int) -> String {
+        let surface = Surface()
+        surface.resize(width, height)
+        surface.clear(ctx.theme.base)
+        screen.tick(ctx)
+        let rect = Rect(x: 2, y: 2, w: width - 4, h: height - 4)
+        screen.render(into: surface, rect: rect, ctx: ctx)
+        screen.renderOverlay(into: surface, rect: rect, ctx: ctx)
+        return surface.asText()
+    }
+
+    private func type(_ text: String, into screen: Screen) {
+        for character in text { _ = screen.handle(.char(character), ctx: ctx) }
     }
 }

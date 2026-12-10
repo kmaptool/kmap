@@ -940,29 +940,6 @@ private extension StyleListScreen {
 extension ScreenKeysTests {
     func settleForTests(_ screen: Screen) { settle(screen) }
 
-    func testOnlyANumberTheKindCanCarryIsTaken() async {
-        XCTAssertTrue(ReassignScreen.isNumber(0x2f03, for: .point))
-        XCTAssertTrue(ReassignScreen.isNumber(0x10f04, for: .polygon))
-        XCTAssertFalse(ReassignScreen.isNumber(0x2f03, for: .line))
-        XCTAssertFalse(ReassignScreen.isNumber(0x80, for: .polygon))
-        XCTAssertFalse(ReassignScreen.isNumber(0x2_0000, for: .point))
-        // As mkgmap's GType.checkType.
-        XCTAssertFalse(ReassignScreen.isNumber(0x2f, for: .point))
-        XCTAssertFalse(ReassignScreen.isNumber(0x0b01, for: .point))
-        XCTAssertTrue(ReassignScreen.isNumber(0x0b00, for: .point))
-        XCTAssertFalse(ReassignScreen.isNumber(0x2f20, for: .point))
-        XCTAssertTrue(ReassignScreen.isNumber(0x2f1f, for: .point))
-        XCTAssertTrue(ReassignScreen.isNumber(0x4a3f, for: .point))
-        XCTAssertFalse(ReassignScreen.isNumber(0x4a40, for: .point))
-        XCTAssertFalse(ReassignScreen.isNumber(0x4a, for: .polygon))
-        XCTAssertFalse(ReassignScreen.isNumber(0x10f2f, for: .point))
-        // mkgmap reads a polygon's 0xYY00 as 0xYY.
-        XCTAssertTrue(ReassignScreen.isNumber(0x0300, for: .polygon))
-        XCTAssertEqual(ReassignScreen.spelled(0x0300, for: .polygon), 0x03)
-        XCTAssertFalse(ReassignScreen.isNumber(0x4a00, for: .polygon))
-        XCTAssertFalse(ReassignScreen.isNumber(0x0301, for: .polygon))
-    }
-
     func testTheNightFollowsTheDaysPixels() async {
         let day = XpmBlock(
             width: 2,

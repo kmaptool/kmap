@@ -16,6 +16,9 @@ enum GarminStandard {
         return out
     }()
 
+    /// The plain numbers Garmin routes on: only a rule meant to be routable may emit one.
+    static func routable(_ type: Int) -> Bool { type >= 0x01 && type <= 0x16 }
+
     /// A point by its subtype first, then by its type.
     static func meaning(_ kind: MapElementKind, _ code: Int, russian: Bool) -> String? {
         if kind == .point {

@@ -24,13 +24,13 @@ enum MiniRuleBook {
 
     /// A meaning seen on `count` elements, starting at id `first`.
     static func bucket(
-        _ lines: [DefaultRuleBook.Line],
+        _ lines: [DefaultRuleLine],
         tag: String,
         count: Int,
         first: Int64 = 1,
         built: Int = 0
-    ) -> StyleRecovery.MeaningBucket {
-        var out = StyleRecovery.MeaningBucket(lines: lines)
+    ) -> MeaningBucket {
+        var out = MeaningBucket(lines: lines)
         out.tags[tag] = count
         out.ids = Set(first..<(first + Int64(count)))
         out.built = built
@@ -38,14 +38,14 @@ enum MiniRuleBook {
     }
 
     static func reading(
-        _ kind: ElementDumper.Kind,
+        _ kind: ElementKind,
         _ type: Int,
         foreign: Bool,
-        _ buckets: [String: StyleRecovery.MeaningBucket]
-    ) -> StyleRecovery.CodeReading {
-        StyleRecovery.CodeReading(
+        _ buckets: [String: MeaningBucket]
+    ) -> CodeReading {
+        CodeReading(
             key: Evidence.key(kind, type),
-            code: Evidence.ForCode(kind: kind, type: type),
+            code: CodeEvidence(kind: kind, type: type),
             buckets: buckets,
             meant: buckets.values.reduce(0) { $0 + $1.count },
             foreign: foreign

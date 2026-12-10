@@ -2,9 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// Reading the inside of a Garmin `.img`: a header, a directory of 512-byte entries, and
-/// subfiles scattered across the blocks their entry names. kmap reads it to identify and
-/// lift out the TYP of a map it did not build.
+/// A Garmin `.img` from the inside: a header, a directory of 512-byte entries, and subfiles
+/// scattered across the blocks their entries name.
 final class ImgContainerTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -18,25 +17,7 @@ final class ImgContainerTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    // MARK: A container built by hand
-
-    private func entry(name: String, ext: String, size: Int, blocks: [Int]) -> [UInt8] {
-        ImgFixture.entry(name: name, ext: ext, size: size, blocks: blocks)
-    }
-
-    private func container(
-        _ files: [(name: String, ext: String, body: [UInt8])],
-        signature: Bool = true
-    ) throws -> URL {
-        try ImgFixture.container(files, into: directory, signature: signature)
-    }
-
-    private func typBody(family: Int, product: Int, extra: Int = 0) -> [UInt8] {
-        ImgFixture.typBody(family: family, product: product, extra: extra)
-    }
-
     // MARK: Recognising one
-
     func testAContainerIsRecognisedByItsSignatureAndNothingElse() throws {
         let real = try container([("MAKEGMAP", "TYP", typBody(family: 6324, product: 1))])
         XCTAssertTrue(ImgContainer.isImg(real))
@@ -65,7 +46,6 @@ final class ImgContainerTests: XCTestCase {
     }
 
     // MARK: The directory
-
     func testEverySubfileIsListedWithItsNameAndSize() throws {
         let url = try container([
             ("63240001", "TRE", [UInt8](repeating: 7, count: 300)),
@@ -80,7 +60,7 @@ final class ImgContainerTests: XCTestCase {
     }
 
     func testASubfileIsReadBackThroughItsBlockList() throws {
-        // A subfile's blocks need not be contiguous, so reading it walks the block list.
+        // A subfile's blocks need not be contiguous.
         let body = (0..<1500).map { UInt8($0 % 251) }
         let url = try container([
             ("63240001", "RGN", body),
@@ -88,24 +68,17 @@ final class ImgContainerTests: XCTestCase {
         ])
         let sub = try XCTUnwrap(ImgContainer.directory(of: url).first)
         XCTAssertEqual(ImgContainer.read(sub, from: url).map { [UInt8]($0) }, body)
-        // A window inside it, crossing a block boundary.
+        // A window crossing a block boundary.
         XCTAssertEqual(
             ImgContainer.read(sub, from: url, offset: 500, length: 200)
                 .map { [UInt8]($0) },
             Array(body[500..<700])
         )
-        // Past the end reads nothing rather than reading the next subfile.
+        // Past the end reads nothing, not the next subfile.
         XCTAssertNil(ImgContainer.read(sub, from: url, offset: 1500, length: 10))
     }
 
     // MARK: Whether it is whole
-
-    private func headed(_ ext: String, count: Int) -> [UInt8] {
-        var body = [UInt8](repeating: 0x5A, count: count)
-        for (i, byte) in Array("GARMIN \(ext)".utf8).enumerated() { body[2 + i] = byte }
-        return body
-    }
-
     func testAContainerWithEveryBlockAndHeaderIsWhole() throws {
         let url = try container([
             ("63240001", "TRE", headed("TRE", count: 700)),
@@ -132,12 +105,12 @@ final class ImgContainerTests: XCTestCase {
             ("63240001", "RGN", [UInt8](repeating: 0, count: 1300))
         ])
         XCTAssertFalse(ImgContainer.isWhole(url))
-        // A locked map keeps its headers unreadable, and is whole all the same.
+        // A locked map's headers are unreadable; it is whole all the same.
         XCTAssertTrue(ImgContainer.isWhole(url, headers: false))
     }
 
-    /// mkgmap writes the directory's entry for itself last: without it the directory may
-    /// have stopped short, with whole tiles left out of it.
+    /// mkgmap writes the directory's own entry last: without it the directory may have stopped
+    /// short.
     func testADirectoryWithoutItsOwnEntryIsNotWhole() throws {
         let url = try container([("63240001", "TRE", headed("TRE", count: 700))])
         var bytes = [UInt8](try Data(contentsOf: url))
@@ -153,7 +126,6 @@ final class ImgContainerTests: XCTestCase {
     }
 
     // MARK: The TYP inside
-
     func testTheEmbeddedStyleIsFoundAndIdentifiedWithoutExtractingIt() throws {
         let url = try container([
             ("63240001", "TRE", [UInt8](repeating: 0, count: 100)),
@@ -179,16 +151,39 @@ final class ImgContainerTests: XCTestCase {
     }
 
     func testSomethingCalledTYPThatIsNotOneIsNotIdentified() throws {
-        // The extension is only a claim; the "GARMIN TYP" mark inside is the statement.
+        // The extension is only a claim; the "GARMIN TYP" mark inside decides.
         let url = try container([("MAKEGMAP", "TYP", [UInt8](repeating: 0x41, count: 0x40))])
         XCTAssertNotNil(ImgContainer.typSubFile(in: url))
         XCTAssertNil(ImgContainer.typIdentity(in: url))
     }
 
     func testAStyleWithNoFamilyIsNotIdentifiedEither() throws {
-        // Family zero would collide with everything on the device.
+        // Family 0 would collide with everything on the device.
         let url = try container([("MAKEGMAP", "TYP", typBody(family: 0, product: 1))])
         XCTAssertNil(ImgContainer.typIdentity(in: url))
+    }
+
+    func testTheEmbeddedStyleIsReadInPlaceAsExtractingWouldReadIt() throws {
+        // Over 2 blocks, so the read follows the block list.
+        var body = [UInt8](repeating: 0, count: 0x600)
+        body[0] = 0x5B
+        for (i, byte) in Array("GARMIN TYP".utf8).enumerated() { body[2 + i] = byte }
+        body[0x2F] = 0x2A
+        body[0x31] = 0x01
+        let url = try container([("MAPSTYLE", "TYP", body)])
+        let typ = try XCTUnwrap(ImgContainer.typ(in: url))
+        let out = directory.appendingPathComponent("style.typ")
+        XCTAssertTrue(ImgContainer.extractTYP(from: url, to: out))
+        let extracted = try TypBinary.read(out)
+        XCTAssertEqual(typ.familyID, 0x2A)
+        XCTAssertEqual(typ.familyID, extracted.familyID)
+        XCTAssertEqual(typ.productID, extracted.productID)
+        XCTAssertEqual(typ.all.count, extracted.all.count)
+    }
+
+    func testNoStyleOrOneThatDoesNotDecodeReadsAsNone() throws {
+        XCTAssertNil(ImgContainer.typ(in: try container([("63240001", "TRE", [UInt8](repeating: 0, count: 100))])))
+        XCTAssertNil(ImgContainer.typ(in: try container([("MAKEGMAP", "TYP", [UInt8](repeating: 0x41, count: 0x80))])))
     }
 
     func testExtractingWritesTheStyleOutWholeAndCreatesTheFolderForIt() throws {
@@ -197,5 +192,27 @@ final class ImgContainerTests: XCTestCase {
         let out = directory.appendingPathComponent("styles/borrowed/style.typ")
         XCTAssertTrue(ImgContainer.extractTYP(from: url, to: out))
         XCTAssertEqual([UInt8](try Data(contentsOf: out)), body)
+    }
+
+    // MARK: A container built by hand
+    private func entry(name: String, ext: String, size: Int, blocks: [Int]) -> [UInt8] {
+        ImgFixture.entry(name: name, ext: ext, size: size, blocks: blocks)
+    }
+
+    private func container(
+        _ files: [(name: String, ext: String, body: [UInt8])],
+        signature: Bool = true
+    ) throws -> URL {
+        try ImgFixture.container(files, into: directory, signature: signature)
+    }
+
+    private func typBody(family: Int, product: Int, extra: Int = 0) -> [UInt8] {
+        ImgFixture.typBody(family: family, product: product, extra: extra)
+    }
+
+    private func headed(_ ext: String, count: Int) -> [UInt8] {
+        var body = [UInt8](repeating: 0x5A, count: count)
+        for (i, byte) in Array("GARMIN \(ext)".utf8).enumerated() { body[2 + i] = byte }
+        return body
     }
 }

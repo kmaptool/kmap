@@ -53,7 +53,7 @@ struct RuleFit: BuildStep {
         var roads: Set<Int> = []
         let split = try RoadTwins(
             finest: recipe.levels.finest,
-            borrowing: StylePort.twinBorrowing(in: typ)
+            borrowing: PortTwins.twinBorrowing(in: typ)
         ).apply(to: rules) { found, taken in
             let twins = TypAugment.twinRoads(in: typ, roads: found, taken: taken)
             roads = Set(twins.keys)

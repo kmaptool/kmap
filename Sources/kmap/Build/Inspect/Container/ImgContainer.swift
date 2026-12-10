@@ -1,9 +1,7 @@
 import Foundation
 
-/// A minimal reader for the FAT-like filesystem inside a Garmin `.img`, used to reach the
-/// embedded `.TYP`. The `DSKIMG` signature sits at 0x10, block size is
-/// `1 << (byte[0x61] + byte[0x62])`, and the directory starts at `byte[0x40] * 512`: fixed
-/// 512-byte sectors, not blocks.
+/// Reader for the FAT-like filesystem inside a Garmin `.img`. `DSKIMG` at 0x10, block size `1 <<
+/// (byte[0x61] + byte[0x62])`, directory at `byte[0x40] * 512`: 512-byte sectors, not blocks.
 enum ImgContainer {
     private static let signatureOffset = 0x10
     private static let blockExponent1 = 0x61
@@ -11,7 +9,13 @@ enum ImgContainer {
     private static let directorySectorOffset = 0x40
     private static let directoryEntrySize = 512
 
-    /// True where the file carries the `DSKIMG` signature. Reads only the first sector.
+    /// The subfiles that start with a header of their own, `GARMIN` at byte 2.
+    private static let headed: Set<String> = ["TRE", "RGN", "LBL", "NET", "NOD", "DEM", "MDR", "SRT", "TYP"]
+
+    private static let mostDirectoryBytes = 64 << 20
+    /// A TYP is at most a few megabytes; a larger subfile is not read.
+    private static let mostTypBytes = 64 << 20
+
     static func isImg(_ url: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
@@ -21,20 +25,13 @@ enum ImgContainer {
         return head[signatureOffset..<(signatureOffset + 6)].elementsEqual(Array("DSKIMG".utf8))
     }
 
-    /// Parses the header and directory. Reads a few kilobytes, not the whole file.
     static func directory(of url: URL) -> [SubFile] {
         layout(of: url)?.files ?? []
     }
 
-    /// The subfiles that start with a header of their own, `GARMIN` at byte 2.
-    private static let headed: Set<String> = ["TRE", "RGN", "LBL", "NET", "NOD", "DEM", "MDR", "SRT", "TYP"]
-
-    private static let mostDirectoryBytes = 64 << 20
-
-    /// Whether every block the directory lists is in the file and, with `headers`, each map
-    /// subfile starts with its header and the directory with its own entry, written last:
-    /// mkgmap does not report a full disk on its last write. A locked map has no readable
-    /// headers.
+    /// Whether every listed block is in the file and, with `headers`, each map subfile starts with
+    /// its header and the directory has its own entry, written last: mkgmap does not report a full
+    /// disk on its last write. A locked map has no readable headers.
     static func isWhole(_ url: URL, headers: Bool = true) -> Bool {
         guard let layout = layout(of: url), !layout.files.isEmpty else { return false }
         guard !headers || layout.directoryEnd != nil else { return false }
@@ -59,6 +56,71 @@ enum ImgContainer {
             else { return false }
         }
         return true
+    }
+
+    static func read(_ file: SubFile, from url: URL, offset: Int = 0, length: Int? = nil) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+
+        var remaining = min(length ?? (file.size - offset), max(0, file.size - offset))
+        var cursor = offset
+        var out = Data()
+        // Reserved against the block list rather than the declared 32-bit size, which a
+        // corrupt container can set to 4 GB.
+        let plausible = file.blocks.count * file.blockSize
+        out.reserveCapacity(min(remaining, max(0, plausible)))
+
+        while remaining > 0 {
+            let blockIndex = cursor / file.blockSize
+            let within = cursor % file.blockSize
+            guard blockIndex < file.blocks.count else { break }
+            let take = min(file.blockSize - within, remaining)
+            let position = file.blocks[blockIndex] * file.blockSize + within
+            guard (try? handle.seek(toOffset: UInt64(position))) != nil,
+                let chunk = try? handle.read(upToCount: take), !chunk.isEmpty
+            else { break }
+            out.append(chunk)
+            cursor += chunk.count
+            remaining -= chunk.count
+        }
+        // All or nothing: a partial subfile would pass for a smaller map.
+        return out.isEmpty || remaining > 0 ? nil : out
+    }
+
+    static func typSubFile(in url: URL) -> SubFile? {
+        directory(of: url).first { $0.ext.uppercased() == "TYP" }
+    }
+
+    /// `GARMIN TYP` at offset 2, family id at 0x2F, product id at 0x31, both 16-bit little-endian.
+    static func typIdentity(in url: URL) -> (familyID: Int, productID: Int, size: Int)? {
+        guard let sub = typSubFile(in: url),
+            let head = read(sub, from: url, offset: 0, length: 0x40),
+            head.count >= 0x33
+        else { return nil }
+        let bytes = [UInt8](head)
+        guard bytes.count > 12,
+            Array(bytes[2..<12]) == Array("GARMIN TYP".utf8)
+        else { return nil }
+        let family = Int(bytes[0x2F]) | Int(bytes[0x30]) << 8
+        let product = Int(bytes[0x31]) | Int(bytes[0x32]) << 8
+        guard family > 0 else { return nil }
+        return (family, max(1, product), sub.size)
+    }
+
+    static func typ(in url: URL) -> TypBinary? {
+        guard let sub = typSubFile(in: url), sub.size <= mostTypBytes,
+            let data = read(sub, from: url)
+        else { return nil }
+        return try? TypBinary.decode([UInt8](data))
+    }
+
+    @discardableResult
+    static func extractTYP(from url: URL, to destination: URL) -> Bool {
+        guard let sub = typSubFile(in: url),
+            let data = read(sub, from: url), data.count > 0x33
+        else { return false }
+        Paths.ensure(destination.deletingLastPathComponent())
+        return (try? FileTools.write(data, to: destination)) != nil
     }
 
     private static func layout(of url: URL) -> (files: [SubFile], directoryEnd: Int?)? {
@@ -91,8 +153,7 @@ enum ImgContainer {
 
         var order: [String] = []
         var found: [String: SubFile] = [:]
-        // A directory is megabytes at most, a map of thousands of tiles included: a damaged
-        // self entry claiming more is not walked through the whole file.
+        // A directory is megabytes at most: a damaged self entry claiming more is not walked.
         let walkStart = Int((try? handle.offset()) ?? 0)
 
         while true {
@@ -109,8 +170,8 @@ enum ImgContainer {
             }
 
             let entry = [UInt8](raw)
-            // `CodePage.latin1`, not Foundation's Latin-1, which off Apple's platforms returns
-            // nil for a large buffer (a 40 kB page broke every elevation download).
+            // `CodePage.latin1`: off Apple's platforms Foundation's Latin-1 returns nil for a
+            // large buffer.
             let name = CodePage.latin1(entry[1..<9]).trimmingCharacters(in: .whitespaces)
             let ext = CodePage.latin1(entry[9..<12]).trimmingCharacters(in: .whitespaces)
             let size = Int(
@@ -149,68 +210,5 @@ enum ImgContainer {
             blocks.append(value)
         }
         return blocks
-    }
-
-    /// Reads `length` bytes of a subfile, walking its block list.
-    static func read(_ file: SubFile, from url: URL, offset: Int = 0, length: Int? = nil) -> Data? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
-
-        var remaining = min(length ?? (file.size - offset), max(0, file.size - offset))
-        var cursor = offset
-        var out = Data()
-        // Reserved against the block list rather than the declared 32-bit size, which a
-        // corrupt container can set to 4 GB.
-        let plausible = file.blocks.count * file.blockSize
-        out.reserveCapacity(min(remaining, max(0, plausible)))
-
-        while remaining > 0 {
-            let blockIndex = cursor / file.blockSize
-            let within = cursor % file.blockSize
-            guard blockIndex < file.blocks.count else { break }
-            let take = min(file.blockSize - within, remaining)
-            let position = file.blocks[blockIndex] * file.blockSize + within
-            guard (try? handle.seek(toOffset: UInt64(position))) != nil,
-                let chunk = try? handle.read(upToCount: take), !chunk.isEmpty
-            else { break }
-            out.append(chunk)
-            cursor += chunk.count
-            remaining -= chunk.count
-        }
-        // All that was asked, or nothing: a part of a subfile read as the whole of it is a
-        // map cut short taken for a smaller one.
-        return out.isEmpty || remaining > 0 ? nil : out
-    }
-
-    /// The TYP subfile inside this map, or nil where there is none.
-    static func typSubFile(in url: URL) -> SubFile? {
-        directory(of: url).first { $0.ext.uppercased() == "TYP" }
-    }
-
-    /// Reads the embedded TYP's identity without extracting it: the `GARMIN TYP` signature at
-    /// offset 2, family id at 0x2F and product id at 0x31, both little-endian 16-bit.
-    static func typIdentity(in url: URL) -> (familyID: Int, productID: Int, size: Int)? {
-        guard let sub = typSubFile(in: url),
-            let head = read(sub, from: url, offset: 0, length: 0x40),
-            head.count >= 0x33
-        else { return nil }
-        let bytes = [UInt8](head)
-        guard bytes.count > 12,
-            Array(bytes[2..<12]) == Array("GARMIN TYP".utf8)
-        else { return nil }
-        let family = Int(bytes[0x2F]) | Int(bytes[0x30]) << 8
-        let product = Int(bytes[0x31]) | Int(bytes[0x32]) << 8
-        guard family > 0 else { return nil }
-        return (family, max(1, product), sub.size)
-    }
-
-    /// Extracts the embedded TYP to `destination`. Returns false where there is none.
-    @discardableResult
-    static func extractTYP(from url: URL, to destination: URL) -> Bool {
-        guard let sub = typSubFile(in: url),
-            let data = read(sub, from: url), data.count > 0x33
-        else { return false }
-        Paths.ensure(destination.deletingLastPathComponent())
-        return (try? FileTools.write(data, to: destination)) != nil
     }
 }

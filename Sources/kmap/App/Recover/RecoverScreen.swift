@@ -1,7 +1,5 @@
 import Foundation
 
-/// Recovers the look of a foreign map as a style of kmap: its elements are matched by geometry
-/// with cached OSM data. Where the data falls short a region is offered for download.
 final class RecoverScreen: Screen {
     let img: URL
     let typ: URL
@@ -10,18 +8,19 @@ final class RecoverScreen: Screen {
     let progress = RecoverProgress()
     var work: Task<Void, Never>?
     var startedAt = Date()
-    var report: StyleRecovery.Report?
+    var report: RecoveryReport?
     var failure: String?
     var saved = false
 
     private(set) var messageIsError = false
     var offering: Question<[Region]>?
-    /// No more ground can be had: the run goes on with what there is.
+    /// True once no more ground can be had: the run takes what there is.
     var anyGround = false
     var asking: Question<Route?>?
     var downloader: Downloader?
     private var runner: ProcessRunner?
     var fetching = ""
+    var message: String? { didSet { messageIsError = false } }
 
     init(img: URL, typ: URL) {
         self.img = img
@@ -48,9 +47,17 @@ final class RecoverScreen: Screen {
         }
     }
 
-    var message: String? { didSet { messageIsError = false } }
-
     var recovered: Bool { !(report?.style ?? "").isEmpty }
+
+    nonisolated static func groundToAdd(
+        after report: RecoveryReport,
+        index: RegionIndex
+    ) async -> (region: Region, codes: Int, size: Int64?)? {
+        guard report.remainder != nil else { return nil }
+        if index.regions.isEmpty { _ = try? await index.load() }
+        guard let best = GroundChoice.worth(after: report, index: index) else { return nil }
+        return (best.region, best.codes, await RegionFetch.size(of: best.region))
+    }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         if let (answer, regions) = offering.take(key) {
@@ -71,26 +78,29 @@ final class RecoverScreen: Screen {
             }
             return leaving
         }
-        // Minutes of reading, saved nowhere else.
         let unsaved = phase == .done && recovered && !saved
         switch (phase, key) {
         case (.intro, .enter):
             start(ctx)
         case (.done, .esc) where unsaved:
-            askToLeave(.pop)
+            asking = RecoverQuestions.leave(.pop)
         case (.intro, .esc), (.failed, .esc), (.cancelled, .esc), (.done, .esc):
             return .pop
         case (.running, .esc), (.downloading, .esc):
             cancel()
         case (.done, .enter) where unsaved:
-            askToSave()
+            asking = RecoverQuestions.overwrite(typ)
         case (_, .ctrl("c")):
             if phase == .running || phase == .downloading { cancel(); return .none }
-            if unsaved { askToLeave(.quit); return .none }
+            if unsaved { asking = RecoverQuestions.leave(.quit); return .none }
             return .quit
         default: break
         }
         return .none
+    }
+
+    func render(into s: Surface, rect: Rect, ctx: AppContext) {
+        RecoverView(screen: self).render(into: s, rect: rect, ctx: ctx)
     }
 
     func stopped() {
@@ -100,7 +110,6 @@ final class RecoverScreen: Screen {
     func start(_ ctx: AppContext) {
         phase = .running
         startedAt = Date()
-        // A run after one that went through starts its stages over.
         progress.move(to: .preparing)
         let log = self.log
         let progress = self.progress
@@ -114,12 +123,12 @@ final class RecoverScreen: Screen {
         work = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             do {
-                // Against the pristine rule stage, never against what the last build hid.
+                // The pristine rules, not what the last build hid.
                 let settings = SettingsStore()
                 let maker = StyleMaker(toolchain: Toolchain(settings: settings))
                 let neutral = try await maker.neutralRules(log: log, runner: runner)
                 defer { FileTools.removeIfPresent(neutral) }
-                let report = try await StyleRecovery.run(
+                let report = try await StyleRecovery(
                     img: img,
                     extracts: [],
                     log: log,
@@ -127,25 +136,29 @@ final class RecoverScreen: Screen {
                     progress: progress,
                     anyGround: anyGround,
                     lookingForMore: !anyGround
-                )
-                // The last region settled no code: no more is offered. Found before the result
-                // shows, so no question comes up under a key.
+                ).run()
+                // The last region settled no code: no more is offered.
                 let gained = leftBefore.map { report.settled(of: $0) > 0 } ?? true
                 let more = gained ? await Self.groundToAdd(after: report, index: index) : nil
                 await MainActor.run {
                     self.report = report
                     self.phase = .done
                     if let more, self.work?.isCancelled != true, let left = report.remainder {
-                        self.present(more.region, size: more.size, settling: more.codes, of: left)
+                        self.offering = RecoverQuestions.moreGround(
+                            more.region,
+                            size: more.size,
+                            settling: more.codes,
+                            of: left
+                        )
                     }
                 }
             } catch is CancellationError {
                 await MainActor.run { self.stopped() }
-            } catch StyleRecovery.Trouble.noExtracts(let frame) {
+            } catch RecoveryTrouble.noExtracts(let frame) {
                 await MainActor.run { self.offer(ctx, frame: frame, short: false) }
-            } catch let trouble as StyleRecovery.Trouble where trouble.isTooLittleGround {
+            } catch let trouble as RecoveryTrouble where trouble.isTooLittleGround {
                 log.warn("\(trouble)")
-                let frame = RegionSuggestion.frame(of: img)
+                let frame = MapFrame.of(img)
                 await MainActor.run { self.offer(ctx, frame: frame, short: true) }
             } catch  where Task.isCancelled {
                 await MainActor.run { self.stopped() }
@@ -156,10 +169,10 @@ final class RecoverScreen: Screen {
     }
 
     func fail(_ error: Error) {
-        fail(saying: explain(error))
+        fail(saying: RecoverFailureWords.of(error))
     }
 
-    /// What an earlier run read stays up.
+    /// A report already shown stays up under the message.
     func fail(saying trouble: String) {
         guard report == nil else {
             message = trouble
@@ -171,40 +184,76 @@ final class RecoverScreen: Screen {
         phase = .failed
     }
 
-    private func askToLeave(_ route: Route) {
-        asking = Question(
-            dialog: Dialog(
-                title: t("Leave the recovery"),
-                body: [
-                    t("The look read from this map is not saved: leaving drops it, and reading it again takes as long.")
-                ],
-                confirm: t("leave"),
-                cancel: t("stay")
-            ),
-            subject: route
-        )
+    /// `short`: the run had too little ground; with no region left it goes on with what there is.
+    func offer(_ ctx: AppContext, frame: BBox, short: Bool) {
+        let index = ctx.index
+        let img = img
+
+        work = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self else { return }
+            do {
+                if index.regions.isEmpty { try await index.load() }
+                let next = await GroundChoice(drawn: DrawnGround(of: img), index: index).next(asking: true)
+                await MainActor.run {
+                    // Esc while the size was asked.
+                    guard self.work?.isCancelled != true else { return self.stopped() }
+                    if !next.picks.isEmpty {
+                        self.offering = RecoverQuestions.download(next.picks)
+                    } else if short {
+                        self.anyGround = true
+                        self.start(ctx)
+                    } else {
+                        self.fail(
+                            saying: next.reached
+                                ? t(
+                                    "the extracts kmap holds around this map do not cover what it draws (%@)",
+                                    frame.display
+                                )
+                                : t("no region kmap can download overlaps this map (%@)", frame.display)
+                        )
+                    }
+                }
+            } catch is CancellationError {
+                await MainActor.run { self.stopped() }
+            } catch {
+                await MainActor.run { self.fail(error) }
+            }
+        }
     }
 
-    /// What was changed in the style since is lost.
-    private func askToSave() {
-        asking = Question(
-            dialog: Dialog(
-                title: t("Overwrite"),
-                body: [
-                    t(
-                        "%@ will be rewritten with this map's look. Everything changed in it since, and its reassignment list, is lost.",
-                        typ.deletingPathExtension().lastPathComponent
-                    )
-                ],
-                confirm: t("save"),
-                cancel: t("cancel"),
-                tone: .plain
-            ),
-            subject: nil
-        )
+    func download(_ regions: [Region], _ ctx: AppContext) {
+        phase = .downloading
+        startedAt = Date()
+        fetching = ""
+        let log = self.log
+        let downloader = Downloader(log: log)
+        self.downloader = downloader
+        // The build's connection count, so a stopped download resumes from the same parts.
+        let connections = ctx.settings.settings.downloadConnections
+
+        work = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self else { return }
+            do {
+                let fetched = try await RegionFetch(downloader: downloader, connections: connections).fetch(regions) {
+                    region in
+                    await MainActor.run { self.fetching = region.name }
+                }
+                guard fetched else { return await MainActor.run { self.stopped() } }
+                await MainActor.run { self.start(ctx) }
+            } catch is CancellationError {
+                await MainActor.run { self.stopped() }
+            } catch {
+                await MainActor.run {
+                    if self.work?.isCancelled == true {
+                        self.stopped()
+                    } else {
+                        self.fail(error)
+                    }
+                }
+            }
+        }
     }
 
-    /// Over the style this was opened from; the original stays beside the library.
     private func save(_ ctx: AppContext) {
         do {
             try TypLibrary.save(report?.style ?? "", to: typ)
@@ -221,33 +270,5 @@ final class RecoverScreen: Screen {
         downloader?.cancel()
         runner?.cancel()
         work?.cancel()
-    }
-
-    /// A URL error speaks of the session, not of what to do.
-    private func explain(_ error: Error) -> String {
-        let code = (error as NSError).domain == NSURLErrorDomain ? (error as NSError).code : nil
-        switch code {
-        case NSURLErrorTimedOut:
-            return t("the download server did not answer in time — try again, or later if it is busy")
-        case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost,
-            NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed:
-            return t("no connection to the download server — check the network and try again")
-        case .some:
-            return t("the download did not go through: %@", error.localizedDescription)
-        case nil:
-            return Self.explain(trouble: error) ?? ErrorWords.of(error)
-        }
-    }
-
-    /// The CLI's words name a flag to pass.
-    private static func explain(trouble error: Error) -> String? {
-        guard let trouble = error as? StyleRecovery.Trouble else { return nil }
-        switch trouble {
-        case .noTiles: return t("the file holds no map tiles — is it a Garmin .img?")
-        case .noSuchMap(let url): return t("no such map: %@", Paths.display(url))
-        case .noSuchExtract(let url): return t("no such extract: %@", Paths.display(url))
-        case .unreadableExtract(let url, let why): return t("%@ cannot be read: %@", url.lastPathComponent, "\(why)")
-        case .noExtracts, .extractMissesMap, .tooLittleGround: return nil
-        }
     }
 }

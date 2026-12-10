@@ -2,22 +2,9 @@ import XCTest
 
 @testable import kmap
 
-/// Reading a compiled TYP.
-///
-/// The layout follows the mkgmap writer and carries its self-check: every element must
-/// end exactly where the next one in its index begins.
+/// Reading a compiled TYP. The layout follows the mkgmap writer, with its self-check: every
+/// element ends where the next in its index begins.
 final class TypBinaryTests: XCTestCase {
-    /// Compiled TYPs on this machine and what reading them must produce. They cannot
-    /// be committed, so the paths and expectations live outside the repository; see
-    /// `LocalTestMaps`. Where the file is absent the tests skip.
-    private func compiledTyps() throws -> [LocalTestMaps.Typ] {
-        let listed = (LocalTestMaps.load()?.typ ?? []).filter {
-            FileTools.exists(URL(fileURLWithPath: $0.path))
-        }
-        try XCTSkipUnless(!listed.isEmpty, "no compiled TYP listed for this machine")
-        return listed
-    }
-
     // MARK: Refusing what is not a TYP
 
     #if !os(Windows)
@@ -89,9 +76,8 @@ final class TypBinaryTests: XCTestCase {
         XCTAssertEqual(TypBinary.bitsPerPixel(forColours: 256), 8)
     }
 
-    /// The code page decides which alphabet the labels decode to; a wrong page does not
-    /// fail but yields plausible rubbish. Checked on the decoded letters rather than on
-    /// which encoding object is chosen.
+    /// The code page decides the alphabet: a wrong page yields plausible rubbish rather than
+    /// failing. Checked on the decoded letters.
     func testTheCodePageDecidesTheAlphabet() {
         let moscow: [UInt8] = [0xCC, 0xEE, 0xF1, 0xEA, 0xE2, 0xE0]
         XCTAssertEqual(CodePage.decodeLenient(moscow, codePage: 1251), "Москва")
@@ -156,7 +142,7 @@ final class TypBinaryTests: XCTestCase {
                 let bitmap = try XCTUnwrap(element.bitmap)
                 XCTAssertEqual(bitmap.count, 32)
                 XCTAssertTrue(bitmap.allSatisfy { $0.count == 32 })
-                // Every index must address a colour the element actually has.
+                // Every index must address a colour the element has.
                 let highest = bitmap.flatMap { $0 }.max() ?? 0
                 XCTAssertLessThan(
                     highest,
@@ -167,8 +153,7 @@ final class TypBinaryTests: XCTestCase {
         }
     }
 
-    /// An element that cannot be read is kept and flagged rather than dropped, so the file
-    /// does not look smaller, nor the decode more complete, than it is.
+    /// So the file looks neither smaller nor more completely decoded than it is.
     func testAnElementThatCannotBeReadIsKeptAndFlagged() throws {
         for expected in try compiledTyps() where expected.all > expected.exact {
             let typ = try TypBinary.read(URL(fileURLWithPath: expected.path))
@@ -180,7 +165,6 @@ final class TypBinaryTests: XCTestCase {
 
     // MARK: Decompiling a compiled file
 
-    /// Everything a compiled file carries has to survive being written out and read back.
     func testACompiledFileSurvivesDecompilingAndBeingReadBack() throws {
         for expected in try compiledTyps() {
             let url = URL(fileURLWithPath: expected.path)
@@ -205,9 +189,8 @@ final class TypBinaryTests: XCTestCase {
                 )
             }
 
-            // A styled polygon absent from the draw order is never drawn. Some files
-            // arrive that way; what must not happen is the decompiler losing an entry
-            // the file did have.
+            // A styled polygon absent from the draw order is never drawn. Some files arrive so;
+            // the decompiler must not lose an entry the file had.
             let ordered = Set(typ.drawOrder.map(\.code))
             for code in source.polygonsMissingFromDrawOrder {
                 XCTAssertFalse(
@@ -231,20 +214,6 @@ final class TypBinaryTests: XCTestCase {
     }
 
     // MARK: Points with no palette
-
-    /// Packs values low bit first into 1 run, as mkgmap's BitWriter does.
-    private func packed(_ fields: [(value: Int, bits: Int)]) -> [UInt8] {
-        var out: [UInt8] = []
-        var at = 0
-        for field in fields {
-            for bit in 0..<field.bits {
-                if at % 8 == 0 { out.append(0) }
-                if (field.value >> bit) & 1 == 1 { out[out.count - 1] |= UInt8(1 << (at % 8)) }
-                at += 1
-            }
-        }
-        return out
-    }
 
     /// Mode 0x10 names its clear colour, then 24 bits a pixel: what follows is read from
     /// where the image ends, not from the middle of it.
@@ -294,5 +263,29 @@ final class TypBinaryTests: XCTestCase {
         let image = try cursor.pointImage(width: 16, height: 16)
         XCTAssertTrue(image.palette.isEmpty)
         XCTAssertEqual(cursor.u1(), 0xAB)
+    }
+
+    /// Compiled TYPs on this machine and what reading them must produce, kept outside the
+    /// repository: see `LocalTestMaps`. Skipped where absent.
+    private func compiledTyps() throws -> [LocalTestMapTyp] {
+        let listed = (LocalTestMaps.load()?.typ ?? []).filter {
+            FileTools.exists(URL(fileURLWithPath: $0.path))
+        }
+        try XCTSkipUnless(!listed.isEmpty, "no compiled TYP listed for this machine")
+        return listed
+    }
+
+    /// Packs values low bit first into 1 run, as mkgmap's BitWriter does.
+    private func packed(_ fields: [(value: Int, bits: Int)]) -> [UInt8] {
+        var out: [UInt8] = []
+        var at = 0
+        for field in fields {
+            for bit in 0..<field.bits {
+                if at % 8 == 0 { out.append(0) }
+                if (field.value >> bit) & 1 == 1 { out[out.count - 1] |= UInt8(1 << (at % 8)) }
+                at += 1
+            }
+        }
+        return out
     }
 }

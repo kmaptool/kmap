@@ -3,31 +3,6 @@ import XCTest
 @testable import kmap
 
 final class RegionTests: XCTestCase {
-    private func region(_ rings: [[(lon: Double, lat: Double)]], boxes: [BBox]? = nil) -> Region {
-        let around = rings.map { ring -> BBox in
-            var box = BBox.empty
-            for vertex in ring { box.extend(lon: vertex.lon, lat: vertex.lat) }
-            return box
-        }
-        var all = BBox.empty
-        for box in boxes ?? around {
-            all.extend(lon: box.minLon, lat: box.minLat)
-            all.extend(lon: box.maxLon, lat: box.maxLat)
-        }
-        return Region(id: "r", name: "r", parentID: nil, pbfURL: nil, bbox: all, boxes: boxes ?? around, rings: rings)
-    }
-
-    private func square(
-        _ minLon: Double,
-        _ minLat: Double,
-        _ maxLon: Double,
-        _ maxLat: Double
-    )
-        -> [(lon: Double, lat: Double)]
-    {
-        [(minLon, minLat), (maxLon, minLat), (maxLon, maxLat), (minLon, maxLat)]
-    }
-
     /// Equal-area: 10 deg of longitude between the equator and 30 deg hold as much as the
     /// same 10 deg between 30 and 90.
     func testTheOutlineAreaIsOfTheGroundNotOfTheDegrees() {
@@ -40,7 +15,6 @@ final class RegionTests: XCTestCase {
         XCTAssertEqual(region([square(0, 0, 10, 30).reversed()]).outlineArea, 5, accuracy: 1e-9)
     }
 
-    /// A ring inside another is ground the region does not hold, as `holds` reads it.
     func testARingInsideAnotherIsTakenAway() {
         let holed = region([square(0, 0, 10, 30), square(4, 0, 6, 30)])
         XCTAssertFalse(holed.holds(lat: 10, lon: 5))
@@ -52,9 +26,9 @@ final class RegionTests: XCTestCase {
         XCTAssertEqual(island.outlineArea, 4.5, accuracy: 1e-9)
     }
 
-    /// The triangle starts on the diamond's westmost vertex: a ray from there crosses the
-    /// diamond once, and that alone must not make the triangle a hole. The hole in the
-    /// test above has every vertex on the outer ring's edge, and is a hole all the same.
+    /// The triangle starts on the diamond's westmost vertex: a ray from there crosses the diamond
+    /// once, and that alone must not make the triangle a hole. The hole above touches the outer
+    /// ring at every vertex and is a hole all the same.
     func testRingsTouchingAtAVertexAddUp() {
         let diamond: [(lon: Double, lat: Double)] = [(0, 10), (5, 0), (10, 10), (5, 20)]
         let triangle: [(lon: Double, lat: Double)] = [(0, 10), (-5, 15), (-5, 5)]
@@ -67,7 +41,6 @@ final class RegionTests: XCTestCase {
         XCTAssertEqual(region([square(0, 0, 10, 30), square(170, 0, 180, 30)]).outlineArea, 10, accuracy: 1e-9)
     }
 
-    /// An outline that never parsed is measured by its boxes.
     func testARegionWithoutAnOutlineIsMeasuredByItsBoxes() {
         let boxed = region([], boxes: [BBox(minLon: 0, minLat: 0, maxLon: 10, maxLat: 30)])
         XCTAssertEqual(boxed.outlineArea, 5, accuracy: 1e-9)
@@ -85,7 +58,6 @@ final class RegionTests: XCTestCase {
         XCTAssertNil(region([], boxes: [BBox(minLon: 0, minLat: 0, maxLon: 10, maxLat: 30)]).holdsWhole(.empty))
     }
 
-    /// Whatever it says of a box, every point of the box says the same.
     func testTheWholeBoxAnswerIsEveryPointsAnswer() {
         let ragged: [(lon: Double, lat: Double)] = [
             (0, 0), (6, 1), (12, -2), (15, 6), (9, 5), (11, 12), (4, 9), (-3, 13), (1, 6), (-4, 3)
@@ -103,7 +75,7 @@ final class RegionTests: XCTestCase {
             )
             guard let answer = outline.holdsWhole(box) else { continue }
             whole += 1
-            for cell in RegionSuggestion.cells(over: box, steps: 5) {
+            for cell in GroundShares.cells(over: box, steps: 5) {
                 XCTAssertEqual(outline.holds(lat: cell.lat, lon: cell.lon), answer, "\(box)")
             }
         }
@@ -133,5 +105,30 @@ final class RegionTests: XCTestCase {
         XCTAssertNil(around.holdsWhole(BBox(minLon: -3, minLat: -0.5, maxLon: 0, maxLat: 0.5)))
         // 4 deg of longitude over 2 deg of latitude at the equator: 4 * 2 * sin(1 deg).
         XCTAssertEqual(around.outlineArea, 4 * 2 * sin(Double.pi / 180), accuracy: 1e-9)
+    }
+
+    private func region(_ rings: [[(lon: Double, lat: Double)]], boxes: [BBox]? = nil) -> Region {
+        let around = rings.map { ring -> BBox in
+            var box = BBox.empty
+            for vertex in ring { box.extend(lon: vertex.lon, lat: vertex.lat) }
+            return box
+        }
+        var all = BBox.empty
+        for box in boxes ?? around {
+            all.extend(lon: box.minLon, lat: box.minLat)
+            all.extend(lon: box.maxLon, lat: box.maxLat)
+        }
+        return Region(id: "r", name: "r", parentID: nil, pbfURL: nil, bbox: all, boxes: boxes ?? around, rings: rings)
+    }
+
+    private func square(
+        _ minLon: Double,
+        _ minLat: Double,
+        _ maxLon: Double,
+        _ maxLat: Double
+    )
+        -> [(lon: Double, lat: Double)]
+    {
+        [(minLon, minLat), (maxLon, minLat), (maxLon, maxLat), (minLon, maxLat)]
     }
 }
