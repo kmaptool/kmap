@@ -9,8 +9,7 @@ struct TagComparison {
     private(set) var different: [(tag: String, theirs: String, ours: String)] = []
     private(set) var missing: [(tag: String, theirs: String, count: Int)] = []
 
-    /// With a TYP on both maps, tags compare by what is seen, not by number. A tag neither shows
-    /// agrees; one the receiver draws on both agrees by number.
+    /// With a TYP on both maps, tags compare by what is seen, not by number.
     init(
         original: RecoveryReport,
         rebuilt: RecoveryReport,
@@ -22,8 +21,7 @@ struct TagComparison {
             guard witnesses >= Self.fewestCompared else { continue }
             let theirTop = Self.top(theirCodes)
             let ourTop = Self.top(rebuilt.codesByTag[tag] ?? [:])
-            // Compared only where the rebuilt map's ground carries the tag: 2 maps over 2 grounds
-            // share styles, not dachas.
+            // 2 maps over 2 grounds share styles, not every tag.
             if ourTop.isEmpty, (rebuilt.groundTags[tag] ?? 0) < Self.fewestCompared { continue }
             let theirs = theirTop.map(\.0).joined(separator: ",")
             let ours = ourTop.map(\.0).joined(separator: ",")
@@ -55,8 +53,8 @@ struct TagComparison {
         }
     }
 
-    /// A picture both sides draw settles it. With no picture on either side, both show nothing, or
-    /// the receiver draws a number they share. A tag the rebuilt map leaves out shows nothing.
+    /// A picture both sides draw settles it. Without one, both show nothing, or the receiver draws a
+    /// number they share.
     private static func agree(_ wanted: [(code: String, look: TagLook)], _ got: [(code: String, look: TagLook)]) -> Bool
     {
         let theirs = wanted.compactMap(\.look.picture)
@@ -84,8 +82,8 @@ struct TagComparison {
         return GarminStandard.cityTypes.contains(code)
     }
 
-    /// What a code shows under a TYP. A line or area whose section draws nothing is clear, as is
-    /// an area left out of the draw order; a blank icon is the name alone.
+    /// A line or area whose section draws nothing is clear, as is an area left out of the draw
+    /// order.
     private static func look(of key: String, in typ: TypSource) -> TagLook {
         guard let (kind, code) = PortKeys.read(key) else { return .device }
         if kind == .polygon, !typ.drawOrder.isEmpty, !typ.drawOrder.contains(where: { $0.code == code }) {

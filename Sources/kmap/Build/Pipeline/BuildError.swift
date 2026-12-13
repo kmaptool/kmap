@@ -15,6 +15,7 @@ enum BuildError: Error, LocalizedError {
     case noGmap
     case alreadyBuilding(String)
     case outputInUse(String)
+    case outputFolderUnwritable(String)
     case workFolderUnwritable(String)
     case workFolderNotKmaps(String)
     case styleKeptChanging
@@ -86,8 +87,10 @@ enum BuildError: Error, LocalizedError {
             return t("no elevation source called %@ — pick another for this map or its profile", ids)
         case .outputInUse(let folder):
             return t("another build is writing into %@ — wait for it to end, or stop it", folder)
+        case .outputFolderUnwritable(let folder):
+            return t("the output folder %@ is not writable — choose another in Settings or with --out", folder)
         case .workFolderUnwritable(let folder):
-            return t("kmap cannot write in the work folder %@ — pick another in Settings or with --work", folder)
+            return t("the work folder %@ is not writable — choose another in Settings or with --work", folder)
         case .workFolderNotKmaps(let folder):
             return t(
                 "%@ is not kmap's work: if an earlier kmap left it, remove it; otherwise pick another work folder",

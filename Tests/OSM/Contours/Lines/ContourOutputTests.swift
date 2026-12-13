@@ -2,10 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// Writing traced contours as a PBF for mkgmap to read.
-///
-/// Ids must stay inside the cell's own range, and a closed line must end on the node it
-/// started from.
 final class ContourOutputTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -94,7 +90,7 @@ final class ContourOutputTests: XCTestCase {
     }
 
     func testAClosedLineEndsOnTheNodeItStartedFrom() throws {
-        // A second node in the same place draws alike but leaves mkgmap an open ring.
+        // With a second node in the same place the ring is open for mkgmap.
         let result = try write([
             line(
                 100,
@@ -109,7 +105,7 @@ final class ContourOutputTests: XCTestCase {
     }
 
     func testAShortClosedLineIsLeftAsItIs() throws {
-        // Fewer than three points cannot be a ring; nothing is folded away.
+        // Fewer than 3 points are no ring.
         let result = try write([line(100, [(44, 33), (44.1, 33)], closed: true)])
         XCTAssertEqual(result.counts.nodes, 2)
         XCTAssertEqual(result.read.ways[0].refs.count, 2)
@@ -141,12 +137,12 @@ final class ContourOutputTests: XCTestCase {
         ])
         XCTAssertEqual(result.read.nodes, result.read.nodes.sorted())
         XCTAssertEqual(result.read.ways.map(\.id), result.read.ways.map(\.id).sorted())
-        // No node is used by two different contours.
+        // No node is shared by 2 contours.
         XCTAssertEqual(Set(result.read.nodes).count, result.read.nodes.count)
     }
 
     func testEveryContourGetsItsOwnNodesEvenWhereTwoCross() throws {
-        // Sharing a node between two contours would break the ascending numbering.
+        // A shared node would break the ascending numbering.
         let result = try write([
             line(100, [(44, 33), (44.5, 33.5)]),
             line(120, [(44, 33.5), (44.5, 33)])
@@ -166,7 +162,6 @@ final class ContourOutputTests: XCTestCase {
     }
 
     func testTheHeavierLinesAreMarkedAsSuch() {
-        // Every tenth line major, every fifth medium, at a 10 m step.
         XCTAssertEqual(ContourOutput.extra(100, major: 100, medium: 50), "elevation_major")
         XCTAssertEqual(ContourOutput.extra(50, major: 100, medium: 50), "elevation_medium")
         XCTAssertEqual(ContourOutput.extra(30, major: 100, medium: 50), "elevation_minor")
@@ -191,7 +186,7 @@ final class ContourOutputTests: XCTestCase {
     // MARK: Many lines
 
     func testAWholeTilesWorthOfContoursComesBackWhole() throws {
-        // Past the batching inside the writer, in both nodes and ways.
+        // More than 1 batch of nodes and of ways.
         var lines: [Contours.Line] = []
         for i in 0..<3_000 {
             let lat = 44 + Double(i) * 1e-5
@@ -203,5 +198,36 @@ final class ContourOutputTests: XCTestCase {
         XCTAssertEqual(result.read.ways.count, 3_000)
         XCTAssertEqual(result.read.nodes.count, 9_000)
         XCTAssertEqual(result.read.nodes, result.read.nodes.sorted())
+    }
+
+    func testIdsPast64BitsAreRefusedBeforeAnythingIsWritten() {
+        let lines = [Contours.Line(elevation: 10, points: [(0, 0), (0, 1), (1, 1)], closed: false)]
+        let file = directory.appendingPathComponent("ids.osm.pbf")
+        for (node, way) in [(Int64.max - 2, Int64(1)), (1, .max)] {
+            XCTAssertThrowsError(
+                try ContourOutput.write(lines, to: file, nodeStart: node, wayStart: way, major: 100, medium: 50)
+            ) { XCTAssertEqual(ErrorWords.of($0), "the ids exceed 64 bits — start them lower") }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertNoThrow(
+            try ContourOutput.write(lines, to: file, nodeStart: .max - 3, wayStart: 1, major: 100, medium: 50)
+        )
+    }
+
+    func testAStoppedWriteLeavesNothing() throws {
+        let folder = try scratchFolder()
+        let points = (0..<9_000).map { (lat: 44 + Double($0) / 10_000, lon: 33.0) }
+        XCTAssertThrowsError(
+            try ContourOutput.write(
+                [Contours.Line(elevation: 10, points: points, closed: false)],
+                to: folder.appendingPathComponent("c.osm.pbf"),
+                nodeStart: 1,
+                wayStart: 1,
+                major: 100,
+                medium: 50,
+                shouldStop: { true }
+            )
+        ) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 }

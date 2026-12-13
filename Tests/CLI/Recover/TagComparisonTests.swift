@@ -57,7 +57,7 @@ final class TagComparisonTests: XCTestCase {
         XCTAssertEqual(painted.missing, 1)
         // The receiver draws it on their map, so left out here it is missing.
         XCTAssertEqual(compare(theirs: ["L18": 8], ours: [:], theirTyp: "", ourTyp: "").missing, 1)
-        // Clear and receiver-drawn among their codes: something is seen there.
+        // 1 of their codes is clear, the other is drawn by the receiver.
         let mixed = compare(theirs: ["L18": 5, "L26": 4], ours: [:], theirTyp: clearLine(0x26), ourTyp: "")
         XCTAssertEqual(mixed.missing, 1)
         XCTAssertEqual(mixed.same, 0)

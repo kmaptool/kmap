@@ -1,43 +1,49 @@
 import Foundation
 
 /// `kmap img-elements`: a map's elements in the binary form of mkgmap's reader.
-struct ImgElementsCommand {
+struct ImgElementsCommand: CLICommand {
     let arguments: [String]
 
+    /// The whole world where none is given. A box over 180 deg becomes 2.
+    static func grounds(of boxes: [BBox]) -> [BBox] {
+        let world = BBox(minLon: -180, minLat: -90, maxLon: 180, maxLat: 90)
+        return boxes.isEmpty ? [world] : boxes.flatMap(\.sidesOf180)
+    }
+
     func run() -> Int32 {
-        let flags = CLI.Flags(arguments, valued: ["out", "ground", "res"])
-        if let refused = flags.refusal(
-            "img-elements",
-            knows: ["out", "ground", "res", "extended", "coarse"],
-            positionals: 1
-        ) {
+        let flags = CLIFlags(arguments, valued: ["out", "ground", "res"], switches: ["extended", "coarse"])
+        if let refused = flags.refusal("img-elements", positionals: 1) {
             return refused
         }
         guard let path = flags.positionals.first, let out = flags.value("out") else {
             return CLIOutput.refuse(
                 "usage: kmap img-elements <map.img> --out <dump.bin>"
-                    + " [--ground a,b,c,d]… [--extended] [--coarse] [--res=N]"
+                    + " [--ground S,W,N,E]… [--extended] [--coarse] [--res=N]"
             )
         }
-        var grounds: [BBox] = []
-        for spec in flags.values("ground") {
-            let parts = spec.split(separator: ",").compactMap { Double($0) }
-            guard parts.count == 4 else {
-                return CLIOutput.refuse("bad --ground: \(spec)")
-            }
-            grounds.append(BBox(minLon: parts[1], minLat: parts[0], maxLon: parts[3], maxLat: parts[2]))
+        if let refusal = OverwriteCheck.refusal(
+            "img-elements",
+            writing: [Paths.expand(out)],
+            reading: [Paths.expand(path)]
+        ) {
+            return CLIOutput.refuse(refusal)
         }
-        if grounds.isEmpty { grounds = [BBox(minLon: -180, minLat: -90, maxLon: 180, maxLat: 90)] }
-        guard flags.notNumbers(["res"]).isEmpty, (flags.int("res") ?? 0) >= 0,
+        let specs = flags.values("ground")
+        let boxes = specs.map(BoxArgument.of)
+        if let bad = boxes.firstIndex(of: nil) {
+            return CLIOutput.refuse("--ground=\(specs[bad]) is not a box in degrees: S,W,N,E with S < N and W < E")
+        }
+        guard flags.notWholeNumbers(["res"]).isEmpty, (flags.int("res") ?? 0) >= 0,
             (flags.int("res") ?? 0) <= GarminGrid.fullResolution
         else {
             return CLIOutput.refuse("--res must be a resolution, 0 to \(GarminGrid.fullResolution)")
         }
+        guard FileTools.exists(Paths.expand(path)) else { return CLIOutput.failure("file not found: \(path)") }
         do {
             let started = Date()
             let dump = try ElementDumper(
                 img: Paths.expand(path),
-                grounds: grounds.map { ImgGround($0) },
+                grounds: Self.grounds(of: boxes.compactMap { $0 }).map { ImgGround($0) },
                 extendedAreasAndPoints: flags.has("extended"),
                 coarserLevels: flags.has("coarse"),
                 resolution: flags.int("res")
@@ -45,7 +51,7 @@ struct ImgElementsCommand {
             try ElementDumpFile(url: Paths.expand(out)).write(dump)
             let seconds = Date().timeIntervalSince(started)
             CLILog.line(
-                "\(dump.count) element(s), \(dump.cells.count) vertice(s) in "
+                "\(dump.count) element(s), \(dump.cells.count) vertices in "
                     + String(format: "%.1f s", seconds)
             )
             CLIOutput.result([
@@ -55,7 +61,7 @@ struct ImgElementsCommand {
             ])
             return 0
         } catch {
-            return CLIOutput.failure("\(CLIOutput.said(error))")
+            return CLIOutput.failure(ErrorWords.of(error))
         }
     }
 }

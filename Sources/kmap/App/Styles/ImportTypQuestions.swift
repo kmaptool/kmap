@@ -16,7 +16,7 @@ extension ImportTypScreen {
             notice.say(t("%@: no such file", Paths.display(url)), error: true)
             return
         }
-        // First: a file of gigabytes that is neither is not read through to say so.
+        // First, so a large file of another kind is not read through.
         guard ImgContainer.isImg(url) || TypInfo.read(url) != nil else {
             notice.say(t("%@ is neither a TYP nor a Garmin .img", url.lastPathComponent), error: true)
             return
@@ -66,8 +66,8 @@ extension ImportTypScreen {
                     ),
                     t(
                         "The copy stays on this machine. kmap does not publish it and does not"
-                            + " send it anywhere; what is done with it afterwards is yours to answer"
-                            + " for."
+                            + " send it anywhere; responsibility for any further use of it rests with"
+                            + " the user."
                     )
                 ],
                 detail: pending.detail,
@@ -78,7 +78,7 @@ extension ImportTypScreen {
         )
     }
 
-    /// Lifted out of a `.img`, and decompiled where it can be.
+    /// Extracted from a `.img`, and decompiled where possible.
     func take(_ url: URL) {
         do {
             let result = try TypLibrary.take(at: url)

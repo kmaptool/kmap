@@ -1,7 +1,7 @@
 import Foundation
 
 enum RecoverQuestions {
-    static func leave(_ route: Route) -> Question<Route?> {
+    static func leave(_ route: Route) -> Question<Route> {
         Question(
             dialog: Dialog(
                 title: t("Leave the recovery"),
@@ -12,24 +12,6 @@ enum RecoverQuestions {
                 cancel: t("stay")
             ),
             subject: route
-        )
-    }
-
-    static func overwrite(_ typ: URL) -> Question<Route?> {
-        Question(
-            dialog: Dialog(
-                title: t("Overwrite"),
-                body: [
-                    t(
-                        "%@ will be rewritten with this map's look. Everything changed in it since, and its reassignment list, is lost.",
-                        typ.deletingPathExtension().lastPathComponent
-                    )
-                ],
-                confirm: t("save"),
-                cancel: t("cancel"),
-                tone: .plain
-            ),
-            subject: nil
         )
     }
 

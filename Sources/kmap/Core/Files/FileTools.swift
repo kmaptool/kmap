@@ -5,8 +5,7 @@ import WinSDK
 #endif
 
 enum FileTools {
-    /// A second name for the same bytes, which keep them whatever later takes the first
-    /// name's place: a hard link. Foundation's `linkItem` makes a symbolic one on Windows.
+    /// Foundation's `linkItem` makes a symbolic link on Windows.
     static func hardLink(_ file: URL, at link: URL) -> Bool {
         #if os(Windows)
         file.nativePath.withCString(encodedAs: UTF16.self) { wideFile in
@@ -24,12 +23,12 @@ enum FileTools {
         return number.int64Value
     }
 
-    /// The bytes a file holds, or every file under a folder: a BaseCamp map is a folder.
+    /// For a folder, the sum of its files: a BaseCamp map is a folder.
     static func treeSize(of url: URL) -> Int64 {
         guard isDirectory(url) else { return size(of: url) }
         guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { return 0 }
         var total: Int64 = 0
-        // 1 call per item, a link counted as itself.
+        // 1 call per item; a link is counted as itself.
         for case let item as URL in walker {
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: item.path),
                 attrs[.type] as? FileAttributeType != .typeDirectory,
@@ -44,15 +43,13 @@ enum FileTools {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
-    /// The item's own type, a link not followed; nil where there is nothing. Not asked of
-    /// URL resource values: on Windows those trap on a file of 2 to 4 GB.
+    /// Links are not followed. URL resource values trap on Windows on a file of 2 to 4 GB.
     static func type(of url: URL) -> FileAttributeType? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
     }
 
-    /// Whether the item itself is a regular file or a directory, a link not followed.
-    /// Resource values are what a directory walk has fetched already, so they are asked
-    /// everywhere but Windows, where they trap on a file of 2 to 4 GB.
+    /// Links are not followed. A directory walk has the resource values already, but on Windows they
+    /// trap on a file of 2 to 4 GB.
     static func isRegularFile(_ url: URL) -> Bool {
         #if os(Windows)
         type(of: url) == .typeRegular
@@ -69,7 +66,7 @@ enum FileTools {
         #endif
     }
 
-    /// Whether `entry` in `folder` is a real folder there: no link, junction or mount.
+    /// No link, junction or mount.
     static func isPlainFolder(_ entry: URL, in folder: URL) -> Bool {
         isDirectoryItself(entry)
             && resolvingLinks(entry).path == resolvingLinks(folder).appendingPathComponent(entry.lastPathComponent).path
@@ -85,12 +82,9 @@ enum FileTools {
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
     }
 
-    /// Whether `path` names a program this machine could run.
-    ///
-    /// Windows is asked through `GetFileAttributesW`: `isExecutableFile` there judges the
-    /// extension and accepts non-existent paths, and `fileExists` rejects the app
-    /// execution aliases, which are reparse points. `Platform.which` supplies the
-    /// extension.
+    /// On Windows `isExecutableFile` goes by the extension and accepts missing paths, and
+    /// `fileExists` rejects app execution aliases, which are reparse points. `Platform.which` adds
+    /// the extension.
     static func isExecutable(_ path: String) -> Bool {
         #if os(Windows)
         let attributes = path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
@@ -101,13 +95,12 @@ enum FileTools {
         #endif
     }
 
-    /// Whether `url` is a folder holding nothing at all, hidden files included. False
-    /// where it cannot be read.
+    /// Hidden files count. False where the folder cannot be read.
     static func isEmptyFolder(_ url: URL) -> Bool {
         isDirectoryItself(url) && (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.isEmpty == true
     }
 
-    /// Files directly inside `dir`, optionally filtered by extension, sorted by name.
+    /// Sorted by name, not recursive.
     static func contents(of dir: URL, extension ext: String? = nil) -> [URL] {
         let items =
             (try? FileManager.default.contentsOfDirectory(
@@ -122,11 +115,7 @@ enum FileTools {
         return filtered.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    /// Every file anywhere under `dir`, optionally filtered by extension, sorted by name;
-    /// hidden ones too where `hidden`.
-    ///
-    /// For archives whose internal layout is not known in advance, with or without
-    /// intermediate folders.
+    /// Sorted by name. For archives of unknown layout.
     static func allFiles(under dir: URL, extension ext: String? = nil, hidden: Bool = false) -> [URL] {
         guard
             let walker = FileManager.default.enumerator(
@@ -144,9 +133,8 @@ enum FileTools {
         return out.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    /// The path `url` leads to past links, or `url` where it will not open. On Windows asked of
-    /// the system: Foundation turns `\\?\UNC\server\share` into a relative path and traps on a
-    /// volume with no drive letter.
+    /// `url` itself where it does not open. On Windows Foundation turns `\\?\UNC\server\share` into
+    /// a relative path and traps on a volume without a drive letter.
     static func resolvingLinks(_ url: URL) -> URL {
         #if os(Windows)
         guard var final = Win32File.finalPath(of: url.nativePath) else { return url }
@@ -161,12 +149,10 @@ enum FileTools {
         #endif
     }
 
-    /// Every file with extension `ext` under `dir`, through links to folders too: a cache
-    /// moved to another disk is reached by one, at its root or as 1 of its folders. Each
-    /// path goes through the link, so a folder keeps the name it is known by here; a file
-    /// reached by 2 ways is given once, by the nearer.
+    /// Links to folders are followed: a cache may be on another disk. The paths go through the link.
+    /// A file with 2 paths is listed once, by the nearer.
     static func filesThroughLinks(under dir: URL, extension ext: String) -> [URL] {
-        // Real path to the path it was first reached by.
+        // Real path to the first path found.
         var found: [String: String] = [:]
         var walked = Set<String>()
         // Folders behind links wait until the folder that holds the link is walked.
@@ -178,7 +164,7 @@ enum FileTools {
             else { continue }
             for case let entry as String in walker {
                 let parts = entry.split { $0 == "/" || $0 == "\\" }.map(String.init)
-                // Hidden, as the other walks leave them.
+                // Hidden files are skipped, as in the other walks.
                 if parts.contains(where: { $0.hasPrefix(".") }) { continue }
                 let reached = parts.reduce(shown) { $0.appendingPathComponent($1) }
                 if reached.pathExtension.lowercased() == ext.lowercased() {
@@ -192,7 +178,6 @@ enum FileTools {
         return found.values.sorted().map { URL(fileURLWithPath: $0) }
     }
 
-    /// Which volume `url` is on, where the platform says; nil elsewhere.
     static func volume(of url: URL) -> String? {
         #if canImport(Darwin)
         guard let id = (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
@@ -207,7 +192,18 @@ enum FileTools {
         #endif
     }
 
-    /// Whether an error says the disk is full, however the platform wraps it.
+    /// Whether names that differ only in case are 1 file.
+    static func foldsCase(in folder: URL) -> Bool {
+        #if os(Windows)
+        return true
+        #elseif canImport(Darwin)
+        let values = try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+        return values?.volumeSupportsCaseSensitiveNames == false
+        #else
+        return false
+        #endif
+    }
+
     static func isOutOfSpace(_ error: Error) -> Bool {
         let ns = error as NSError
         if ns.domain == NSCocoaErrorDomain, ns.code == CocoaError.fileWriteOutOfSpace.rawValue { return true }
@@ -217,8 +213,8 @@ enum FileTools {
         {
             return true
         }
-        // Foundation's own wrapping of a Windows code, whatever its domain is called; not a
-        // Swift error of a module's, whose domain has a dot and whose code is a case.
+        // A Windows code wrapped by Foundation, under any domain. The domain of a Swift error has a
+        // dot, and its code is the number of a case.
         if ns.domain != NSCocoaErrorDomain, ns.domain != NSPOSIXErrorDomain, !ns.domain.contains("."),
             ns.code == Int(ERROR_DISK_FULL) || ns.code == Int(ERROR_HANDLE_DISK_FULL)
         {
@@ -232,10 +228,7 @@ enum FileTools {
         return false
     }
 
-    /// Bytes free on the volume holding `url`, or zero where the system will not say.
-    ///
-    /// Uses important-usage capacity on Darwin, which counts purgeable space a large
-    /// write would reclaim; that key is absent from `URLResourceKey` elsewhere.
+    /// 0 where unknown. The important-usage capacity of Darwin includes purgeable space.
     static func freeSpaceBytes(at url: URL) -> Int64 {
         #if canImport(Darwin)
         guard let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
@@ -250,8 +243,7 @@ enum FileTools {
         #endif
     }
 
-    /// A filesystem-safe token derived from a region id: anything outside letters,
-    /// digits, `-` and `_` becomes a hyphen, and the result is lowercased.
+    /// Lowercased; anything but letters, digits, `-` and `_` becomes a hyphen.
     static func slugify(_ s: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         let mapped = s.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" }

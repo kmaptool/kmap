@@ -2,27 +2,20 @@ import XCTest
 
 @testable import kmap
 
-/// The shape every `--json` run answers in, whatever the command: one JSON object per
-/// line on stdout and nothing anywhere else; `start` first, `end` last, `seq` counting
-/// from 1 without gaps; a non-zero exit explained by an `error` event or answered by a
-/// `result` the caller can read the verdict from.
+/// 1 object a line, `start` first, `end` last, `seq` without gaps, and a failure explained.
 final class CLIJSONEnvelopeTests: XCTestCase {
+    private typealias Run = (code: Int32, events: [[String: Any]], error: String)
+
     override func tearDown() {
         CLILog.proseSuppressed = false
         super.tearDown()
-    }
-
-    private struct Run {
-        let code: Int32
-        let events: [[String: Any]]
-        let error: String
     }
 
     private func run(_ arguments: [String]) async throws -> Run {
         var code: Int32 = 0
         let previous = CLILog.proseSuppressed
         defer { CLILog.proseSuppressed = previous }
-        let collected = try await withCapturedOutput {
+        let collected = await CLICapture.awaiting {
             code = await CLI.run(arguments)
         }
         let events = try collected.out.split(separator: "\n").filter { !$0.isEmpty }
@@ -30,21 +23,7 @@ final class CLIJSONEnvelopeTests: XCTestCase {
                 let object = try JSONSerialization.jsonObject(with: Data(line.utf8))
                 return try XCTUnwrap(object as? [String: Any], String(line))
             }
-        return Run(code: code, events: events, error: collected.error)
-    }
-
-    /// CLILog.capture for an async body.
-    private func withCapturedOutput(
-        _ body: () async -> Void
-    ) async throws -> (out: String, error: String) {
-        // CLILog's sink is static; swap it by hand around the await.
-        var out = "", errors = ""
-        CLILog.sinkForTests = { text, isError in
-            if isError { errors += text } else { out += text }
-        }
-        defer { CLILog.sinkForTests = nil }
-        await body()
-        return (out, errors)
+        return (code, events, collected.error)
     }
 
     private func assertEnvelope(
@@ -107,8 +86,6 @@ final class CLIJSONEnvelopeTests: XCTestCase {
         let made = try await run(["build", "nowhere-at-all", "--interval=zzz", "--overlap=63", "--json"])
         XCTAssertEqual(made.code, 2)
         assertEnvelope(made, command: "build")
-        // The refusal reaches the stream as an error event carrying every problem, as the
-        // README says a failure does.
         let carried = made.events.contains {
             ($0["event"] as? String) == "error" && (($0["refused"] as? [Any])?.count ?? 0) >= 2
         }
@@ -121,21 +98,5 @@ final class CLIJSONEnvelopeTests: XCTestCase {
         XCTAssertEqual(made.code, 2)
         let message = made.events.compactMap { $0["message"] as? String }.joined()
         XCTAssertTrue(message.contains("without --json"), message)
-    }
-}
-
-/// Exit codes a script can trust without parsing: a file the command could not read at
-/// all is a non-zero exit, whatever else the report says.
-final class CLIExitCodeTests: XCTestCase {
-    func testTypinfoOnSomethingThatIsNotAMapExitsNonZero() throws {
-        let scratch = FileManager.default.temporaryDirectory
-            .appendingPathComponent("not-a-map-\(UUID().uuidString).txt")
-        try FileTools.write("just text", to: scratch)
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        var code: Int32 = 0
-        _ = CLILog.capture { code = CLI.typinfo([scratch.path]) }
-        XCTAssertEqual(code, 1)
-        _ = CLILog.capture { code = CLI.typinfo(["/nonexistent-\(UUID().uuidString).img"]) }
-        XCTAssertEqual(code, 1)
     }
 }

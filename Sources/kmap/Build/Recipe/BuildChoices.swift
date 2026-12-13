@@ -1,9 +1,7 @@
 import Foundation
 
-/// Everything the build form decides, gathered into one value, and the only place a build
-/// choice is stored. Edits in the build form apply to the map being built, not the profile.
-/// Excludes what belongs to one map or to Settings: the regions, the family id and the
-/// output folder.
+/// The choices of the build form. The regions, the family id and the output folder belong to
+/// 1 map or to Settings and are not here.
 struct BuildChoices: Codable, Equatable {
     var styleID: String = "plain"
     var contours: Bool = true
@@ -13,7 +11,7 @@ struct BuildChoices: Codable, Equatable {
     var demSources: String = BuildRecipe.recommendedDEMSources
     var levelsID: String = LevelsProfile.smooth.id
     var labelLanguageID: String = LabelLanguage.local.id
-    /// 0 leaves the choice open, so the region's own suggestion decides.
+    /// 0 for the region's own.
     var codePage: Int = 0
     var routable: Bool = true
     var healRoadEnds: Bool = false
@@ -21,15 +19,14 @@ struct BuildChoices: Codable, Equatable {
     var splitNameIndex: Bool = true
     var houseNumbers: Bool = true
     var generateSea: Bool = true
-    /// Which zoom plan, by id. Empty takes the built-in plan for the chosen ladder.
+    /// Empty for the built-in plan of the ladder.
     var zoomPlanID: String = ""
-    /// The map's name; empty is the default. See `BuildRecipe.productName`.
+    /// Empty for the default. See `BuildRecipe.productName`.
     var productName: String = ""
 
     var descriptions: String = BuildRecipe.DescriptionCarrier.off.rawValue
     var customPOIs: Bool = false
-    /// A set, held as a sorted list without duplicates, so plain equality compares two
-    /// choices correctly. Kept canonical on every write by the observer below.
+    /// Sorted and without duplicates, so equal sets compare equal.
     var hiddenFeatures: [String] = [] {
         didSet { hiddenFeatures = BuildChoices.canonical(hiddenFeatures) }
     }
@@ -39,25 +36,21 @@ struct BuildChoices: Codable, Equatable {
     }
     var splitMode: String = "fit"
     var parts: Int = 1
-    /// What the map is written as; see `OutputFormat`.
     var format: String = OutputFormat.img.rawValue
-    /// Which of the TYP's two drawings the build packs: both, day only, night only. A
-    /// workaround for receivers that misdraw third-party maps after dark; a TYP with no
-    /// night slots draws its day colours at any hour. See TypEdit.DayNight.
+    /// The drawings of the TYP in the map: both, day or night. For receivers that misdraw
+    /// third-party maps after dark. See `TypEdit.DayNight`.
     var theme: String = TypEdit.Theme.all.rawValue
-    /// How far past its own frame a tile may paint a shape, in map units, and the same for
-    /// the land layer. The splitter and the compiler must be given the same shape figure,
-    /// or a tile paints ground it holds no data for.
+    /// In map units past the frame of a tile. The splitter and the compiler need the same shape
+    /// overlap, or a tile paints ground it has no data for.
     var shapeOverlap: Int = Int(TileOverlap.shape)
     var landOverlap: Int = Int(TileOverlap.land)
 
-    /// Step and ceiling for an overlap. Coordinates round to their level's grid and the
-    /// coarsest level land is drawn on rounds to 128 map units, so a finer step changes
-    /// nothing. The ceiling is the tile grain the splitter reasons in.
+    /// The coarsest level of the land rounds to 128 map units, so a finer step has no effect. The
+    /// ceiling is the tile grain of the splitter.
     static let overlapStep = 128
     static let overlapCeiling = 2048
 
-    /// The refusal for an overlap given off the step, which `sane` would round silently.
+    /// The refusal of a value that `sane` would round.
     static func offStep(_ flag: String, _ units: Int) -> String? {
         units % overlapStep == 0 ? nil : "--\(flag)=\(units) is not a multiple of \(overlapStep)"
     }
@@ -66,25 +59,30 @@ struct BuildChoices: Codable, Equatable {
         let stepped = (units + overlapStep / 2) / overlapStep * overlapStep
         return max(0, min(overlapCeiling, stepped))
     }
+
+    var levels: LevelsProfile { LevelsProfile.all.first { $0.id == levelsID } ?? .smooth }
+
+    /// A deleted plan, or one made for another ladder, falls back to the built-in.
+    func zoomPlan(among plans: [ZoomPlan]) -> ZoomPlan {
+        let levels = levels.id
+        return plans.first { $0.id == zoomPlanID && $0.levelsID == levels } ?? ZoomPlan.builtin(forLevels: levels)
+    }
 }
 
-// In an extension so the memberwise initialiser, which every caller uses, is still
-// synthesised.
+// An extension keeps the memberwise initializer.
 extension BuildChoices {
-    /// Decodes leniently, field by field: a missing or unreadable key takes the current
-    /// default. The synthesised decoder would throw on the first missing key, and profiles
-    /// live in one array, so a throw would lose every profile in the file.
+    /// A missing or unreadable key takes its default. The synthesized decoder would throw, and all
+    /// profiles are in 1 array, so all of them would be lost.
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = BuildChoices()
         func read<T: Decodable>(_ key: CodingKeys, _ value: T) -> T {
-            // Outer optional: the value would not decode as `T`. Inner: the key is absent.
-            // Both take the default.
+            // Outer optional: the value does not decode as `T`. Inner: the key is absent.
             ((try? box.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? value
         }
         styleID = read(.styleID, fallback.styleID)
         contours = read(.contours, fallback.contours)
-        // A hand-edited 0 or a negative would stop or never end the tracer.
+        // A hand-edited 0 or negative interval breaks the tracer.
         let interval = read(.contourInterval, fallback.contourInterval)
         contourInterval = (1...1000).contains(interval) ? interval : fallback.contourInterval
         demLayer = read(.demLayer, fallback.demLayer)
@@ -105,7 +103,7 @@ extension BuildChoices {
         generateSea = read(.generateSea, fallback.generateSea)
         descriptions = read(.descriptions, fallback.descriptions)
         customPOIs = read(.customPOIs, fallback.customPOIs)
-        // Observers do not run inside an initializer: canonical by hand here.
+        // Observers do not run inside an initializer.
         hiddenFeatures = BuildChoices.canonical(read(.hiddenFeatures, fallback.hiddenFeatures))
         splitMode = read(.splitMode, fallback.splitMode)
         parts = read(.parts, fallback.parts)

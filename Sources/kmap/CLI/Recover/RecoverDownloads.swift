@@ -6,7 +6,7 @@ enum RecoverDownloads {
         try await index.load()
         let next = await GroundChoice(drawn: DrawnGround(of: img), index: index).next(asking: false)
         for pick in next.picks {
-            // Said before it starts: an extract can take minutes.
+            // Printed first: the download can take minutes.
             let size = pick.size.map { ", \(Fmt.bytes($0))" } ?? ""
             CLILog.line("downloading \(pick.region.id)\(size), the ground recover reads")
             try await fetch(pick.region, log: log)
@@ -20,10 +20,10 @@ enum RecoverDownloads {
     }
 
     static func adviseMore(_ best: (region: Region, codes: Int)) async {
-        let size = await RegionFetch.size(of: best.region).map { ", \(Fmt.bytes($0))" } ?? ""
+        let size = await RegionFetch.size(of: best.region).map { " (\(Fmt.bytes($0)))" } ?? ""
         CLILog.line(
-            "\n\(best.region.id) may settle \(best.codes) of the codes not settled:"
-                + " --more downloads it\(size) and reads the map again"
+            "\n\(best.region.id) may determine \(best.codes) of the undetermined codes:"
+                + " with --more it is downloaded\(size) and the map is read again"
         )
     }
 
@@ -32,19 +32,19 @@ enum RecoverDownloads {
         let index = RegionIndex()
         try await index.load()
         guard let best = GroundChoice.best(after: report, index: index) else {
-            CLILog.line("no region left to download may settle any of the codes not settled")
+            CLILog.line("no region left to download may determine any of the undetermined codes")
             return false
         }
         guard left.isWorth(best.codes) else {
             CLILog.line(
-                "the region that may settle the most of the codes not settled, \(best.region.id),"
-                    + " may settle \(best.codes): too few to read it for"
+                "\(best.region.id) may determine \(best.codes) of the undetermined codes, more than any other"
+                    + " region: too few, the region is not read"
             )
             return false
         }
-        let size = await RegionFetch.size(of: best.region).map { ", \(Fmt.bytes($0))" } ?? ""
+        let size = await RegionFetch.size(of: best.region).map { " (\(Fmt.bytes($0)))" } ?? ""
         CLILog.line(
-            "\(best.region.id) may settle \(best.codes) of the codes not settled:"
+            "\(best.region.id) may determine \(best.codes) of the undetermined codes:"
                 + " downloading it\(size) and reading the map again"
         )
         try await fetch(best.region, log: log)
@@ -54,7 +54,7 @@ enum RecoverDownloads {
     private static func fetch(_ region: Region, log: Log) async throws {
         let fetched = try await RegionFetch(
             downloader: Downloader(log: log),
-            connections: SettingsStore().settings.downloadConnections
+            connections: CLISettings.store().settings.downloadConnections
         ).fetch([region])
         guard fetched else { throw CancellationError() }
     }

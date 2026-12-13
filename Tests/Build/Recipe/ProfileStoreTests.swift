@@ -329,4 +329,14 @@ final class ProfileStoreTests: XCTestCase {
         let saved = try JSONDecoder().decode(BuildChoices.self, from: Data(#"{"demSources": "view1,view3"}"#.utf8))
         XCTAssertEqual(saved.demSources, "view1,view3")
     }
+
+    /// Names that differ in case alone are possible in a file edited by hand.
+    func testTheExactNameComesFirst() {
+        let store = SettingsStore(), kept = store.settings.profiles
+        addTeardownBlock { store.update { $0.profiles = kept } }
+        store.update { $0.profiles = [BuildProfile(id: "1", name: "gps"), BuildProfile(id: "2", name: "GPS")] }
+        XCTAssertEqual(store.profile(named: "GPS")?.id, "2")
+        XCTAssertEqual(store.profile(named: "gps")?.id, "1")
+        XCTAssertNotNil(store.profile(named: "Gps"))
+    }
 }

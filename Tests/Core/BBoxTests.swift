@@ -2,11 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// The box every stage measures ground with.
-///
-/// `BBox` is not decoration: the elevation stage asks it which degree cells to fetch, the
-/// region list asks it how big a build will be, and the split asks it what it covers. A
-/// box wrong by a degree is a missing row of contours at the edge of the map.
 final class BBoxTests: XCTestCase {
     func testAnEmptyBoxIsNotValidUntilItHasSeenAPoint() {
         XCTAssertFalse(BBox.empty.isValid)
@@ -27,11 +22,10 @@ final class BBoxTests: XCTestCase {
     }
 
     func testSnappingGoesOutwardsOnEverySide() {
-        // Elevation is fetched by whole degrees, so a box that snapped inwards would leave
-        // the edge of the map without contours.
+        // Snapped inwards, the edge of the map would have no contours.
         let box = BBox(minLon: 5.73, minLat: 49.45, maxLon: 6.53, maxLat: 50.18)
         XCTAssertEqual(box.snappedOutward(), BBox(minLon: 5, minLat: 49, maxLon: 7, maxLat: 51))
-        // A box already on whole degrees is left where it is, not grown by one.
+        // Already on whole degrees.
         let whole = BBox(minLon: 5, minLat: 49, maxLon: 7, maxLat: 51)
         XCTAssertEqual(whole.snappedOutward(), whole)
         XCTAssertEqual(
@@ -41,8 +35,7 @@ final class BBoxTests: XCTestCase {
     }
 
     func testSnappingWorksBelowTheEquatorAndWestOfGreenwich() {
-        // Rounding towards zero instead of down puts a southern box one degree north of
-        // where it belongs.
+        // Rounded towards 0, a southern box would be 1 degree too far north.
         let box = BBox(minLon: -71.2, minLat: -33.9, maxLon: -70.3, maxLat: -33.1)
         XCTAssertEqual(
             box.snappedOutward(),
@@ -57,7 +50,7 @@ final class BBoxTests: XCTestCase {
             4
         )
         XCTAssertEqual(BBox(minLon: 0, minLat: 0, maxLon: 1, maxLat: 1).demTileCount, 1)
-        // A point is still one cell to fetch, not none.
+        // A point is still 1 cell.
         XCTAssertEqual(
             BBox(minLon: 6.1, minLat: 49.6, maxLon: 6.1, maxLat: 49.6)
                 .demTileCount,
@@ -66,9 +59,7 @@ final class BBoxTests: XCTestCase {
     }
 
     func testOneBoxRoundTheWholeWorldIsWhatRingsExistToAvoid() {
-        // A region reaching across 180° drawn as one box asks Copernicus for a hemisphere;
-        // this is the number that says so, and RegionIndex keeps a box per ring because of
-        // it. Pinned here so the cost stays visible.
+        // 1 box over 180 deg spans the globe, so `RegionIndex` keeps a box per ring.
         XCTAssertEqual(
             BBox(minLon: -180, minLat: 40, maxLon: 180, maxLat: 80)
                 .demTileCount,
@@ -91,7 +82,7 @@ final class BBoxTests: XCTestCase {
         XCTAssertEqual(box.distance(toLat: 5, lon: 10), 0)  // on the edge
         XCTAssertEqual(box.distance(toLat: 5, lon: 13), 3, accuracy: 1e-9)
         XCTAssertEqual(box.distance(toLat: -4, lon: 5), 4, accuracy: 1e-9)
-        // Off a corner, both directions count.
+        // Diagonally from a corner.
         XCTAssertEqual(box.distance(toLat: 13, lon: 14), 5, accuracy: 1e-9)
     }
 
@@ -137,5 +128,16 @@ final class BBoxTests: XCTestCase {
     func testABoxRoundTheWorldStaysWhole() {
         let world = BBox(minLon: -180, minLat: -90, maxLon: 180, maxLat: 90)
         XCTAssertEqual(world.sidesOf180, [world])
+    }
+
+    func testABoxIsTurnedToTheNearestOfItsPlaces() {
+        func turned(_ west: Double, _ east: Double, toward lon: Double) -> [Double] {
+            let box = BBox(minLon: west, minLat: 1, maxLon: east, maxLat: 2).turned(toward: lon)
+            return [box.minLon, box.maxLon]
+        }
+        XCTAssertEqual(turned(176, 183, toward: -178.5), [-184, -177])
+        XCTAssertEqual(turned(176, 183, toward: 179.5), [176, 183])
+        XCTAssertEqual(turned(-180, -177, toward: 179.5), [180, 183])
+        XCTAssertEqual(turned(10, 20, toward: 15), [10, 20])
     }
 }

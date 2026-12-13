@@ -25,6 +25,9 @@ final class SettingsStore: Sendable {
     /// write goes through the lock.
     private let state: Locked<State>
 
+    /// Where a damaged settings file is kept: what could not be read has its default value.
+    let damaged: URL?
+
     /// The stored settings with this run's overrides applied.
     var settings: Settings { state.withLock { $0.settings } }
 
@@ -32,66 +35,12 @@ final class SettingsStore: Sendable {
     var saveFailure: Error? { state.withLock { $0.saveFailure } }
 
     init() {
-        // An unreadable file is renamed rather than overwritten, since anything below
-        // may save.
-        if FileTools.exists(Paths.settingsFile), SettingsStore.load() == nil {
-            let aside = Paths.settingsFile.deletingLastPathComponent()
-                .appendingPathComponent("settings.unreadable.json")
-            FileTools.removeIfPresent(aside)
-            try? FileTools.move(Paths.settingsFile, to: aside)
-        }
-        let persisted = SettingsStore.load() ?? .default
+        let (stored, damaged) = SettingsFile.opened()
+        let persisted = stored ?? .default
+        self.damaged = damaged
         state = Locked(State(persisted: persisted, settings: persisted))
         // The build form needs a profile; `ensureProfile` writes nothing once one exists.
         ensureProfile()
-    }
-
-    /// Reads the settings file, tolerating one written by an older build.
-    ///
-    /// Swift's synthesized decoder throws on a missing key even where the property has a
-    /// default, so a file that fails to decode is merged onto the defaults rather than
-    /// discarded.
-    private static func load() -> Settings? {
-        guard let data = try? Data(contentsOf: Paths.settingsFile) else { return nil }
-        return decode(data)
-    }
-
-    /// Decodes settings from `data`, keeping every field that reads and dropping only
-    /// those that do not, so one stale value costs its own field and no other.
-    static func decode(_ data: Data) -> Settings? {
-        if let decoded = try? JSONDecoder().decode(Settings.self, from: data) {
-            return migrated(decoded)
-        }
-        guard let stored = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-            let defaultData = try? JSONEncoder().encode(Settings.default),
-            let defaults = (try? JSONSerialization.jsonObject(with: defaultData))
-                as? [String: Any]
-        else { return nil }
-
-        func read(_ object: [String: Any]) -> Settings? {
-            guard let bytes = try? JSONSerialization.data(withJSONObject: object) else {
-                return nil
-            }
-            return try? JSONDecoder().decode(Settings.self, from: bytes)
-        }
-
-        // Each stored field is laid over the defaults only if the result still decodes.
-        var merged = defaults
-        for (key, value) in stored.sorted(by: { $0.key < $1.key }) {
-            let was = merged[key]
-            merged[key] = value
-            if read(merged) == nil { merged[key] = was }
-        }
-        guard let decoded = read(merged) else { return nil }
-        return migrated(decoded)
-    }
-
-    /// Replaces stored values that are superseded defaults rather than choices. The
-    /// former node-per-tile default is not one of the values the settings screen offers.
-    static func migrated(_ settings: Settings) -> Settings {
-        var out = settings
-        if out.maxNodesPerTile == 3_500_000 { out.maxNodesPerTile = Settings.default.maxNodesPerTile }
-        return out
     }
 
     /// Applies a durable change: written to the file, and visible to this run unless an
@@ -102,8 +51,8 @@ final class SettingsStore: Sendable {
     @discardableResult
     func update(_ mutate: (inout Settings) -> Void) -> Result<Void, Error> {
         Paths.bootstrap()
-        return FileLock.holding(Paths.settingsFile.appendingPathExtension("lock")) {
-            let fresh = SettingsStore.load()
+        return SettingsFile.locked {
+            let fresh = SettingsFile.load().settings
             state.withLock {
                 if let fresh { $0.persisted = fresh }
                 mutate(&$0.persisted)
@@ -177,11 +126,8 @@ final class SettingsStore: Sendable {
     @discardableResult
     func save() -> Result<Void, Error> {
         Paths.bootstrap()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
-            let data = try encoder.encode(state.withLock({ $0.persisted }))
-            try FileTools.write(data, to: Paths.settingsFile)
+            try SettingsFile.write(state.withLock { $0.persisted })
             state.withLock { $0.saveFailure = nil }
             return .success(())
         } catch {

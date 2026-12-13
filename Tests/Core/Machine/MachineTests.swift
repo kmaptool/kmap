@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// What the build asks the machine about itself.
-///
-/// Each count sizes a parallel pass, so a zero or a negative is a `concurrentPerform`
-/// with a nonsense iteration count: the floors matter more than the values.
+/// Each count is the size of a parallel pass, so none may be below 1.
 final class MachineTests: XCTestCase {
     func testEveryCountIsAtLeastOne() {
         XCTAssertGreaterThanOrEqual(Machine.cores, 1)
@@ -15,14 +12,13 @@ final class MachineTests: XCTestCase {
     }
 
     func testTheFastCoresAreASubsetOfTheCores() {
-        // Under a CPU quota a performance-core count above the allowed cores would
-        // oversubscribe.
+        // A CPU quota may allow fewer cores than the machine has fast ones.
         XCTAssertLessThanOrEqual(Machine.fastCores, Machine.cores)
     }
 
     func testReadersAreCappedButWorkersOnlyStepBack() {
-        // Readers are capped by the rate the file can be fed at; workers leave room for
-        // the reader and the writer either side of them.
+        // Readers are limited by the speed of the file; workers leave room for the reader and
+        // the writer.
         XCTAssertLessThanOrEqual(Machine.readers, 16)
         XCTAssertLessThanOrEqual(Machine.readers, Machine.cores)
         XCTAssertLessThanOrEqual(Machine.workers, Machine.cores)
@@ -30,9 +26,16 @@ final class MachineTests: XCTestCase {
     }
 
     func testTheAnswerDoesNotChangeBetweenTwoAsks() {
-        // Read once per pass to size arrays indexed by lane; a count that drifted
-        // between the sizing and the loop would run off the end.
+        // The count is also the size of arrays indexed by lane.
         XCTAssertEqual(Machine.fastCores, Machine.fastCores)
         XCTAssertEqual(Machine.cores, Machine.cores)
+    }
+
+    func testMemoryToldIsMemoryUsed() {
+        let was = Machine.memoryGB
+        addTeardownBlock { Machine.told(was) }
+        Machine.told(6)
+        XCTAssertEqual(Machine.memoryGB, 6)
+        XCTAssertEqual(Machine.lanes(10, holdingEach: 0.7), 4)
     }
 }

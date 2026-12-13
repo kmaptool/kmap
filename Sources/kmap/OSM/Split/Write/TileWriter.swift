@@ -32,6 +32,8 @@ final class TileWriter {
     }
 
     var failure: Error? { writer.writeFailure }
+    /// Whether `url` is the file of this writer, not one that was there before.
+    var landed: Bool { writer.landed }
 
     func add(_ node: PBFWriter.Node) {
         assert(nodeRuns.isEmpty, "a split adds single nodes or runs, never both")

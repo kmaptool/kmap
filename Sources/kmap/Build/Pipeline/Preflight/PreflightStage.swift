@@ -13,6 +13,7 @@ struct PreflightStage: BuildStep {
         try await ToolCheck(context: context).run()
 
         Paths.bootstrap()
+        try OutputFolderCheck(folder: recipe.outputDirectory).run()
         try work.prepare()
         board.detail(.preflight, t("preparing style"))
         try await StyleSnapshot(context: context).prepareShared()
@@ -20,7 +21,7 @@ struct PreflightStage: BuildStep {
         LowSpaceWarning(context: context).run()
         RecipeSummary(context: context).run()
         AbandonedDownloads(context: context).sweep()
-        // A pack sits in the toolchain for months.
+        // An installed data pack may be months old.
         let updates = await DataPackCheck(context: context, packs: packs).run()
         board.set(.preflight, .done, t("ready"))
         return updates

@@ -91,8 +91,14 @@ enum ImgContainer {
         directory(of: url).first { $0.ext.uppercased() == "TYP" }
     }
 
-    /// `GARMIN TYP` at offset 2, family id at 0x2F, product id at 0x31, both 16-bit little-endian.
+    /// Nil also for a TYP without a family id.
     static func typIdentity(in url: URL) -> (familyID: Int, productID: Int, size: Int)? {
+        typHeader(in: url).flatMap { $0.familyID > 0 ? $0 : nil }
+    }
+
+    /// `GARMIN TYP` at offset 2, family id at 0x2F, product id at 0x31, both 16-bit little-endian.
+    /// A family id of 0 is none.
+    static func typHeader(in url: URL) -> (familyID: Int, productID: Int, size: Int)? {
         guard let sub = typSubFile(in: url),
             let head = read(sub, from: url, offset: 0, length: 0x40),
             head.count >= 0x33
@@ -103,24 +109,27 @@ enum ImgContainer {
         else { return nil }
         let family = Int(bytes[0x2F]) | Int(bytes[0x30]) << 8
         let product = Int(bytes[0x31]) | Int(bytes[0x32]) << 8
-        guard family > 0 else { return nil }
         return (family, max(1, product), sub.size)
     }
 
     static func typ(in url: URL) -> TypBinary? {
-        guard let sub = typSubFile(in: url), sub.size <= mostTypBytes,
-            let data = read(sub, from: url)
-        else { return nil }
-        return try? TypBinary.decode([UInt8](data))
+        (try? decodedTyp(in: url)) ?? nil
     }
 
-    @discardableResult
-    static func extractTYP(from url: URL, to destination: URL) -> Bool {
-        guard let sub = typSubFile(in: url),
-            let data = read(sub, from: url), data.count > 0x33
-        else { return false }
+    /// Nil where the map has no TYP; throws where the TYP cannot be read.
+    static func decodedTyp(in url: URL) throws -> TypBinary? {
+        guard let sub = typSubFile(in: url) else { return nil }
+        guard sub.size <= mostTypBytes else { throw TypBinary.ReadError.notATyp }
+        guard let data = read(sub, from: url) else { throw TypBinary.ReadError.truncated }
+        return try TypBinary.decode([UInt8](data))
+    }
+
+    static func extractTYP(from url: URL, to destination: URL) throws {
+        guard let sub = typSubFile(in: url), let data = read(sub, from: url), data.count > 0x33 else {
+            throw TypBinary.ReadError.truncated
+        }
         Paths.ensure(destination.deletingLastPathComponent())
-        return (try? FileTools.write(data, to: destination)) != nil
+        try FileTools.write(data, to: destination)
     }
 
     private static func layout(of url: URL) -> (files: [SubFile], directoryEnd: Int?)? {

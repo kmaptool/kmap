@@ -2,10 +2,8 @@
 import Foundation
 import WinSDK
 
-/// `ConsoleBackend` on Windows. VT processing is enabled in both directions so the shared
-/// escape sequences and key parser apply unchanged; the console code pages are switched to
-/// UTF-8 and restored on exit; and the blocking read runs on its own thread, since a
-/// console handle has no `poll` equivalent.
+/// `ConsoleBackend` on Windows. VT processing in both directions allows the shared escape
+/// sequences and key parser. The blocking read has its own thread, as a console has no `poll`.
 enum WindowsConsole: ConsoleBackend {
     static let input: HANDLE? = GetStdHandle(STD_INPUT_HANDLE)
     private static let output: HANDLE? = GetStdHandle(STD_OUTPUT_HANDLE)
@@ -15,7 +13,6 @@ enum WindowsConsole: ConsoleBackend {
     private static var savedInputCodePage: UINT?
     private static var savedOutputCodePage: UINT?
 
-    /// The thread that does the blocking read, and the bytes it has collected.
     private static let reader = Reader()
 
     // MARK: Raw mode
@@ -25,7 +22,7 @@ enum WindowsConsole: ConsoleBackend {
             input != INVALID_HANDLE_VALUE, output != INVALID_HANDLE_VALUE
         else { return false }
         var inputMode: DWORD = 0, outputMode: DWORD = 0
-        // Fails when the handle is not a console, such as a pipe or a redirect.
+        // Fails on a pipe or a redirect.
         guard GetConsoleMode(input, &inputMode), GetConsoleMode(output, &outputMode) else {
             reader.start()
             return false
@@ -44,9 +41,8 @@ enum WindowsConsole: ConsoleBackend {
         SetConsoleCP(UINT(CP_UTF8))
         SetConsoleOutputCP(UINT(CP_UTF8))
 
-        // Line editing, echo and the console's own ^C handling off; `ENABLE_MOUSE_INPUT`
-        // off with `ENABLE_EXTENDED_FLAGS` on disables quick-edit mode, which would
-        // otherwise consume clicks as text selection.
+        // Quick-edit mode takes clicks as text selection, and is switched off only together with
+        // `ENABLE_EXTENDED_FLAGS`.
         if let input, let mode = savedInputMode {
             var raw = mode
             raw &= ~DWORD(
@@ -56,8 +52,7 @@ enum WindowsConsole: ConsoleBackend {
             raw |= DWORD(ENABLE_VIRTUAL_TERMINAL_INPUT | ENABLE_EXTENDED_FLAGS)
             SetConsoleMode(input, raw)
         }
-        // Without DISABLE_NEWLINE_AUTO_RETURN the console wraps at the last column, so a
-        // full-width line scrolls the screen.
+        // Without `DISABLE_NEWLINE_AUTO_RETURN` a full-width line scrolls the screen.
         if let output, let mode = savedOutputMode {
             SetConsoleMode(
                 output,
@@ -80,9 +75,8 @@ enum WindowsConsole: ConsoleBackend {
 
     // MARK: Lending the console to a helper
 
-    /// The console as it was handed over, so a helper that resizes it can be undone.
+    /// To undo a resize by a helper.
     private static var lentShape: CONSOLE_SCREEN_BUFFER_INFO?
-    /// The font the console was lent with.
     private static var lentFont: CONSOLE_FONT_INFOEX?
 
     static func lend() {
@@ -94,20 +88,16 @@ enum WindowsConsole: ConsoleBackend {
         if GetCurrentConsoleFontEx(output, false, &font) { lentFont = font }
     }
 
-    /// A program that shares this console leaves it its own way: the code page back to
-    /// the machine's own, and every non-ASCII glyph drawn as something else.
+    /// A helper may leave the console in another code page, with every non-ASCII glyph broken.
     static func reclaim() {
         guard savedInputMode != nil else { return }
         applyModes()
-        // The font first: it decides how many cells fit, so the shape is set against the
-        // font that was lent, not the one that came back.
+        // The font first: the number of cells that fit depends on it.
         restoreFont()
         restoreShape()
     }
 
-    /// A code page change makes the console pick a font that can draw it, and a helper
-    /// that changes the page leaves a different face behind, usually a raster one with no
-    /// box drawing and a different size on screen.
+    /// A change of code page may also change the font, usually to a raster one without box drawing.
     private static func restoreFont() {
         guard let output, var font = lentFont else { return }
         lentFont = nil
@@ -115,9 +105,7 @@ enum WindowsConsole: ConsoleBackend {
         SetCurrentConsoleFontEx(output, false, &font)
     }
 
-    /// Puts the window back to the size it was lent at, when it came back smaller. A
-    /// window the user made bigger meanwhile is left alone, and the buffer is only ever
-    /// grown.
+    /// Only for a window that became smaller: one enlarged by the user stays. The buffer only grows.
     private static func restoreShape() {
         guard let output, let want = lentShape else { return }
         lentShape = nil
@@ -140,7 +128,7 @@ enum WindowsConsole: ConsoleBackend {
     static func size() -> (columns: Int, rows: Int) {
         var info = CONSOLE_SCREEN_BUFFER_INFO()
         guard let output, GetConsoleScreenBufferInfo(output, &info) else { return fallbackSize }
-        // The visible window, not the screen buffer, which is usually far taller.
+        // The visible window: the screen buffer is usually far taller.
         let columns = Int(info.srWindow.Right - info.srWindow.Left) + 1
         let rows = Int(info.srWindow.Bottom - info.srWindow.Top) + 1
         guard columns > 0, rows > 0 else { return fallbackSize }
@@ -181,20 +169,18 @@ enum WindowsConsole: ConsoleBackend {
 
     static func onInterrupt(_ handler: @escaping () -> Void) {
         interrupted = handler
-        // One handler for every control event: ^C, ^Break, close, logoff, shutdown. All
-        // of them must restore the console out of raw mode and off the alternate screen.
+        // Every control event: ^C, ^Break, close, logoff, shutdown.
         let trampoline: @convention(c) (DWORD) -> WindowsBool = { _ in
             WindowsConsole.interrupted?()
-            // ^Break and a closed window end kmap here: its tools go with it, as on ^C, or
-            // a mkgmap left running goes on writing into the work folder. Not 0: kmap
-            // was stopped, it did not finish.
+            // ^Break and a closed window end the process here. Its tools are stopped first, or mkgmap
+            // would continue to write into the work folder.
             ChildProcess.leave(grace: 0)
-            ExitProcess(UINT(CLIOutput.Exit.cancelled))
+            ExitProcess(UINT(CLIExit.cancelled))
         }
         SetConsoleCtrlHandler(trampoline, true)
     }
 
-    /// Held here because a C function pointer cannot capture anything.
+    /// A C function pointer cannot capture.
     private static var interrupted: (() -> Void)?
 }
 #endif

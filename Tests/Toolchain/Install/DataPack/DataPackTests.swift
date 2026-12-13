@@ -166,7 +166,7 @@ final class DataPackTests: XCTestCase {
 
     func testAFileFromBeforeTheSettingReadsAsTheDefault() throws {
         let older = Data(#"{"outputDirectory":"/tmp","maxNodesPerTile":1200000}"#.utf8)
-        let read = try XCTUnwrap(SettingsStore.decode(older))
+        let read = try XCTUnwrap(SettingsFile.decode(older)).settings
         XCTAssertEqual(read.toolchainUpdates, .monthly)
         XCTAssertTrue(read.dataChecked.isEmpty)
     }

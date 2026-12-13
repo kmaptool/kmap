@@ -33,8 +33,7 @@ struct DrawnGround {
             let detail = trees[tiles[at].name].map { Self.detail(of: $0, in: img, within: boxes[at]) } ?? []
             return detail.isEmpty ? [DrawnSpot(box: boxes[at], weight: sizes[tiles[at].name] ?? 0)] : detail
         }.flatMap { $0 }
-        // Nothing weighs anything: weighed by area instead, wrong at border tiles but never all
-        // zeros.
+        // All weights 0: weighed by area instead, which is less exact at border tiles.
         if spots.allSatisfy({ $0.weight <= 0 }) {
             spots = spots.map { DrawnSpot(box: $0.box, weight: max($0.box.squareDegrees, 1e-9)) }
         }
@@ -47,11 +46,8 @@ struct DrawnGround {
         let middle = (tile.minLon + tile.maxLon) / 2
         return tree.subdivisions.compactMap { division -> DrawnSpot? in
             guard division.level == 0, division.dataBytes > 0 else { return nil }
-            var box = division.box
             // A tile across 180 deg states its east edge past 180; its subdivisions do not.
-            let turn = ((middle - (box.minLon + box.maxLon) / 2) / 360).rounded() * 360
-            box.minLon += turn
-            box.maxLon += turn
+            let box = division.box.turned(toward: middle)
             let cut = BBox(
                 minLon: max(box.minLon, tile.minLon),
                 minLat: max(box.minLat, tile.minLat),

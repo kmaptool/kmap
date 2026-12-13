@@ -16,7 +16,7 @@ final class RecoverScreen: Screen {
     var offering: Question<[Region]>?
     /// True once no more ground can be had: the run takes what there is.
     var anyGround = false
-    var asking: Question<Route?>?
+    var asking: Question<Route>?
     var downloader: Downloader?
     private var runner: ProcessRunner?
     var fetching = ""
@@ -71,12 +71,7 @@ final class RecoverScreen: Screen {
             return .none
         }
         if let (answer, leaving) = asking.take(key) {
-            guard answer == .confirmed else { return .none }
-            guard let leaving else {
-                save(ctx)
-                return .none
-            }
-            return leaving
+            return answer == .confirmed ? leaving : .none
         }
         let unsaved = phase == .done && recovered && !saved
         switch (phase, key) {
@@ -89,7 +84,7 @@ final class RecoverScreen: Screen {
         case (.running, .esc), (.downloading, .esc):
             cancel()
         case (.done, .enter) where unsaved:
-            asking = RecoverQuestions.overwrite(typ)
+            save()
         case (_, .ctrl("c")):
             if phase == .running || phase == .downloading { cancel(); return .none }
             if unsaved { asking = RecoverQuestions.leave(.quit); return .none }
@@ -254,12 +249,15 @@ final class RecoverScreen: Screen {
         }
     }
 
-    private func save(_ ctx: AppContext) {
+    private func save() {
+        func name(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }
         do {
-            try TypLibrary.save(report?.style ?? "", to: typ)
-            if let stale = TypLibrary.sheet(of: typ) { FileTools.removeIfPresent(stale) }
+            let written = try RecoveredStyles().save(report?.style ?? "", to: typ)
             saved = true
-            message = t("%@ now draws this map's look", typ.deletingPathExtension().lastPathComponent)
+            message =
+                written == typ
+                ? t("the look of this map is saved in %@", name(typ))
+                : t("%@ has changes and is kept; the recovered style is saved as %@", name(typ), name(written))
         } catch {
             message = error.localizedDescription
             messageIsError = true

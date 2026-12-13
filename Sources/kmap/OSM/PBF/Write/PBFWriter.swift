@@ -44,6 +44,7 @@ final class PBFWriter {
     }
 
     init(to url: URL) throws {
+        try FileTools.refuseFolder(at: url)
         self.url = url
         // A name of its own: a writer let go late takes only its own file with it.
         partial = url.deletingLastPathComponent()

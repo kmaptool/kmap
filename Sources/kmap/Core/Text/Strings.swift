@@ -54,6 +54,7 @@ enum Strings {
         "the downloaded archive holds no java": "в загруженном архиве нет java",
         "%@ is already installed": "%@ уже установлен",
         "%@ is back as it was imported": "%@ вернулся к тому, что было при импорте",
+        "%@ is a folder — name a file in it": "%@ — это папка, нужно указать файл в ней",
         "%@ is neither a TYP nor a Garmin .img": "%@ — это ни TYP, ни Garmin .img",
         "%@ is not a #RRGGBB colour": "%@ — не цвет вида #RRGGBB",
         "%@ is a folder of your own, which kmap does not replace: rename it":
@@ -258,8 +259,10 @@ enum Strings {
         "builds go on with %1$@, which you named": "сборки продолжатся на %1$@: её указали вы",
         "a build or a patch rebuild is using these tools — try again once it ends":
             "эти инструменты заняты сборкой или пересборкой патча — повторите, когда она закончится",
-        "kmap cannot write in the work folder %@ — pick another in Settings or with --work":
-            "kmap не может писать в рабочую папку %@ — выберите другую в настройках или через --work",
+        "the output folder %@ is not writable — choose another in Settings or with --out":
+            "папка вывода %@ недоступна для записи — выберите другую в настройках или через --out",
+        "the work folder %@ is not writable — choose another in Settings or with --work":
+            "рабочая папка %@ недоступна для записи — выберите другую в настройках или через --work",
         "the coverage map could not be read, so which archives this needs is not known":
             "карту покрытия прочитать не удалось, поэтому неизвестно, какие архивы необходимы",
         "no archive covers this ground": "эту территорию не покрывает ни один архив",
@@ -301,8 +304,8 @@ enum Strings {
         "TYP not readable": "TYP не удалось прочитать",
         "The copy kept at import is not touched, so this can be done again.":
             "Сохранённый при импорте оригинал остаётся без изменений, так что это можно повторить.",
-        "The copy stays on this machine. kmap does not publish it and does not send it anywhere; what is done with it afterwards is yours to answer for.":
-            "Копия остаётся на этой машине: kmap её не публикует и никуда не отправляет; за то, что будет с ней дальше, отвечаете вы.",
+        "The copy stays on this machine. kmap does not publish it and does not send it anywhere; responsibility for any further use of it rests with the user.":
+            "Копия остаётся на этой машине: kmap её не публикует и никуда не отправляет; ответственность за дальнейшее использование лежит на пользователе.",
         "The region, the family id and the output folder. The region and the family id are set per map — the device hides maps that share a family id. The folder is set once, in Settings.":
             "Регион, family id и папка вывода. Регион и family id у каждой карты свои — карты с одинаковым family id прибор скрывает. Папка задаётся один раз в настройках.",
         "This TYP is compiled. Its identity reads fine, but its sections cannot be opened yet: mkgmap compiles source into a TYP and offers no way back, so decoding one is work kmap has to do itself. Until then the file can still be built with — it is simply not editable here.":
@@ -487,8 +490,6 @@ enum Strings {
         "The look read from this map is not saved: leaving drops it, and reading it again takes as long.":
             "Прочитанный с карты вид не сохранён: при выходе он будет потерян, а повторное чтение займёт столько же времени.",
         "leave": "выйти",
-        "%@ will be rewritten with this map's look. Everything changed in it since, and its reassignment list, is lost.":
-            "%@ будет переписан видом этой карты. Все изменения, внесённые в него с тех пор, и список переназначений будут потеряны.",
         "leave without saving": "выйти без сохранения",
         "stay": "остаться",
         "choose the zoom levels": "выбрать уровни масштаба",
@@ -683,7 +684,11 @@ enum Strings {
         "Nothing to save: this map carries no look to take.":
             "Сохранять нечего: в этой карте нет оформления, которое можно перенести.",
         "recovered": "восстановленный",
-        "%@ now draws this map's look": "%@ теперь рисует оформление этой карты",
+        "the look of this map is saved in %@": "оформление этой карты сохранено в %@",
+        "%@ has changes and is kept; the recovered style is saved as %@":
+            "%@ изменён и оставлен как есть; восстановленный стиль сохранён как %@",
+        "%@ has changes and is kept; the recovered style is saved as a new style":
+            "%@ изменён и оставлен как есть; восстановленный стиль сохранён как новый",
         "nothing identified": "ничего не опознано",
         "draws several things": "рисует разное",
         "no rule for it": "правила нет",
@@ -817,7 +822,7 @@ enum Strings {
             "для %@ горизонтали не построены — источник высот может его не покрывать",
         "no contours": "без горизонталей",
         "no drawing": "рисунка нет",
-        "nothing here answers to \"%@\"": "по запросу «%@» здесь ничего не найдено",
+        "nothing found for \"%@\"": "по запросу «%@» ничего не найдено",
         "no maps built yet": "карт пока не собрано",
         "the rule set is not unpacked yet — build a map once, then come back":
             "набор правил ещё не распакован — соберите карту один раз и вернитесь",

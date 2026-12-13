@@ -1,7 +1,6 @@
 import Foundation
 
 extension BuildRecipe {
-    /// The choices this recipe is carrying, lifted out of it.
     var choices: BuildChoices {
         BuildChoices(
             styleID: style.id,
@@ -34,15 +33,10 @@ extension BuildRecipe {
         )
     }
 
-    /// Lays a set of choices over the recipe, leaving what belongs to this map alone: the
-    /// regions, the family id, the output folder and the tile count.
-    ///
+    /// The regions, the family id, the output folder and the tile count stay.
     /// - Parameters:
-    ///   - style: nil while the named style is still being searched for, in which case the
-    ///     current style stays.
-    ///   - regionCodePage: used when the profile leaves the code page open.
-    ///   - plans: the zoom plans to resolve `zoomPlanID` against, passed in so the recipe
-    ///     never reads settings itself.
+    ///   - style: nil while the named style is being searched for; the current style stays.
+    ///   - regionCodePage: for a profile with the code page left open.
     mutating func apply(
         _ choices: BuildChoices,
         style: MapStyle?,
@@ -55,11 +49,8 @@ extension BuildRecipe {
         demLayer = choices.demLayer
         fixSummits = choices.fixSummits
         demSources = CopernicusDEM.canonicalSourceList(choices.demSources)
-        levels = LevelsProfile.all.first { $0.id == choices.levelsID } ?? .smooth
-        // A deleted plan, or one made for another ladder, falls back to the built-in.
-        zoomPlan =
-            plans.first { $0.id == choices.zoomPlanID && $0.levelsID == levels.id }
-            ?? ZoomPlan.builtin(forLevels: levels.id)
+        levels = choices.levels
+        zoomPlan = choices.zoomPlan(among: plans)
         nameTagList =
             LabelLanguage.all
             .first { $0.id == choices.labelLanguageID }?.tagList ?? ""
@@ -81,9 +72,8 @@ extension BuildRecipe {
         landOverlap = min(BuildChoices.sane(choices.landOverlap), shapeOverlap)
     }
 
-    /// Whether the recipe still matches a profile. A code page of 0 counts as the region's
-    /// own, and the style is compared by the id asked for, which differs from the id in use
-    /// while a borrowed TYP is still being located.
+    /// A code page of 0 counts as the region's own. The style is compared by the id asked for,
+    /// which differs from the id in use while a borrowed TYP is being located.
     func matches(_ choices: BuildChoices, regionCodePage: Int, askedStyleID: String) -> Bool {
         var mine = self.choices
         mine.styleID = askedStyleID

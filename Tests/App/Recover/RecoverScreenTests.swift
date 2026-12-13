@@ -67,9 +67,32 @@ final class RecoverScreenTests: XCTestCase {
         XCTAssertNil(screen.offering)
         XCTAssertEqual(screen.phase, .done)
         XCTAssertTrue(screen.recovered)
-        // Saved as any other result: Enter asks about the overwrite.
-        _ = screen.handle(.enter, ctx: ctx)
-        XCTAssertNotNil(screen.asking)
+    }
+
+    func testASavedStyleIsNamedAndAnEditedOneIsKept() async throws {
+        let typ = try TypLibrary.create(named: "recover-\(UUID().uuidString)"), ctx = AppContext()
+        let name = typ.deletingPathExtension().lastPathComponent, before = try Data(contentsOf: typ)
+        addTeardownBlock {
+            for url in TypLibrary.contents() where url.lastPathComponent.hasPrefix(name) {
+                FileTools.removeIfPresent(url)
+            }
+        }
+        func saved() -> RecoverScreen {
+            let screen = RecoverScreen(img: URL(fileURLWithPath: "/tmp/x.img"), typ: typ)
+            screen.report = report(share: 0.4)
+            screen.phase = .done
+            _ = screen.handle(.enter, ctx: ctx)
+            return screen
+        }
+        // Started from nothing, so all of it is the user's.
+        let first = saved()
+        XCTAssertTrue(first.saved)
+        XCTAssertNil(first.asking)
+        let kept = t("%@ has changes and is kept; the recovered style is saved as %@", name, name + "-2")
+        XCTAssertEqual(first.message, kept)
+        XCTAssertEqual(try Data(contentsOf: typ), before)
+        try FileTools.write("; recovered\n", to: typ)
+        XCTAssertEqual(saved().message, t("the look of this map is saved in %@", name))
     }
 
     func testDecliningTheFirstRegionCancels() async {

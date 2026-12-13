@@ -12,10 +12,14 @@ final class JSONValueTests: XCTestCase {
         XCTAssertEqual(JSONValue.string("/Users/x/map.img").line(), #""/Users/x/map.img""#)
     }
 
+    func testANumberThatIsNoneCostsItselfAlone() {
+        XCTAssertEqual(JSONValue.object(["a": .double(.infinity), "b": 1]).line(), #"{"a":null,"b":1}"#)
+    }
+
     func testAnOptionalBecomesNullRatherThanGoingMissing() {
         XCTAssertEqual(JSONValue.of(nil as String?), .null)
         XCTAssertEqual(JSONValue.of("here"), .string("here"))
-        // JSON has no spelling for it.
+        // JSON has no infinity.
         XCTAssertEqual(JSONValue.of(Double.infinity), .null)
     }
 }

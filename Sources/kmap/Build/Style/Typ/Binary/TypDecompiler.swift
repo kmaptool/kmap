@@ -44,16 +44,24 @@ enum TypDecompiler {
         return out.joined(separator: "\n")
     }
 
+    /// The origin `source` named in this line of its header.
+    static func origin(inHeaderLine line: String) -> String? {
+        guard line.hasPrefix(originPrefix), line.hasSuffix(".") else { return nil }
+        return String(line.dropFirst(originPrefix.count).dropLast())
+    }
+
     // MARK: The parts that are not elements
+
+    private static let originPrefix = "; Decompiled by kmap from "
 
     private static func preamble(_ typ: TypBinary, origin: String?) -> [String] {
         // Labels in a page kmap cannot read stay in its bytes, read by the CodePage line.
         var out = TypSource.keptByteForByte(codePage: typ.codePage) ? [] : ["; -*- coding: UTF-8 -*-"]
         out.append("; " + String(repeating: "=", count: 74))
         if let origin {
-            out.append("; Decompiled by kmap from \(origin).")
+            out.append("\(originPrefix)\(origin).")
         } else {
-            out.append("; Decompiled by kmap from a compiled TYP.")
+            out.append("\(originPrefix)a compiled TYP.")
         }
         out.append(contentsOf: [
             ";",

@@ -98,7 +98,7 @@ approaches.
 |---|---|
 | Run `kmap` | |
 | Select a region | Enter a region: `kmap build austria` |
-| Select a profile, enable or disable options for a particular map | `--profile="GPSMap 67"`, and any flags on top |
+| Select a profile, enable or disable options for a particular map | `--profile="GPSMap 67"`, and any options on top |
 | Press **Build** and watch the progress | The same progress, but in the terminal |
 
 Either way, a new map will be saved to `~/kmap`. Just copy it to your device.
@@ -144,7 +144,7 @@ build and leave the saved profile unchanged.
 | 🖥 Interface | ⌨️ Command line |
 |---|---|
 | **Profiles** screen: `n` new, `c` copy, `r` rename, `d` delete, `m` select as current | `kmap profiles new/copy/rename/delete/use <name>` |
-| Edit profile fields on the profile form | `kmap profiles set <name> --interval=25 --no-dem …` provides the same flags as for `kmap build` |
+| Edit profile fields on the profile form | `kmap profiles set <name> --interval=25 --no-dem …` has the same options as `kmap build` |
 | Check profile settings | `kmap profiles` lists all profiles, `kmap profiles show <name>` opens one of them |
 | Select a profile from the top bar of the build form | `kmap build … --profile="GPSMap 67"` |
 
@@ -324,9 +324,9 @@ Detailed information for each command can be found in sections below or by runni
 
 </details>
 
-### Flags for every command
+### Options for every command
 
-| Flag | Description |
+| Option | Description |
 |---|---|
 | `--json` | one JSON object per line on stdout for driving kmap from another program, see [For developers](#for-developers) |
 | `--verbose` | shows details that usually goes only to the log file |
@@ -343,11 +343,11 @@ kmap regions [id|query]       no argument — the continents; a region's id open
 kmap build <region-id>        builds a map; several ids joined with + become one seamless map
 kmap styles                   lists available styles
 kmap profiles                 lists the profiles for --profile
-kmap profiles show <name>     everything a profile holds
+kmap profiles show <name>     all options of a profile
 kmap profiles new <name> [build options]
                               creates a profile; the options are `kmap build`'s own
 kmap profiles set <name> [build options]
-                              changes what a profile contains, the same flags
+                              changes a profile, with the same options
 kmap profiles copy <name> <new-name>
 kmap profiles rename <name> <new-name>
 kmap profiles delete <name>   the last one stays, the build form needs one
@@ -357,18 +357,18 @@ kmap hideable [filter]        lists what --hide can remove from the map
 
 ### Build options
 
-A command-line build does only what it is told: anything not switched on is off.
-`--profile` enables everything stored in a saved profile, while a flag overrides
+A command-line build uses only the options given: everything else is off.
+`--profile` enables everything stored in a saved profile, while an option overrides
 one specific setting. An unknown value, such as a style that doesn't exist or a number out
 of range, stops the build instead of silently replacing it with a default value.
 
 <details>
-<summary><b>Every build flag</b>. Click to unfold</summary>
+<summary><b>Every build option</b>. Click to unfold</summary>
 
-| Flag | Description |
+| Option | Description |
 |------|--------------|
 | `--profile=<name>` | starts from this profile's settings. Read-only: no build ever changes a profile |
-| `--style=<id>` | style id, from `kmap styles`. Without it your device uses its built-in colors |
+| `--style=<id>` | style id, from `kmap styles`. Without it your device uses its built-in colours |
 | `--contours`, `--no-contours` | contour lines |
 | `--interval=<metres>` | contour interval |
 | `--dem`, `--no-dem` | the DEM layer — shaded relief and the elevation profile |
@@ -376,7 +376,7 @@ of range, stops the build instead of silently replacing it with a default value.
 | `--sources=<list>` | elevation sources, tried in order — each fills only what the ones before it lack. Default `copernicus1,copernicus3` (global); also `view1,view3` (Viewfinder), `fabdem1`, `gedtm1` — see [Elevation sources](#elevation-sources) |
 | `--levels=<plan>` | how many zoom levels the map has: `standard` or `smooth` |
 | `--labels=<language>` | which OSM name tag to label with: `local`, `ru` or `en` |
-| `--code-page=<n>` | which alphabet the map keeps, a number or `auto` — see *Good to know* |
+| `--code-page=<n>` | code page of the map, a number or `auto` — see *Good to know* |
 | `--family-id=<n>` | Garmin family id; two maps with the same id hide each other |
 | `--map-name=<text>` | map name on the device and in file names: up to 30 Latin letters, digits, spaces and `- _ . , ' ( ) & + !`. Default `kmap` |
 | `--route`, `--no-route` | routing data |
@@ -387,7 +387,7 @@ of range, stops the build instead of silently replacing it with a default value.
 | `--house-numbers`, `--no-house-numbers` | house numbers in the address index |
 | `--sea`, `--no-sea` | generated coastlines |
 | `--zoom-plan=<name>` | which zoom level each kind of feature appears at, from a plan made in the interface |
-| `--descriptions[=CARRIER]` | carries OSM `description` texts into the object card: `phone`, `street`, `region`, `postcode`, `in-name`, or `off` |
+| `--descriptions[=CARRIER]` | field of the object card for OSM `description` texts: `phone`, `street`, `region`, `postcode`, `in-name`, or `off` |
 | `--custom-pois`, `--no-custom-pois` | also write a `.gpi` with everything that has a description |
 | `--hide=a,b,c` | leaves features off the map — benches, phones, power lines… ids from `kmap hideable` |
 | `--theme=<scheme>` | which of the style's two colour schemes to pack: `all`, `day` or `night` |
@@ -409,10 +409,11 @@ of range, stops the build instead of silently replacing it with a default value.
 ### Looking inside a finished map
 
 ```text
-kmap verify <img>             checks a built map before copying it to the device
+kmap verify [<img>…]          checks built maps before copying them to the device;
+                              without a path, every map in the output folder
 kmap coverage <img> [--step 0.25] [--quiet]
-                              whether its tiles cover the ground they claim
-kmap typinfo <img>            what kmap can see inside a Garmin .img
+                              the holes between the tiles of a map
+kmap typinfo <img>            the sub-files, zoom levels and TYP of a Garmin .img
 kmap typdump <typ|img> [--polygons] [--lines] [--points] [--draw-order] [--all] [--type=0xNN]
                               decodes a TYP: colours, patterns, labels, draw order
 kmap typgen <palette.txt> [--fid=N] [--out=FILE]
@@ -421,18 +422,19 @@ kmap extract-typ <img> [--out=DIR] [--force]
                               pulls the TYP out of a map so you can reuse or edit it
 kmap recover <map.img> [--extract=FILE.pbf]… [--more] [--out=STYLE.txt]
              [--attach] [--sheet=FILE]
-                              reads a third-party map against OSM data and write its look
-                              back out as a style of kmap's own — its pictures on kmap's
-                              numbers. --out writes the style, --attach puts it in the
-                              TYP library, --sheet writes the reassignment list. Without
-                              --extract it reads the cached extracts, and downloads regions
-                              while they hold too little of the map. --more goes on to
-                              download the regions that may settle the codes still
-                              unsettled: a better style, a longer run
+                              recovers the style of a third-party map from OSM data: the
+                              icons and patterns of the map are assigned to the type codes
+                              of kmap. --out writes the style, --attach adds it to the TYP
+                              library (as a new style if the style there was edited),
+                              --sheet writes the reassignment list. Without --extract the
+                              cached extracts are read, and regions are downloaded if the
+                              extracts cover too little of the map. With --more the
+                              regions that may identify the remaining codes are downloaded
+                              too: the style is more exact, the run is longer
 kmap recover-check <original.img> <rebuilt.img> [--extract=FILE.pbf]…
                               compares two maps tag by tag — the full test of a
                               recovery, every meaning before and after
-kmap img-elements <map.img> --out <dump.bin> [--ground a,b,c,d]… [--extended]
+kmap img-elements <map.img> --out <dump.bin> [--ground S,W,N,E]… [--extended]
                  [--coarse] [--res=N]
                               dumps a map's drawn elements, the ground `recover` reads;
                               --coarse reads the zoomed-out levels, --res=N whatever
@@ -444,21 +446,24 @@ kmap img-elements <map.img> --out <dump.bin> [--ground a,b,c,d]… [--extended]
 <details>
 <summary>For scripting and the curious: each command runs one step on its own.</summary>
 
+`split`, `contours`, `repair-roads`, `burn-peaks`, `make-gpi` and `osm-scan` print all their options when run
+without arguments.
+
 ```text
-kmap split <extract.osm.pbf> --output-dir <dir> [--mapid N]
+kmap split <extract.osm.pbf>… --output-dir <dir> [--mapid N]
                               cut an extract into map tiles
 kmap contours <tile.hgt> [--step 20] [--out <file.pbf>] [--clip S,W,N,E]
                               trace one elevation tile; tracer diagnostics:
                               --raw --no-split --flatness D --dump-paths F
                               --deviation --collinear --lengths --per-level
 kmap repair-roads <in.osm.pbf> <out.osm.pbf> [--sources=<list>]
-                              the road-repair pass on its own; with --sources it
-                              reads the ground as a build naming them does
+                              the road-repair pass on its own; with --sources the
+                              elevation data are the same as in a build with them
 kmap burn-peaks --pbf <extract> --hgt-dir <dir> --out <dir>
                               raise summits in the elevation tiles to their OSM height
 kmap make-gpi <extract> <out.gpi>
                               the Custom POI file on its own
-kmap osm-scan <file.osm.pbf>  count what an extract holds
+kmap osm-scan <file.osm.pbf>  count the contents of an extract
 kmap fetch-dem <area> [--source view1|view3]
                               fetch elevation tiles without building anything
 kmap dem-cost <region>[+<region>…] [--sources=<list>]
@@ -482,7 +487,7 @@ kmap embed-assets [--assets DIR] [--out FILE]
 between tiles appear as thin, light-colored lines. kmap includes a small patch for mkgmap
 that allows tiles to draw slightly beyond their frames (`--overlap`, `--land-overlap`),
 causing the seams to disappear. Install it once from the Toolchain screen or with `kmap
-install`; without it those flags do nothing and the map is simply built in the ordinary
+install`; without it those options do nothing and the map is simply built in the ordinary
 way.
 
 **Line drawing order.** A Garmin device draws lines in the order they are stored in the
@@ -626,7 +631,8 @@ story, in one shape.
 `seq` — a counter from 1 with no gaps (a skipped number means a lost line), `at` — a
 timestamp in RFC 3339, UTC. The opening `start` line carries `schema`, the contract
 version. New fields may appear in any release and a reader should ignore what it does not
-know; `schema` is raised only when a field changes meaning or goes away.
+know; `schema` is raised only when a field changes meaning or goes away. An unknown value
+is `null`.
 
 | `event` | When | Fields |
 |---|---|---|
@@ -653,7 +659,7 @@ of `{name, path, bytes}` — the files to copy to the device), `stages` (per sta
 region, or `null`) and `regions` with `id`, `name`, `parent`, `downloadable`,
 `subRegions`, `boxes`; to walk the whole tree, open every region with `subRegions > 0`.
 For `styles`: `styles` with `id`, `name`, `origin`, `familyID`. For `profiles`: `profiles`
-with `id`, `name`, `current`, `choices` — the same set the flags accept. For `doctor`:
+with `id`, `name`, `current`, `choices` — the same set as the options. For `doctor`:
 `ready` and `tools` with `id`, `ready`, `installable`, `path`. For `verify` and
 `coverage`: a report per map. The easiest way to see the exact shape of any command is to
 run it once with `--json`.

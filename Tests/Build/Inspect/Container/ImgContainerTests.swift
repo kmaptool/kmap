@@ -2,8 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A Garmin `.img` from the inside: a header, a directory of 512-byte entries, and subfiles
-/// scattered across the blocks their entries name.
 final class ImgContainerTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -88,7 +86,7 @@ final class ImgContainerTests: XCTestCase {
     }
 
     func testAContainerCutShortIsNotWhole() throws {
-        // mkgmap swallows a full disk on its last write and leaves the file like this.
+        // As after a full disk on the last write, which mkgmap does not report.
         let url = try container([
             ("63240001", "TRE", headed("TRE", count: 700)),
             ("63240001", "RGN", headed("RGN", count: 1300))
@@ -109,8 +107,7 @@ final class ImgContainerTests: XCTestCase {
         XCTAssertTrue(ImgContainer.isWhole(url, headers: false))
     }
 
-    /// mkgmap writes the directory's own entry last: without it the directory may have stopped
-    /// short.
+    /// mkgmap writes that entry last.
     func testADirectoryWithoutItsOwnEntryIsNotWhole() throws {
         let url = try container([("63240001", "TRE", headed("TRE", count: 700))])
         var bytes = [UInt8](try Data(contentsOf: url))
@@ -142,8 +139,8 @@ final class ImgContainerTests: XCTestCase {
         let url = try container([("63240001", "TRE", [UInt8](repeating: 0, count: 100))])
         XCTAssertNil(ImgContainer.typSubFile(in: url))
         XCTAssertNil(ImgContainer.typIdentity(in: url))
-        XCTAssertFalse(
-            ImgContainer.extractTYP(
+        XCTAssertThrowsError(
+            try ImgContainer.extractTYP(
                 from: url,
                 to: directory.appendingPathComponent("a.typ")
             )
@@ -151,14 +148,14 @@ final class ImgContainerTests: XCTestCase {
     }
 
     func testSomethingCalledTYPThatIsNotOneIsNotIdentified() throws {
-        // The extension is only a claim; the "GARMIN TYP" mark inside decides.
+        // No `GARMIN TYP` mark inside.
         let url = try container([("MAKEGMAP", "TYP", [UInt8](repeating: 0x41, count: 0x40))])
         XCTAssertNotNil(ImgContainer.typSubFile(in: url))
         XCTAssertNil(ImgContainer.typIdentity(in: url))
     }
 
     func testAStyleWithNoFamilyIsNotIdentifiedEither() throws {
-        // Family 0 would collide with everything on the device.
+        // Family 0 is none.
         let url = try container([("MAKEGMAP", "TYP", typBody(family: 0, product: 1))])
         XCTAssertNil(ImgContainer.typIdentity(in: url))
     }
@@ -173,7 +170,7 @@ final class ImgContainerTests: XCTestCase {
         let url = try container([("MAPSTYLE", "TYP", body)])
         let typ = try XCTUnwrap(ImgContainer.typ(in: url))
         let out = directory.appendingPathComponent("style.typ")
-        XCTAssertTrue(ImgContainer.extractTYP(from: url, to: out))
+        XCTAssertNoThrow(try ImgContainer.extractTYP(from: url, to: out))
         let extracted = try TypBinary.read(out)
         XCTAssertEqual(typ.familyID, 0x2A)
         XCTAssertEqual(typ.familyID, extracted.familyID)
@@ -186,11 +183,23 @@ final class ImgContainerTests: XCTestCase {
         XCTAssertNil(ImgContainer.typ(in: try container([("MAKEGMAP", "TYP", [UInt8](repeating: 0x41, count: 0x80))])))
     }
 
+    func testAnUnreadableStyleIsToldFromNone() throws {
+        XCTAssertNil(
+            try ImgContainer.decodedTyp(in: container([("63240001", "TRE", [UInt8](repeating: 0, count: 100))]))
+        )
+        let damaged = try container([("MAKEGMAP", "TYP", [UInt8](repeating: 0x41, count: 0x80))])
+        XCTAssertThrowsError(try ImgContainer.decodedTyp(in: damaged)) {
+            XCTAssertEqual(ErrorWords.of($0), t("not a TYP file — the GARMIN TYP signature is missing"))
+        }
+        let nameless = try container([("MAPSTYLE", "TYP", typBody(family: 0, product: 1, extra: 2000))])
+        XCTAssertEqual(try ImgContainer.decodedTyp(in: nameless)?.familyID, 0)
+    }
+
     func testExtractingWritesTheStyleOutWholeAndCreatesTheFolderForIt() throws {
         let body = typBody(family: 6324, product: 1, extra: 2000)
         let url = try container([("MAPSTYLE", "TYP", body)])
         let out = directory.appendingPathComponent("styles/borrowed/style.typ")
-        XCTAssertTrue(ImgContainer.extractTYP(from: url, to: out))
+        XCTAssertNoThrow(try ImgContainer.extractTYP(from: url, to: out))
         XCTAssertEqual([UInt8](try Data(contentsOf: out)), body)
     }
 

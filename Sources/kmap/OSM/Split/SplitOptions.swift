@@ -45,11 +45,22 @@ struct SplitOptions {
         }
     }
 
-    /// Whether so many tiles can be split into and numbered: a map has 8 digits for its number.
+    /// A map has 8 digits for its number, and no tile may land on an extract.
     func check(tiles count: Int) throws {
         guard count <= AreaNames.mostAreas else {
             throw SplitTrouble.tooManyAreas(count, most: AreaNames.mostAreas)
         }
         guard mapID > 0, mapID <= Self.mostMapID - (count - 1) else { throw SplitTrouble.noNumbers(from: mapID) }
+        for input in inputs where isTile(input, of: count) {
+            throw SplitTrouble.tileOverInput(input.lastPathComponent)
+        }
+    }
+
+    private func isTile(_ input: URL, of count: Int) -> Bool {
+        let folder = FileTools.resolvingLinks(input).deletingLastPathComponent()
+        return folder.sameFile(as: outputDirectory)
+            && (mapID..<mapID + count).contains {
+                outputDirectory.appendingPathComponent(SplitTile.fileName("\($0)")).sameFile(as: input)
+            }
     }
 }

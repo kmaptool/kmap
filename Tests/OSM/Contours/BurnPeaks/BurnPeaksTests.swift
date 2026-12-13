@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Burning OSM summit heights into the .hgt tiles a build is about to contour.
-///
-/// A cell straddling a cliff averages the top of the face with the bottom, so a cliff-top
-/// summit reads low; raising that one cell to the tagged height corrects it, within limits.
+/// A cell across a cliff is the average of its top and bottom, so a summit at the edge is too low.
 final class BurnPeaksTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
     private let side = 3601
@@ -64,16 +61,16 @@ final class BurnPeaksTests: XCTestCase {
         XCTAssertEqual(BurnPeaks.metres("5000 feet"), 1524)
         XCTAssertEqual(BurnPeaks.metres("5000ft"), 1524)
         XCTAssertEqual(BurnPeaks.metres("14,505 ft")!, 4421.124, accuracy: 1e-9)
-        // `ele:ft` carries no unit of its own.
+        // The value of `ele:ft` has no unit.
         XCTAssertEqual(BurnPeaks.metres(feet: "14505")!, 4421.124, accuracy: 1e-9)
         XCTAssertEqual(BurnPeaks.metres(feet: "14,505")!, 4421.124, accuracy: 1e-9)
         XCTAssertNil(BurnPeaks.metres(feet: "high"))
     }
 
-    /// An American mapper's comma groups thousands; a European one's is the decimal point.
+    /// A comma groups thousands in America and is the decimal point in Europe.
     func testACommaIsReadTheWayTheMapperMeantIt() {
         XCTAssertEqual(BurnPeaks.metres("1,527"), 1527)
-        // Too high for metres, so feet: Whitney, as an American mapper writes it.
+        // Too high for metres, so feet: Mount Whitney.
         XCTAssertEqual(BurnPeaks.metres("14,505")!, 4421.124, accuracy: 1e-9)
         XCTAssertEqual(BurnPeaks.metres("1,527.4"), 1527.4)
         XCTAssertEqual(BurnPeaks.metres("1527,4"), 1527.4)
@@ -98,7 +95,6 @@ final class BurnPeaksTests: XCTestCase {
 
     // MARK: Burning
 
-    /// A tile of flat ground at one height.
     private func tile(_ name: String, height: Int16 = 1000) throws -> URL {
         try HGTFixture.constant(height, at: directory.appendingPathComponent(name))
     }
@@ -143,8 +139,7 @@ final class BurnPeaksTests: XCTestCase {
         ).run()
     }
 
-    /// A summit on the 2nd row of N44 rings the row it shares with N45: that side is
-    /// raised as well, or the 2 tiles' contours would disagree along the edge.
+    /// Raised in 1 tile only, the contours of the 2 tiles would not meet at the edge.
     func testASummitByTheEdgeRaisesTheNeighboursSideToo() throws {
         let hgt = directory.appendingPathComponent("hgt")
         try FileManager.default.createDirectory(at: hgt, withIntermediateDirectories: true)
@@ -175,8 +170,7 @@ final class BurnPeaksTests: XCTestCase {
         XCTAssertEqual(try sample(east, centre, 1), 1000, "past the ring")
     }
 
-    /// A coastal summit raises the land around it, never the sea beside it; one whose own
-    /// cell is the sea is misplaced, and raises nothing.
+    /// A summit on a sea cell is misplaced and raises nothing.
     func testTheSeaIsNeverRaised() throws {
         let hgt = directory.appendingPathComponent("hgt")
         try FileManager.default.createDirectory(at: hgt, withIntermediateDirectories: true)
@@ -204,7 +198,7 @@ final class BurnPeaksTests: XCTestCase {
         XCTAssertEqual(wet.raised, 0)
     }
 
-    /// Land below the sea, as by the Caspian, is ground like any: a summit raises it.
+    /// As by the Caspian.
     func testLandBelowTheSeaIsRaised() throws {
         let hgt = directory.appendingPathComponent("hgt")
         try FileManager.default.createDirectory(at: hgt, withIntermediateDirectories: true)
@@ -233,7 +227,7 @@ final class BurnPeaksTests: XCTestCase {
 
     // MARK: The ring
 
-    /// A peak at 44.5, 33.5 lands on this row and column of N44E033.
+    /// The row and column of 44.5, 33.5 in N44E033.
     private let centre = 1800
 
     private func sample(_ url: URL, _ row: Int, _ column: Int) throws -> Int16 {
@@ -242,7 +236,7 @@ final class BurnPeaksTests: XCTestCase {
         return Int16(bitPattern: UInt16(data[at]) << 8 | UInt16(data[at + 1]))
     }
 
-    /// Burns into a tile of the caller's making; returns the written tile.
+    /// Returns the written tile.
     private func burn(
         onto make: (URL) throws -> Void,
         _ peaks: [(lat: Double, lon: Double, ele: String, name: String)],
@@ -258,7 +252,7 @@ final class BurnPeaksTests: XCTestCase {
     }
 
     func testTheRingAroundTheSummitIsRaisedWithIt() throws {
-        // Every cell the receiver's interpolation can read carries ele.
+        // All the cells the receiver interpolates from.
         let (_, tile) = try burn(
             onto: { try HGTFixture.constant(1000, at: $0.appendingPathComponent("N44E033.hgt")) },
             [(44.5, 33.5, "1040", "Peak")]
@@ -273,7 +267,7 @@ final class BurnPeaksTests: XCTestCase {
     }
 
     func testACliffBesideTheSummitIsLiftedToIt() throws {
-        // The cell down the face is what drags the reading at the edge low.
+        // The cell below the cliff lowers the interpolated height at the edge.
         let (report, tile) = try burn(
             onto: { hgt in
                 try HGTFixture.rows(at: hgt.appendingPathComponent("N44E033.hgt")) { _ in
@@ -322,7 +316,6 @@ final class BurnPeaksTests: XCTestCase {
     }
 
     func testSummitsFromEveryExtractAreBurned() throws {
-        // A build of several regions has an extract per region.
         let first = try extract([(44.5, 33.5, "1040", "Here")])
         let more = directory.appendingPathComponent("more.osm.pbf")
         let writer = try PBFWriter(to: more)
@@ -378,7 +371,7 @@ final class BurnPeaksTests: XCTestCase {
     }
 
     func testASummitThatDisagreesWithTheTerrainIsRefused() throws {
-        // A gain past the tolerance reads as a mistagged height, not as a correction.
+        // A rise past the tolerance is taken for a wrong tag.
         let report = try burn([(44.5, 33.5, "1200", "Wrong")], tileName: "N44E033.hgt")
         XCTAssertEqual(report.raised, 0)
         XCTAssertEqual(report.rejected.count, 1)
@@ -419,7 +412,6 @@ final class BurnPeaksTests: XCTestCase {
         XCTAssertEqual(report.peaks, 0)
     }
 
-    /// A summit carrying only `ele:ft` is burned at the metres those feet make.
     func testASummitWithOnlyFeetIsBurnedInMetres() throws {
         let hgt = directory.appendingPathComponent("hgt")
         try FileManager.default.createDirectory(at: hgt, withIntermediateDirectories: true)
@@ -434,7 +426,7 @@ final class BurnPeaksTests: XCTestCase {
                 lon: -110.5,
                 tags: [("natural", "peak"), ("ele:ft", "3400")]
             ),
-            // `ele` wins where both are given, whatever `ele:ft` says.
+            // `ele` has priority over `ele:ft`.
             PBFWriter.Node(
                 id: 2,
                 lat: 44.6,
@@ -450,7 +442,7 @@ final class BurnPeaksTests: XCTestCase {
         ).run()
         XCTAssertEqual(report.peaks, 2)
         XCTAssertEqual(report.raised, 2)
-        // 3400 ft is 1036.32 m, and 1010 m is 1010: the cells rose by these.
+        // Over the 1000 m of the tile: 3400 ft is 1036.32 m, and `ele` is 1010 m.
         XCTAssertEqual(report.gains.sorted(), [10, 36])
     }
 
@@ -484,8 +476,21 @@ final class BurnPeaksTests: XCTestCase {
     }
 
     func testHalfAMetreRoundsUpwards() throws {
-        // Half a metre rounds up, not to the nearest even number.
+        // Not to the nearest even number.
         let report = try burn([(44.5, 33.5, "1040.5", "Peak")], tileName: "N44E033.hgt")
         XCTAssertEqual(report.gains, [41])
+    }
+
+    /// Without summits there is no tile, and so no check between tiles.
+    func testAStopIsHeardWhileTheExtractIsRead() throws {
+        let folder = try scratchFolder(), extract = folder.appendingPathComponent("a.osm.pbf")
+        let writer = try PBFWriter(to: extract)
+        writer.header()
+        writer.nodes([PBFWriter.Node(id: 1, lat: 1, lon: 1, tags: [])])
+        try writer.finish()
+        var burn = BurnPeaks(extracts: [extract], hgt: folder, out: folder.appendingPathComponent("out"))
+        XCTAssertNoThrow(try burn.run())
+        burn.shouldStop = { true }
+        XCTAssertThrowsError(try burn.run()) { XCTAssertTrue($0 is CancellationError) }
     }
 }

@@ -1,7 +1,6 @@
 import Foundation
 
-/// What a code shows on a map: a picture of the style's, nothing, or whatever the receiver draws
-/// for a number the style has no section for.
+/// What a code shows: `device` is what the receiver draws for a number without a section.
 enum TagLook: Equatable {
     case picture(XpmBlock)
     case clear

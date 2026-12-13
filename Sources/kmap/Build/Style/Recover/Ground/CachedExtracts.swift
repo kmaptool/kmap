@@ -7,6 +7,9 @@ struct CachedExtracts {
         Paths.pbfCache.appendingPathComponent("\(FileTools.slugify(region.id)).osm.pbf")
     }
 
+    /// Through a link: macOS will not list a folder by its link's path.
+    static var files: [URL] { FileTools.contents(of: FileTools.resolvingLinks(Paths.pbfCache), extension: "pbf") }
+
     static func holds(_ region: Region) -> Bool {
         FileTools.exists(destination(for: region))
     }
@@ -19,8 +22,7 @@ struct CachedExtracts {
             regions[Self.destination(for: region).lastPathComponent] = region
         }
         var out: [(file: URL, ground: Region, known: Bool)] = []
-        // Through a link: macOS will not list a folder by its link's path.
-        for url in FileTools.contents(of: FileTools.resolvingLinks(Paths.pbfCache), extension: "pbf") {
+        for url in Self.files {
             let reader = PBFReader(url: url)
             guard reader.opensAsAnExtract() else { continue }
             if let region = regions[url.lastPathComponent] {

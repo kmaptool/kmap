@@ -62,6 +62,20 @@ final class TileOutputTests: SplitTestCase {
         XCTAssertEqual(wayCounts[11], 1)
     }
 
+    func testAStoppedSplitLeavesTheEarlierTiles() throws {
+        let input = try extract("stop.osm.pbf", nodes: [(1, 100), (2, 3000)])
+        let earlier = path("1.osm.pbf")
+        try FileTools.write("earlier", to: earlier)
+        let output = TileOutput(
+            inputs: SplitInputs([input], shouldStop: { true }),
+            nodes: try placed([input], in: sideBySide),
+            plan: SplitPlan(),
+            log: { _ in }
+        )
+        XCTAssertThrowsError(try output.write(sideBySide, to: directory, mapID: 1))
+        XCTAssertEqual(try String(contentsOf: earlier, encoding: .utf8), "earlier")
+    }
+
     func testAFailedSplitLeavesNoTile() throws {
         let input = try extract("stop.osm.pbf", nodes: [(1, 100), (2, 3000)])
         let out = directory.appendingPathComponent("failed")
@@ -75,7 +89,7 @@ final class TileOutputTests: SplitTestCase {
         XCTAssertThrowsError(try output.write(sideBySide, to: out, mapID: 1)) {
             XCTAssertTrue($0 is CancellationError)
         }
-        // A partial file goes once its writer's queue lets go of it.
+        // A partial file is removed once the queue of its writer is released.
         let left = try FileManager.default.contentsOfDirectory(atPath: out.path)
         XCTAssertEqual(left.filter { $0.hasSuffix(".osm.pbf") }, [])
     }

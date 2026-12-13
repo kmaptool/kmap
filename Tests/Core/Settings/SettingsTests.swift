@@ -21,7 +21,7 @@ final class SettingsTests: XCTestCase {
         written.profiles = [BuildProfile(id: "p1", name: "Garmin", choices: choices)]
         written.lastProfileID = "p1"
 
-        let decoded = SettingsStore.decode(try JSONEncoder().encode(written))
+        let decoded = SettingsFile.decode(try JSONEncoder().encode(written))?.settings
         XCTAssertEqual(decoded?.outputDirectory, "/somewhere/maps")
         XCTAssertEqual(decoded?.javaHeapGB, 12)
         XCTAssertEqual(decoded?.lastProfileID, "p1")
@@ -36,7 +36,7 @@ final class SettingsTests: XCTestCase {
             "outputDirectory": "/old/maps",
             "keepWorkFiles": true
         ])
-        let decoded = try XCTUnwrap(SettingsStore.decode(old))
+        let decoded = try XCTUnwrap(SettingsFile.decode(old)).settings
         XCTAssertEqual(decoded.outputDirectory, "/old/maps")
         XCTAssertTrue(decoded.keepWorkFiles)
         // Everything it does not mention comes from the defaults, not from zero.
@@ -50,14 +50,14 @@ final class SettingsTests: XCTestCase {
     func testAFileWithAnUnknownFieldIsStillRead() throws {
         // Downgrading after a build that stored something this version knows nothing about.
         let ahead = try data(["outputDirectory": "/maps", "somethingFromTheFuture": 7])
-        XCTAssertEqual(SettingsStore.decode(ahead)?.outputDirectory, "/maps")
+        XCTAssertEqual(SettingsFile.decode(ahead)?.settings.outputDirectory, "/maps")
     }
 
     func testRubbishIsRefusedRatherThanReadAsEmptySettings() {
-        XCTAssertNil(SettingsStore.decode(Data("not json at all".utf8)))
-        XCTAssertNil(SettingsStore.decode(Data()))
+        XCTAssertNil(SettingsFile.decode(Data("not json at all".utf8)))
+        XCTAssertNil(SettingsFile.decode(Data()))
         // A JSON array is valid JSON and not a settings file.
-        XCTAssertNil(SettingsStore.decode(Data("[1, 2, 3]".utf8)))
+        XCTAssertNil(SettingsFile.decode(Data("[1, 2, 3]".utf8)))
     }
 
     func testTheFamilyIDsSurviveAReadTheyAreTheOnlyThingThatCannotBeRegenerated() throws {
@@ -65,13 +65,13 @@ final class SettingsTests: XCTestCase {
         // cannot be regenerated from anything else.
         var written = Settings.default
         written.familyIDs = ["continent/region-a": 6300, "continent/region-b": 6301]
-        let decoded = SettingsStore.decode(try JSONEncoder().encode(written))
+        let decoded = SettingsFile.decode(try JSONEncoder().encode(written))?.settings
         XCTAssertEqual(decoded?.familyIDs["continent/region-a"], 6300)
         XCTAssertEqual(decoded?.familyIDs["continent/region-b"], 6301)
 
         // Also through the tolerant path, which is the one an older file takes.
         let partial = try data(["familyIDs": ["continent/region-a": 6300]])
-        XCTAssertEqual(SettingsStore.decode(partial)?.familyIDs["continent/region-a"], 6300)
+        XCTAssertEqual(SettingsFile.decode(partial)?.settings.familyIDs["continent/region-a"], 6300)
     }
 
     // MARK: The tile-size migration
@@ -82,11 +82,11 @@ final class SettingsTests: XCTestCase {
         var stored = Settings.default
         stored.maxNodesPerTile = 3_500_000
         XCTAssertEqual(
-            SettingsStore.migrated(stored).maxNodesPerTile,
+            SettingsFile.migrated(stored).maxNodesPerTile,
             Settings.default.maxNodesPerTile
         )
         XCTAssertEqual(
-            SettingsStore.decode(try JSONEncoder().encode(stored))?.maxNodesPerTile,
+            SettingsFile.decode(try JSONEncoder().encode(stored))?.settings.maxNodesPerTile,
             Settings.default.maxNodesPerTile
         )
     }
@@ -95,15 +95,15 @@ final class SettingsTests: XCTestCase {
         for chosen in [400_000, 800_000, 1_200_000, 1_600_000, 2_400_000, 5_000_000] {
             var stored = Settings.default
             stored.maxNodesPerTile = chosen
-            XCTAssertEqual(SettingsStore.migrated(stored).maxNodesPerTile, chosen)
+            XCTAssertEqual(SettingsFile.migrated(stored).maxNodesPerTile, chosen)
         }
     }
 
     func testMigratingTwiceChangesNothingFurther() {
         var stored = Settings.default
         stored.maxNodesPerTile = 3_500_000
-        let once = SettingsStore.migrated(stored)
-        XCTAssertEqual(SettingsStore.migrated(once).maxNodesPerTile, once.maxNodesPerTile)
+        let once = SettingsFile.migrated(stored)
+        XCTAssertEqual(SettingsFile.migrated(once).maxNodesPerTile, once.maxNodesPerTile)
     }
 
     // MARK: Derived values

@@ -1,20 +1,14 @@
 import Foundation
 
-/// Writes traced contours as a PBF for mkgmap to read.
-///
-/// The tags are the ones the style expects: `contour` and `ele` on every line, and
-/// `contour_ext` saying whether this is one of the heavier lines drawn every 5th or 10th
-/// step.
+/// Traced contours as a PBF for mkgmap. Every line has the tags `contour`, `ele` and
+/// `contour_ext`, the class of its weight.
 enum ContourOutput {
-    /// Objects handed to the writer at a time. It bounds its own blocks, so these only
-    /// decide how much is held in memory before a block is built -- a tile's worth of
-    /// contours is hundreds of thousands of nodes.
+    /// Batches limit the memory: a tile has hundreds of thousands of contour nodes.
     private static let nodesPerBatch = 8_000
     private static let waysPerBatch = 4_000
 
-    /// First ids invented for contour nodes and ways: above OSM's own (about 1.4e10 nodes in
-    /// 2026, growing 1e9 a year) and the passes' (from 2^40, 2^32 a region). A multi-cell
-    /// build gives each cell its own slice.
+    /// Above the ids of OSM (about 1.4e10 nodes in 2026, 1e9 more a year) and of the passes (from
+    /// 2^40, 2^32 a region). Each cell of a build has its own slice.
     static let nodeIDBase: Int64 = 1 << 42
     static let wayIDBase: Int64 = 1 << 42
     static let nodeIDSlice: Int64 = 200_000_000
@@ -26,26 +20,32 @@ enum ContourOutput {
         nodeStart: Int64,
         wayStart: Int64,
         major: Int,
-        medium: Int
+        medium: Int,
+        shouldStop: () -> Bool = { false }
     ) throws -> (nodes: Int, ways: Int) {
-        // Past its slice a cell's ids run into the next cell's, and stop ascending.
+        // Past the slice the ids would repeat those of the next cell.
         let nodeCount = lines.reduce(0) { $0 + $1.points.count }
         guard Int64(nodeCount) <= nodeIDSlice else { throw Trouble.tooManyNodes(nodeCount) }
         guard Int64(lines.count) <= wayIDSlice else { throw Trouble.tooManyLines(lines.count) }
-        // A write that fails leaves no part of itself: the writer lands the file whole.
+        guard !nodeStart.addingReportingOverflow(Int64(nodeCount)).overflow,
+            !wayStart.addingReportingOverflow(Int64(lines.count)).overflow
+        else { throw Trouble.noRoomForIDs }
+        // The writer moves the finished file into place, so a failed write leaves nothing.
         return try writeWhole(
             lines,
             to: url,
             nodeStart: nodeStart,
             wayStart: wayStart,
             major: major,
-            medium: medium
+            medium: medium,
+            shouldStop: shouldStop
         )
     }
 
     enum Trouble: Error, CustomStringConvertible, LocalizedError {
         case tooManyNodes(Int)
         case tooManyLines(Int)
+        case noRoomForIDs
 
         var description: String {
             switch self {
@@ -53,6 +53,8 @@ enum ContourOutput {
                 "\(count) contour points in 1 degree cell, more than its share of ids -- use a wider interval"
             case .tooManyLines(let count):
                 "\(count) contour lines in 1 degree cell, more than its share of ids -- use a wider interval"
+            case .noRoomForIDs:
+                "the ids exceed 64 bits — start them lower"
             }
         }
         var errorDescription: String? { description }
@@ -64,14 +66,14 @@ enum ContourOutput {
         nodeStart: Int64,
         wayStart: Int64,
         major: Int,
-        medium: Int
+        medium: Int,
+        shouldStop: () -> Bool
     ) throws -> (nodes: Int, ways: Int) {
         let writer = try PBFWriter(to: url)
         writer.header()
 
-        // Nodes first and in ascending order, which is what the splitter insists on. Each
-        // line gets its own, even where two contours cross at a saddle: sharing them would
-        // save a few thousand nodes and cost the ability to number them by walking.
+        // Nodes first, in ascending order, as the splitter requires. Each line has its own
+        // nodes, even where 2 lines cross.
         var id = nodeStart
         var nodes: [PBFWriter.Node] = []
         var ways: [PBFWriter.Way] = []
@@ -86,8 +88,7 @@ enum ContourOutput {
                 refs.append(id)
                 id += 1
             }
-            // A closed line ends where it began, and mkgmap wants that said with the same
-            // node rather than two nodes in the same place.
+            // For mkgmap a closed line ends on its first node, not on a second one there.
             if line.closed, refs.count > 2 {
                 nodes.removeLast()
                 refs[refs.count - 1] = refs[0]
@@ -107,8 +108,9 @@ enum ContourOutput {
             wayID += 1
 
             if nodes.count >= Self.nodesPerBatch {
-                // Handed over as a constant: a closure capturing the growing array itself
-                // moves it to the heap, and every append above pays for that.
+                if shouldStop() { throw CancellationError() }
+                // A closure capturing the growing array would move it to the heap and slow
+                // every append.
                 let batch = nodes
                 ContourTiming.measure("hand over") { writer.nodes(batch) }
                 written += nodes.count
@@ -130,8 +132,7 @@ enum ContourOutput {
         return (written, ways.count)
     }
 
-    /// Every tenth line is major, every fifth medium, the rest minor -- which is how the
-    /// style knows to draw one heavier than the next.
+    /// The style draws the 3 classes in different weights.
     static func extra(_ elevation: Int, major: Int, medium: Int) -> String {
         if major > 0, elevation % major == 0 { return "elevation_major" }
         if medium > 0, elevation % medium == 0 { return "elevation_medium" }

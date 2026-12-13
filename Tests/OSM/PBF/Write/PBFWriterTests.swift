@@ -373,6 +373,17 @@ final class PBFWriterTests: XCTestCase {
         XCTAssertEqual(try headerBBoxFields(of: url), corners)
     }
 
+    func testABoundingBoxWithEdgesExactlyOn180Survives() throws {
+        for (west, east) in [(177.1875, 180.0), (-180.0, -177.1875), (-180.0, 180.0)] {
+            let url = path("bbox180.osm.pbf")
+            let writer = try PBFWriter(to: url)
+            writer.header(bbox: (minLat: -18, minLon: west, maxLat: 0, maxLon: east))
+            try writer.finish()
+            let box = try XCTUnwrap(PBFReader(url: url).headerBBox())
+            XCTAssertEqual([box.minLat, box.minLon, box.maxLat, box.maxLon], [-18, west, 0, east])
+        }
+    }
+
     func testFinishCanBeCalledTwiceWithoutHarm() throws {
         let url = path("twice.osm.pbf")
         let writer = try PBFWriter(to: url)

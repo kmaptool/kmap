@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Whether a settings file survives this program being changed.
-///
-/// Two rules: every field that can be read is kept, and a file nothing could read is
-/// never written over.
+/// Every readable field is kept, and an unreadable file is never overwritten.
 final class SettingsSurvivalTests: XCTestCase {
     /// A stored file in an older shape, shortened.
     private let stored = """
@@ -21,7 +18,7 @@ final class SettingsSurvivalTests: XCTestCase {
 
     func testOneUnreadableFieldCostsOnlyThatField() throws {
         let settings = try XCTUnwrap(
-            SettingsStore.decode(Data(stored.utf8)),
+            SettingsFile.decode(Data(stored.utf8))?.settings,
             "the file should still be readable"
         )
         XCTAssertEqual(settings.profiles.map(\.name), ["Handheld", "Edge 1040"])
@@ -29,13 +26,11 @@ final class SettingsSurvivalTests: XCTestCase {
         XCTAssertEqual(settings.defaultStyleID, "typ:borrowed")
         XCTAssertEqual(settings.outputDirectory, "/Users/x/Garmin/kmap")
         XCTAssertEqual(settings.lastProfileID, "A")
-        // The fixture keeps the retired poiZoomSteps key: an unknown key is data to
-        // step over, not a reason to fail.
+        // The unknown key `poiZoomSteps` of the fixture is skipped.
         XCTAssertEqual(settings.profiles.first?.choices.contourInterval, 20)
     }
 
-    /// A shift cannot become a window without a style to measure against, so a plan in
-    /// the older shape comes back with the style's own.
+    /// A shift cannot be converted to a window without a style, so it is dropped.
     func testAPlanWrittenInAnOlderShapeStillReads() throws {
         let plan = try JSONDecoder().decode(
             ZoomPlan.self,
@@ -46,13 +41,12 @@ final class SettingsSurvivalTests: XCTestCase {
         XCTAssertFalse(plan.movesAnything)
     }
 
-    /// A value of the wrong type is dropped alone, as an unknown field is.
     func testAFieldOfTheWrongTypeIsDroppedAlone() throws {
         let broken = """
             {"outputDirectory":"/Users/x/Garmin/kmap","downloadConnections":"lots",
              "profiles":[{"id":"A","name":"Kept","choices":{}}]}
             """
-        let settings = try XCTUnwrap(SettingsStore.decode(Data(broken.utf8)))
+        let settings = try XCTUnwrap(SettingsFile.decode(Data(broken.utf8))).settings
         XCTAssertEqual(settings.profiles.map(\.name), ["Kept"])
         XCTAssertEqual(settings.outputDirectory, "/Users/x/Garmin/kmap")
         XCTAssertEqual(
@@ -62,10 +56,23 @@ final class SettingsSurvivalTests: XCTestCase {
         )
     }
 
-    /// Unreadable data decodes to `nil`; `SettingsStore.init` then renames the file
-    /// rather than writing over it.
+    /// 1 bad entry of a list or a table does not cost the others.
+    func testAnEntryThatDoesNotReadIsDroppedAlone() throws {
+        let broken = """
+            {"profiles":[{"id":"A","name":"Kept","choices":{}},{"name":"No id","choices":{}},
+                         {"id":"C","name":null,"choices":{}},{"id":"D","name":"Kept too","choices":{}}],
+             "familyIDs":{"region-a":6300,"region-b":"6301","region-c":6302}}
+            """
+        let read = try XCTUnwrap(SettingsFile.decode(Data(broken.utf8)))
+        XCTAssertFalse(read.isWhole)
+        XCTAssertEqual(read.settings.profiles.map(\.id), ["A", "D"])
+        XCTAssertEqual(read.settings.familyIDs, ["region-a": 6300, "region-c": 6302])
+        XCTAssertEqual(SettingsFile.decode(Data(stored.utf8))?.isWhole, true, "an older file is not a damaged one")
+    }
+
+    /// `SettingsStore.init` then renames the file instead of overwriting it.
     func testRubbishReadsAsNothing() {
-        XCTAssertNil(SettingsStore.decode(Data("not json at all".utf8)))
+        XCTAssertNil(SettingsFile.decode(Data("not json at all".utf8)))
     }
 
     func testATestRunNeverWritesToTheRealSettings() {
@@ -77,8 +84,7 @@ final class SettingsSurvivalTests: XCTestCase {
         XCTAssertTrue(Paths.root.path.contains("kmap-tests"), Paths.root.path)
     }
 
-    /// A TUI and a command line each hold the settings: a change one makes is made to what
-    /// the file holds then, so neither undoes the other, and no map id is given out twice.
+    /// The TUI and the command line change the current file, not their own copy of it.
     func testTwoRunsSavingKeepEachOthersChangesAndIDs() {
         let tui = SettingsStore()
         let command = SettingsStore()
@@ -88,4 +94,78 @@ final class SettingsSurvivalTests: XCTestCase {
         tui.update { $0.javaBinary = "" }
         XCTAssertTrue(SettingsStore().settings.familyIDs.values.contains(first), "the other run's id was lost")
     }
+
+    /// An override lasts for the run; a family id allocated during it is saved.
+    func testAnOverrideForTheRunNeverReachesTheFile() {
+        let store = SettingsStore()
+        let stored = store.settings.outputDirectory
+        store.overrideForRun { $0.outputDirectory = "/tmp/kmap-one-off" }
+        XCTAssertEqual(store.settings.outputDirectory, "/tmp/kmap-one-off", "this run sees it")
+
+        let key = "override-test-\(UUID().uuidString.prefix(6))"
+        let allocated = store.familyID(for: key)
+        addTeardownBlock { store.update { $0.familyIDs[key] = nil } }
+
+        let reread = SettingsStore()
+        XCTAssertEqual(reread.settings.outputDirectory, stored, "the file kept its own")
+        XCTAssertEqual(reread.settings.familyIDs[key], allocated, "the durable change landed")
+        XCTAssertEqual(
+            store.settings.outputDirectory,
+            "/tmp/kmap-one-off",
+            "and the override still stands in this run after the save"
+        )
+    }
+
+    func testEveryDamagedFileIsKept() throws {
+        let file = Paths.settingsFile, kept = try? Data(contentsOf: file)
+        addTeardownBlock {
+            FileTools.removeIfPresent(file)
+            if let kept { try FileTools.write(kept, to: file) }
+        }
+        Paths.bootstrap()
+        let partly = #"{"profiles":[{"id":"A","name":"Kept","choices":{}},{"name":"No id"}]}"#
+        for damaged in ["not json", "nor this", partly] {
+            try FileTools.write(damaged, to: file)
+            let copy = try XCTUnwrap(SettingsStore().damaged)
+            addTeardownBlock { FileTools.removeIfPresent(copy) }
+            XCTAssertNotEqual(copy, file)
+            XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), damaged)
+            XCTAssertNil(SettingsStore().damaged, "the next one is whole")
+        }
+        XCTAssertEqual(SettingsStore().profiles.map(\.name), ["Kept"])
+    }
+
+    /// The file is damaged by hand while this run has it read.
+    func testAFileDamagedDuringTheRunIsKeptToo() throws {
+        let file = Paths.settingsFile, kept = try? Data(contentsOf: file), store = SettingsStore()
+        let before = Set(FileTools.contents(of: Paths.root))
+        addTeardownBlock {
+            FileTools.removeIfPresent(file)
+            if let kept { try FileTools.write(kept, to: file) }
+        }
+        try FileTools.write("not json", to: file)
+        store.update { $0.javaBinary = "" }
+        let copies = Set(FileTools.contents(of: Paths.root)).subtracting(before)
+            .filter { $0.lastPathComponent.hasPrefix("settings.unreadable") }
+        addTeardownBlock { copies.forEach(FileTools.removeIfPresent) }
+        XCTAssertEqual(try copies.map { try String(contentsOf: $0, encoding: .utf8) }, ["not json"])
+        XCTAssertNil(SettingsStore().damaged)
+    }
+
+    #if !os(Windows)
+    func testAnUnreadableFileThatCannotBeMovedIsNamedToo() throws {
+        let file = Paths.settingsFile, kept = try? Data(contentsOf: file), root = Paths.root.path
+        addTeardownBlock {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root)
+            FileTools.removeIfPresent(file)
+            if let kept { try FileTools.write(kept, to: file) }
+        }
+        Paths.bootstrap()
+        try FileTools.write("not json", to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root)
+        try XCTSkipIf(FileManager.default.isWritableFile(atPath: root), "root writes anywhere")
+        XCTAssertEqual(SettingsStore().damaged, file)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "not json")
+    }
+    #endif
 }

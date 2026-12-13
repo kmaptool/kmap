@@ -72,7 +72,9 @@ extension FileTools {
 
     /// Puts each fresh one in its destination's place, all or none: the earlier ones are
     /// set aside until every new one is in, and all put back if one is not.
+    /// A file does not replace a folder: the files in it would be removed.
     static func replace(_ pairs: [(destination: URL, fresh: URL)], aside: (URL) -> URL = setAside) throws {
+        for pair in pairs where !isDirectory(pair.fresh) { try refuseFolder(at: pair.destination) }
         #if !os(Windows)
         // 1 file for 1 file is 1 atomic rename on the Unixes, with nothing set aside.
         if pairs.count == 1, let pair = pairs.first, !isDirectoryItself(pair.destination),
@@ -100,6 +102,10 @@ extension FileTools {
             throw error
         }
         for pair in asides { removeIfPresent(pair.aside) }
+    }
+
+    static func refuseFolder(at url: URL) throws {
+        guard !isDirectoryItself(url) else { throw FolderInTheWay(folder: url) }
     }
 
     /// Where `replace` keeps the earlier one meanwhile.

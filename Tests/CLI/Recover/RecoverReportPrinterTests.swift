@@ -8,7 +8,7 @@ final class RecoverReportPrinterTests: XCTestCase {
         report.frame = BBox(minLon: 20, minLat: 54, maxLon: 23, maxLat: 56)
         report.extracts = [URL(fileURLWithPath: "/x/kaliningrad.osm.pbf")]
         report.elements = 1234
-        let printed = CLILog.capture {
+        let printed = CLICapture.of {
             RecoverReportPrinter.printRecovery(
                 report,
                 ordered: [outcome(0x0a, .resolved, meaning: "highway=track"), outcome(0x10e0b, .noRule)]
@@ -33,25 +33,25 @@ final class RecoverReportPrinterTests: XCTestCase {
                 rivals: [PortRival(theirs: 0x07, meaning: "highway=service", witnesses: 5)]
             )
         ]
-        let printed = CLILog.capture { RecoverReportPrinter.printLeftovers(report) }.out
+        let printed = CLICapture.of { RecoverReportPrinter.printLeftovers(report) }.out
         XCTAssertTrue(
             printed.contains("  line     0xa  highway=track <- 0xa (12)  over  highway=service <- 0x7 (5)")
         )
-        XCTAssertFalse(printed.contains("kmap's rules have no number"))
+        XCTAssertFalse(printed.contains("without a code in the kmap rules"))
     }
 
     func testTheUncoveredListStopsAt40AndSaysHowManyMore() {
         var report = RecoveryReport()
         report.uncovered = (0..<43).map { port(0x100 + $0, meaning: "tag=\($0)") }
-        let printed = CLILog.capture { RecoverReportPrinter.printLeftovers(report) }.out
-        XCTAssertTrue(printed.contains("kmap's rules have no number for them:"))
+        let printed = CLICapture.of { RecoverReportPrinter.printLeftovers(report) }.out
+        XCTAssertTrue(printed.contains("drawn by the style of the map, without a code in the kmap rules:"))
         XCTAssertTrue(printed.contains("tag=39 — 12 seen"))
         XCTAssertFalse(printed.contains("tag=40 "))
         XCTAssertTrue(printed.contains("  … and 3 more"))
     }
 
     func testNothingLeftOverPrintsNothing() {
-        XCTAssertEqual(CLILog.capture { RecoverReportPrinter.printLeftovers(RecoveryReport()) }.out, "")
+        XCTAssertEqual(CLICapture.of { RecoverReportPrinter.printLeftovers(RecoveryReport()) }.out, "")
     }
 
     private func outcome(_ type: Int, _ status: CodeStatus, meaning: String = "") -> CodeOutcome {

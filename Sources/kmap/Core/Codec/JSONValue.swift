@@ -1,10 +1,6 @@
 import Foundation
 
-/// A JSON value built at runtime, for payloads whose shape is decided by the command
-/// rather than by a type.
-///
-/// Encoding is deterministic: keys are sorted and slashes are not escaped, so the same
-/// value always renders as the same bytes and can be compared as text.
+/// A JSON value built at runtime. Keys are sorted, so equal values encode to the same bytes.
 enum JSONValue: Encodable, Equatable, Sendable {
     case null
     case bool(Bool)
@@ -20,14 +16,15 @@ enum JSONValue: Encodable, Equatable, Sendable {
         case .null: try container.encodeNil()
         case .bool(let value): try container.encode(value)
         case .int(let value): try container.encode(value)
-        case .double(let value): try container.encode(value)
+        // JSON has no infinity, and the encoder would drop the whole line.
+        case .double(let value): value.isFinite ? try container.encode(value) : try container.encodeNil()
         case .string(let value): try container.encode(value)
         case .array(let values): try container.encode(values)
         case .object(let values): try container.encode(values)
         }
     }
 
-    /// One line of JSON, with no newline of its own.
+    /// Without a trailing newline.
     func line() -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -69,7 +66,6 @@ extension JSONValue: ExpressibleByNilLiteral {
 }
 
 extension JSONValue {
-    /// A value that is left out of the object when it is nil, rather than written as null.
     static func of(_ text: String?) -> JSONValue { text.map(JSONValue.string) ?? .null }
     static func of(_ number: Int?) -> JSONValue { number.map(JSONValue.int) ?? .null }
     static func of(_ number: Double?) -> JSONValue {

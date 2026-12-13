@@ -5,6 +5,7 @@ enum SplitTrouble: Error, Equatable, CustomStringConvertible, LocalizedError {
     case tooManyInputs(Int)
     case noRoomForNodes
     case noNumbers(from: Int)
+    case tileOverInput(String)
     case overlapTooWide(Int32)
     case noAreas
     case noSuchGround(area: Int)
@@ -21,6 +22,8 @@ enum SplitTrouble: Error, Equatable, CustomStringConvertible, LocalizedError {
         case .tooManyInputs(let n): "\(n) extracts are too many to split at once, the most is \(RingPlace.mostFiles)"
         case .noRoomForNodes: "a tile must hold at least 1 node"
         case .noNumbers(let first): "tiles numbered from \(first) do not all have a number of 1 to 8 digits"
+        case .tileOverInput(let name):
+            "a tile would overwrite the extract \(name) — name another folder or change --mapid"
         case .overlapTooWide(let units): "a tile overlap of \(units) units is not from 0 to \(MapUnits.grain)"
         case .noAreas: "the list of areas is empty"
         case .noSuchGround(let n): "area \(n) is empty or beyond the planet"

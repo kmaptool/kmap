@@ -34,7 +34,7 @@ struct TileOutput {
             try writeWaysAndRelations(into: writers, report: report.part(.ways, of: Self.course))
             try Self.finish(writers, report: report.part(.finish, of: Self.course))
         } catch {
-            for writer in writers { FileTools.removeIfPresent(writer.url) }
+            for writer in writers where writer.landed { FileTools.removeIfPresent(writer.url) }
             throw error
         }
         return zip(areas, writers).enumerated().map { index, tile in

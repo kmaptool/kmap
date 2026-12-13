@@ -212,6 +212,30 @@ final class TileSplitterTests: SplitTestCase {
         XCTAssertNotEqual(cut, halves)
     }
 
+    /// All have an edge on 0 each way. The node at 0, 0 is within the overlap of all 4.
+    func test4TilesThatMeetAtZeroKeepTheirCorners() throws {
+        let side = MapUnits.grain * 8, far = degrees(side / 2)
+        let quarters = [
+            area(-side, -side, 0, 0), area(-side, 0, 0, side), area(0, -side, side, 0), area(0, 0, side, side)
+        ]
+        let input = try nodeFile(
+            "zero.osm.pbf",
+            [[(1, -far, -far), (2, -far, far), (3, far, -far), (4, far, far), (5, 0, 0)]]
+        )
+        let tiles = try splitter(input, into: "zero", areas: quarters).run()
+        XCTAssertEqual(tiles.map(\.area), quarters)
+        for (tile, nodes) in zip(tiles, [[1, 5], [2, 5], [3, 5], [4, 5]] as [Set<Int64>]) {
+            let reader = PBFReader(url: path("zero").appendingPathComponent(tile.fileName))
+            var contents = TileContentsReader()
+            try reader.read(into: &contents)
+            XCTAssertEqual(contents.tile.nodes, nodes, tile.mapID)
+            let box = try XCTUnwrap(reader.headerBBox())
+            let wanted = tile.area.bbox
+            XCTAssertEqual([box.minLat, box.minLon], [wanted.minLat, wanted.minLon], tile.mapID)
+            XCTAssertEqual([box.maxLat, box.maxLon], [wanted.maxLat, wanted.maxLon], tile.mapID)
+        }
+    }
+
     /// SplitObjects of up to 3 versions, spread over 3 overlapping files.
     func testOverlappingFilesSplitAsTheirFirstCopiesWouldInOneFile() throws {
         var random = SplitMix64(state: 20_261_207)

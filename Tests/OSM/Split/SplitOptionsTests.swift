@@ -85,4 +85,43 @@ final class SplitOptionsTests: XCTestCase {
         }
         XCTAssertNil(refusal { $0.areas = [TileArea(minLat: -half, minLon: -half, maxLat: half, maxLon: half)] })
     }
+
+    /// The numbers of the tiles are known only with the areas.
+    func testATileIsNotWrittenOverAnExtract() throws {
+        let folder = try scratchFolder(), own = folder.appendingPathComponent("7.osm.pbf")
+        try FileTools.write("extract", to: own)
+        let link = folder.appendingPathComponent("link.osm.pbf")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: own)
+        for input in [own, link] {
+            let options = SplitOptions(
+                inputs: [input],
+                outputDirectory: folder,
+                mapID: 5,
+                maxNodes: 1000,
+                description: ""
+            )
+            XCTAssertNoThrow(try options.validate())
+            XCTAssertNoThrow(try options.check(tiles: 2), "5 and 6")
+            XCTAssertThrowsError(try options.check(tiles: 3)) {
+                XCTAssertEqual($0 as? SplitTrouble, .tileOverInput(input.lastPathComponent))
+            }
+        }
+        let elsewhere = SplitOptions(
+            inputs: [own],
+            outputDirectory: folder.appendingPathComponent("out"),
+            mapID: 7,
+            maxNodes: 1000,
+            description: ""
+        )
+        XCTAssertNoThrow(try elsewhere.check(tiles: 3))
+    }
+
+    /// The same file on a disk that ignores case.
+    func testATileIsNotWrittenOverAnExtractInAnotherCase() throws {
+        let folder = try scratchFolder(), own = folder.appendingPathComponent("7.OSM.PBF")
+        try FileTools.write("extract", to: own)
+        let folds = FileTools.exists(folder.appendingPathComponent("7.osm.pbf"))
+        let options = SplitOptions(inputs: [own], outputDirectory: folder, mapID: 7, maxNodes: 1000, description: "")
+        XCTAssertEqual((try? options.validate()) == nil, folds)
+    }
 }

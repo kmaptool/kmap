@@ -86,11 +86,8 @@ final class MessagesStayVisibleTests: XCTestCase {
             }
             screen.report = report
             screen.phase = .done
-            // Asked first, as any overwrite of a style is: confirmed.
             _ = screen.handle(.enter, ctx: ctx)
-            XCTAssertNotNil(screen.asking)
-            _ = screen.handle(.right, ctx: ctx)
-            _ = screen.handle(.enter, ctx: ctx)
+            XCTAssertFalse(screen.saved)
             let said = String(screen.message?.prefix(15) ?? "@@")
             XCTAssertTrue(drawn(screen, width, height).contains(said), "\(width)x\(height)")
         }

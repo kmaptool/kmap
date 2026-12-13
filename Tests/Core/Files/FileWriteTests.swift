@@ -117,4 +117,16 @@ final class FileWriteTests: XCTestCase {
         try FileTools.replace(dir.appendingPathComponent("first"), with: fresh)
         XCTAssertEqual(FileTools.contents(of: dir).map(\.lastPathComponent), ["first"])
     }
+
+    func testAFileDoesNotReplaceAFolder() throws {
+        let root = try scratchFolder(), folder = root.appendingPathComponent("d"),
+            fresh = root.appendingPathComponent("f")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileTools.write("kept", to: folder.appendingPathComponent("inside"))
+        try FileTools.write("fresh", to: fresh)
+        XCTAssertThrowsError(try FileTools.replace(folder, with: fresh)) { XCTAssertTrue($0 is FolderInTheWay) }
+        XCTAssertThrowsError(try PBFWriter(to: folder)) { XCTAssertTrue($0 is FolderInTheWay) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["inside"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(), ["d", "f"])
+    }
 }

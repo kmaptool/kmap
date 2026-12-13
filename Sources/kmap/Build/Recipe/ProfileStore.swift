@@ -1,13 +1,12 @@
 import Foundation
 
 extension SettingsStore {
-    /// Every profile, in the order they are offered everywhere: Latin names, then Cyrillic.
+    /// Latin names first, then Cyrillic.
     var profiles: [BuildProfile] {
         settings.profiles.sorted(by: BuildProfile.precedes)
     }
 
-    /// The profile the build form opens on: the one last chosen, or the first there is.
-    /// Never nil; `ensureProfile` guarantees one exists.
+    /// The one last chosen, or the first. `ensureProfile` guarantees that one exists.
     var currentProfile: BuildProfile {
         if let chosen = settings.profiles.first(where: { $0.id == settings.lastProfileID }) {
             return chosen
@@ -19,21 +18,23 @@ extension SettingsStore {
         settings.profiles.first { $0.id == id }
     }
 
-    /// Remembers which profile the build form was last opened on.
+    func profile(named name: String) -> BuildProfile? {
+        profiles.first { $0.name == name }
+            ?? profiles.first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }
+    }
+
     func useProfile(_ id: String) {
         guard settings.lastProfileID != id else { return }
         update { $0.lastProfileID = id }
     }
 
-    /// Creates the first profile if the settings hold none. Decided again inside the update,
-    /// on the file as it is now: 2 first runs at once would each write over the other's.
+    /// The update checks the current file again: 2 first runs at once would overwrite each other.
     func ensureProfile() {
         guard settings.profiles.isEmpty else { return }
-        // `update` adds it, as it does whenever the file comes back without one.
+        // `update` adds a profile to any file without one.
         update { _ in }
     }
 
-    /// The profile a settings file without any starts with.
     static func addFirstProfile(to settings: inout Settings) {
         var choices = BuildChoices()
         choices.styleID = settings.defaultStyleID
@@ -42,7 +43,7 @@ extension SettingsStore {
         settings.lastProfileID = profile.id
     }
 
-    /// Named against the profiles in the file as it is now, not this copy of it.
+    /// The name is unique in the current file, not only in this copy.
     @discardableResult
     func addProfile(named name: String, choices: BuildChoices = BuildChoices()) -> BuildProfile {
         var profile = BuildProfile(name: name, choices: choices)
@@ -53,7 +54,7 @@ extension SettingsStore {
         return profile
     }
 
-    /// Writes a profile back over the one with its id, or adds it if it has gone.
+    /// Adds the profile where its id is gone from the file.
     @discardableResult
     func saveProfile(_ profile: BuildProfile) -> Result<Void, Error> {
         update {
@@ -65,6 +66,19 @@ extension SettingsStore {
         }
     }
 
+    /// Changes the profile as the file holds it now. Returns nil where it is gone from the file.
+    func changeProfile(_ id: String, _ change: (inout BuildProfile, Settings) -> Void) -> BuildProfile? {
+        var changed: BuildProfile?
+        update {
+            guard let at = $0.profiles.firstIndex(where: { $0.id == id }) else { return }
+            var profile = $0.profiles[at]
+            change(&profile, $0)
+            $0.profiles[at] = profile
+            changed = profile
+        }
+        return changed
+    }
+
     func renameProfile(_ id: String, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
@@ -74,12 +88,11 @@ extension SettingsStore {
         }
     }
 
-    /// Removes a profile. The last one is kept, since the build form requires one.
+    /// The last profile is kept: the build form requires one.
     @discardableResult
     func deleteProfile(_ id: String) -> Bool {
         guard settings.profiles.count > 1, settings.profiles.contains(where: { $0.id == id }) else { return false }
-        // By id inside the update: it works on the file as it is now, not on this copy, and
-        // says whether it was gone or the last one there.
+        // By id inside the update, which works on the current file, not on this copy.
         var deleted = false
         update {
             guard $0.profiles.count > 1, $0.profiles.contains(where: { $0.id == id }) else { return }
@@ -90,8 +103,8 @@ extension SettingsStore {
         return deleted
     }
 
-    /// The wanted name, or it followed by the first free number. Profiles are identified by
-    /// id, so a duplicate name is valid; it is only unreadable in a list.
+    /// A taken name is followed by the first free number. Profiles are identified by id, so a
+    /// duplicate is valid, only ambiguous in a list.
     func uniqueProfileName(_ wanted: String, ignoring id: String? = nil) -> String {
         Self.uniqueProfileName(wanted, among: settings.profiles, ignoring: id)
     }

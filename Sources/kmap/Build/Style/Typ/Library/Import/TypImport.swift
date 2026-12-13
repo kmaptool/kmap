@@ -99,7 +99,7 @@ extension TypLibrary {
             }
             _ = identity
             let scratch = directory.appendingPathComponent(".lifting-\(UUID().uuidString).typ")
-            guard ImgContainer.extractTYP(from: url, to: scratch) else {
+            guard (try? ImgContainer.extractTYP(from: url, to: scratch)) != nil else {
                 throw ImportError.failed("could not lift the TYP out of \(url.lastPathComponent)")
             }
             binary = scratch
