@@ -2,7 +2,7 @@ import Foundation
 
 struct RepairRoadsAnswer {
     let out: String
-    let tally: PBFRewriter.Tally
+    let tally: RewriteTally
     let seconds: Double
 
     func give() {

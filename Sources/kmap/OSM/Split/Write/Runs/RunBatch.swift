@@ -3,7 +3,7 @@ import Foundation
 /// Runs gathered into batches. Small ones are copied into a run of the batch's own: a tile can
 /// be handed thousands of 1 or 2 elements.
 struct RunBatch<Run: ElementRun> {
-    typealias Slice = (chunk: Run, range: Range<Int>)
+    typealias Slice = Run.Slice
 
     private let limit: Int
     private var slices: [Slice] = []
@@ -50,14 +50,13 @@ struct RunBatch<Run: ElementRun> {
         numbers.append(contentsOf: repeatElement(-1, count: run.strings.count))
         // Taken out of the list while it fills, or it would be copied.
         let last = slices.count - 1
-        var own = slices[last].chunk
-        slices[last].chunk = Run()
+        var own = slices[last].run
+        slices[last].run = Run()
         for at in taken {
-            own.appendBody(of: run, at: at)
             for tag in run.tagRange(at: at) {
                 own.tags.append(number(of: Int(run.tags[tag]), in: run.strings, among: &own.strings))
             }
-            own.tagEnds.append(Int32(own.tags.count))
+            own.appendRow(of: run, at: at)
         }
         slices[last] = (own, 0..<own.count)
     }

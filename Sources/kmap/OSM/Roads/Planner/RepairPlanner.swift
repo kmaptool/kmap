@@ -1,41 +1,33 @@
 import Foundation
 
-/// Deciding which of the candidate gaps are broken junctions, and what to do about each.
-/// The gates run in a fixed order: what stands between the two ends, then whether the two
-/// lines merely run alongside each other, then what the ground does, and only then whether
-/// a route already gets through.
+/// Finds the gaps that are broken junctions and plans their repair. The checks have a fixed order:
+/// an obstacle between the ends, parallel lines, the ground, an existing route.
 struct RepairPlanner {
-    /// Degrees in pi radians, for an angle in degrees.
     static let halfTurnDegrees = 180.0
-    /// A gap this close counts as the two lines already touching.
+    /// Metres. In a smaller gap the lines touch already.
     static let touching = 0.05
-    /// How far to look for a way round before calling the two ends unreachable.
+    /// Metres of the longest detour that counts as a route.
     static let search = 400.0
-    /// A gap narrower than this is closed however far round the router would go: one
-    /// coordinate unit at the finest zoom is 2.39 m of latitude and as little as 1.19 m
-    /// of longitude, so the ends are indistinguishable on the device.
+    /// Metres. A smaller gap is closed whatever the detour: at the finest zoom a coordinate unit is
+    /// 2.39 m of latitude, so the gap is not visible on the device.
     static let slip = 1.0
-    /// Steeper than this, on ground rough enough that the DEM shows it, is a face.
     static let cliffDegrees = 50.0
-    /// How far the ground may sink between the ends, and how far one may stand above the
-    /// other, before the DEM is taken to be showing a chasm rather than a slope.
+    /// Metres that the ground may sink between the ends, and that one end may be above the other.
     static let dip = 6.0
     static let step = 8.0
-    /// Above this, in metres, nothing is getting over it and no link is drawn.
+    /// Metres. No link is drawn over a higher obstacle.
     static let tooHigh = 2.0
-    /// Closer than this, in metres, the DEM has nothing to say about the gap.
+    /// Metres. The DEM is too coarse for a smaller gap.
     static let groundMinimum = 2.0
-    /// A way arriving under this angle, in degrees, and not at an end of the other line,
-    /// may be running alongside it rather than meeting it.
+    /// Below this angle, and not at an end of the other line, a way may run alongside it.
     static let shallowDegrees = 20.0
     static let nearStart = 0.02, nearEnd = 0.98
-    /// How far back along the way `stillBeside` looks, in metres, and the least it needs.
+    /// Metres of the way that `stillBeside` checks, and the least it needs.
     static let lookBack = 30.0
     static let stubLength = 10.0
-    /// Two nodes are invented per bridge: the one on the other line and its middle.
+    /// The one on the other line and the middle.
     private static let nodesPerBridge = 2
 
-    /// What was found between two ends, in the obstacle's own words.
     struct Blockage {
         var kind: ObstacleKind
         var word: String
@@ -46,7 +38,7 @@ struct RepairPlanner {
     let terrain: Terrain?
     let bridging: Bool
     let limit: Double
-    var inventedIDBase: Int64 = 1 << 40
+    var inventedIDBase = InventedIDs.slice(ofRegion: 0).lowerBound
     var progress = ProgressReport.silent
 
     /// Weighted by seconds on Germany.
@@ -57,19 +49,18 @@ struct RepairPlanner {
     private static let course = ProgressCourse<Step>([(.tables, 9.9), (.decide, 2.1)])
     private static let reportEvery = 4096
 
-    /// Works out what to do about every candidate, in the order they were found.
     func plan(_ candidates: [RoadRepair.Candidate], loose: [Bool]) -> RepairPlan {
         let obstacles = obstacleGrid(near: candidates)
         var state = Planning(graph: LocalGraph(network: network, around: candidates))
         let deciding = progress.part(.decide, of: Self.course)
-        for (at, candidate) in candidates.enumerated() {
+        for (at, candidate) in RepairOrder(network: network).sorted(candidates).enumerated() {
             let verdict = decide(candidate, &state, obstacles: obstacles, loose: loose)
             note(&state.plan, verdict, candidate)
             if at % Self.reportEvery == 0 {
                 deciding(Double(at) / Double(candidates.count))
             }
         }
-        // Flatten any chain, so 1 substitution in the writer is enough.
+        // Chains are flattened, so that 1 substitution in the writer is enough.
         for (gone, first) in state.plan.merges {
             var stands = first
             while let next = state.plan.merges[stands] { stands = next }
@@ -78,26 +69,24 @@ struct RepairPlanner {
         return state.plan
     }
 
-    /// What planning holds as it goes from candidate to candidate.
     private struct Planning {
         var plan = RepairPlan()
         var graph: LocalGraph
-        /// Ends this plan has already put into another line, as an insert or a bridge end.
-        /// Such a node holds 2 lines together and is no longer loose for a third.
+        /// Ends put into another line. Such a node joins 2 lines and is not loose for a third.
         var placed = Set<Int64>()
     }
 
-    /// A candidate's gap as the plan leaves it by the time it is reached.
+    /// A candidate after the changes planned before it.
     struct Gap {
         let candidate: RoadRepair.Candidate
-        /// The end's point, and the segment of the other line it reaches for.
+        /// The point of the end, and the nearest segment of the other line.
         let at: Int
         let segment: Int
         let otherRange: Range<Int>
-        /// The end's node, under the id it was merged into if it was.
+        /// The node of the end, or the one it was merged into.
         let ref: Int64
         let ends: (Int64, Int64)
-        /// Where the end was mapped, where it stands now, and where it lands on the segment.
+        /// `origin` is the place of the end in the extract, `here` is after the moves.
         let origin: (lat: Double, lon: Double)
         let here: (lat: Double, lon: Double)
         let a: (lat: Double, lon: Double)
@@ -106,17 +95,20 @@ struct RepairPlanner {
         let kx: Double
 
         var distance: Double { candidate.distance }
-        /// The segment's number within the other line.
+        /// Metres from `here` to the segment, and where along it.
+        var projected: (away: Double, along: Double) {
+            RoadRepair.project(here.lat, here.lon, a.lat, a.lon, b.lat, b.lon, kx)
+        }
+        /// The number of the segment in the other line.
         var offset: Int32 { Int32(segment - otherRange.lowerBound) }
     }
 
-    /// The gap a candidate names, or nil when its end is already a node of that segment.
+    /// Nil where the end is already a node of the segment.
     private func gap(for candidate: RoadRepair.Candidate, in plan: RepairPlan) -> Gap? {
         let range = network.points(of: Int(candidate.way))
         let at = candidate.atEnd ? range.upperBound - 1 : range.lowerBound
         let segment = Int(candidate.segment)
-        // An end merged into a neighbour earlier now carries that neighbour's id. It can
-        // still be short of a third line, and that join is a separate repair.
+        // An end merged before may still be short of a third line.
         var ref = network.refs[at]
         while let stands = plan.merges[ref] { ref = stands }
         let ends = (network.refs[segment], network.refs[segment + 1])
@@ -142,7 +134,7 @@ struct RepairPlanner {
         )
     }
 
-    /// Decides 1 candidate, applies the decision to the plan, and names it.
+    /// Returns the name of the decision, which is in the plan then.
     private func decide(
         _ candidate: RoadRepair.Candidate,
         _ state: inout Planning,
@@ -155,13 +147,12 @@ struct RepairPlanner {
         case .refused(let reason): return reason
         case .allowed(let found): blockage = found
         }
-        // A route that already exists is left alone, however far round it goes: closing
-        // such a gap would add a shortcut that is not there on the ground.
+        // With a route round the gap, a join would be a shortcut that is not on the ground.
         if state.graph.detour(from: gap.ref, to: gap.ends, cap: Self.search) != nil, gap.distance > Self.slip {
             return Verdict.alreadyJoined
         }
-        // An end on a kerb, a wall or a pier is that line's node too: moved past what the
-        // device can show, it would drag the line along. The road is lengthened instead.
+        // An end on a kerb, a wall or a pier is a node of that line too, which would move with
+        // it. The road is lengthened instead.
         if blockage == nil, gap.distance > Self.slip, state.plan.moves[gap.ref] == nil,
             let held = obstaclesThrough(
                 gap.origin.lat,
@@ -177,10 +168,8 @@ struct RepairPlanner {
             bridge(gap, over: hit, &state)
             return Verdict.bridged(hit.word)
         }
-        // 2 ends reaching for each other: give them 1 node instead of 2, so the join is a
-        // plain shared node and neither line grows a vertex. Not where the other end is a
-        // gate in a fence or a corner of a wall: that node is the obstacle's too, and the
-        // end is put into the other line beside it instead.
+        // 2 loose ends get 1 shared node. Not where the other end is a node of an obstacle too,
+        // as a gate in a fence or a corner of a wall.
         if let partner = loosePartner(of: gap, loose: loose, state: state),
             !isObstacleVertex(
                 network.lat[partner.point],
@@ -195,17 +184,14 @@ struct RepairPlanner {
         return attach(gap, &state)
     }
 
-    /// The next invented node's id: from this pass's own slice, far above any OSM node id, so
-    /// 2 regions' inventions cannot share an id.
+    /// The next id for a new node.
     private func invented(_ state: Planning) -> Int64 {
         inventedIDBase + Int64(state.plan.bridges.count + state.plan.extensions.count) * Int64(Self.nodesPerBridge)
     }
 
-    /// A new node on the other line, and the end's own way lengthened to it: the end stays
-    /// where it is, on the obstacle it shares.
+    /// Lengthens the way to the other line. The end stays on its obstacle.
     private func extend(_ gap: Gap, _ state: inout Planning) {
-        // Landing on 1 of the other line's own nodes: that node is taken, not a second one
-        // made in the same place.
+        // A node of the other line in this place is used, not a second one made.
         let along = gap.candidate.along
         let vertex = along <= 0 ? gap.segment : along >= 1 ? gap.segment + 1 : nil
         let node = vertex.map { network.refs[$0] } ?? invented(state)
@@ -213,7 +199,6 @@ struct RepairPlanner {
         let own = network.points(of: Int(gap.candidate.way))
         state.plan.inserts[gap.candidate.way, default: []].append(
             (
-                after: gap.ref,
                 segment: Int32(gap.candidate.atEnd ? own.count - 1 : 0),
                 along: gap.candidate.atEnd ? 1 : RepairPlan.before,
                 node: node
@@ -227,7 +212,7 @@ struct RepairPlanner {
         }
     }
 
-    /// A new node on the other line, and a link from the end over the obstacle to it.
+    /// Adds a link over the obstacle, to a new node on the other line.
     private func bridge(_ gap: Gap, over hit: Blockage, _ state: inout Planning) {
         let node = invented(state)
         state.plan.bridges.append(
@@ -248,10 +233,9 @@ struct RepairPlanner {
         insert(node, into: gap, at: gap.landing, along: gap.candidate.along, &state)
     }
 
-    /// The end and the other line's own loose end become 1 node, halfway between.
+    /// The 2 ends become 1 node, halfway between.
     private func merge(_ gap: Gap, with partner: (point: Int, ref: Int64), _ state: inout Planning) {
-        // A node already put in place holds 2 lines together; moving it again would drag
-        // one of them off its course.
+        // A node moved before joins 2 lines, and another move would shift one of them.
         if gap.distance > Self.touching && state.plan.moves[gap.ref] == nil {
             state.plan.moves[gap.ref] = (
                 (gap.here.lat + network.lat[partner.point]) / 2,
@@ -262,17 +246,15 @@ struct RepairPlanner {
         state.graph.adopt(partner.ref, into: gap.ref)
     }
 
-    /// The end itself put into the other line, moved onto it if it stops short.
+    /// Puts the end into the other line, moved onto it where it is short.
     private func attach(_ gap: Gap, _ state: inout Planning) -> String {
         var landing = gap.landing
         var along = gap.candidate.along
-        // A node an earlier repair has moved is no longer where this candidate found it;
-        // handing it to a third line would drag that line over.
+        // A node moved before may be off the third line, which would bend to it.
         if state.plan.moves[gap.ref] != nil {
-            let here = gap.here
-            let (away, t) = RoadRepair.project(here.lat, here.lon, gap.a.lat, gap.a.lon, gap.b.lat, gap.b.lon, gap.kx)
+            let (away, t) = gap.projected
             if away > Self.touching { return Verdict.wouldPull }
-            landing = here
+            landing = gap.here
             along = t
         } else if gap.distance > Self.touching {
             state.plan.moves[gap.ref] = landing
@@ -281,7 +263,6 @@ struct RepairPlanner {
         return Verdict.joined
     }
 
-    /// Puts `node` into the other line at `landing` and tells the graph.
     private func insert(
         _ node: Int64,
         into gap: Gap,
@@ -290,28 +271,36 @@ struct RepairPlanner {
         _ state: inout Planning
     ) {
         state.plan.inserts[gap.candidate.otherWay, default: []].append(
-            (after: network.refs[gap.segment], segment: gap.offset, along: along, node: node)
+            (segment: gap.offset, along: along, node: node)
         )
         state.placed.insert(gap.ref)
         link(&state.graph, gap.ref, gap.ends, landing, gap.a, gap.b)
     }
 
-    /// The other line's own loose end, when the segment's near node is one: an end not
-    /// yet moved or merged, within reach. Joining two such ends means one shared node
-    /// rather than a new vertex on either line.
+    /// An end moved before can only join a line it is on.
+    private func isJoinedInPlace(_ gap: Gap, partnerAt apart: Double, _ plan: RepairPlan) -> Bool {
+        let away = gap.projected.away
+        guard plan.moves[gap.ref] == nil || away <= Self.touching else { return false }
+        return RepairOrder.isJoinedInPlace(away, partnerAt: apart)
+    }
+
+    /// The loose end of the other line, within reach and not yet moved or merged.
     private func loosePartner(of gap: Gap, loose: [Bool], state: Planning) -> (point: Int, ref: Int64)? {
         let other = Int(gap.candidate.otherWay)
-        for point in [gap.segment, gap.segment + 1] {
+        // The nearer end of a segment first, as both may be in reach.
+        let points = [gap.segment, gap.segment + 1]
+        for point in gap.candidate.along > 0.5 ? points.reversed() : points {
             let isEnd = point == gap.otherRange.lowerBound || point == gap.otherRange.upperBound - 1
             let slot = other * RoadRepair.endsPerWay + (point == gap.otherRange.lowerBound ? 0 : 1)
             let candidateRef = network.refs[point]
             let dx = (network.lon[point] - gap.here.lon) * gap.kx
             let dy = (network.lat[point] - gap.here.lat) * RoadRepair.metresPerDegree
-            // A gate or a dead end mapped as one shares its node with nothing.
+            let apart = (dx * dx + dy * dy).squareRoot()
+            // A gate and a mapped dead end are not joined.
             if isEnd, loose[slot], state.plan.moves[candidateRef] == nil,
                 !network.gates.contains(candidateRef), !network.noExit.contains(candidateRef),
                 state.plan.merges[candidateRef] == nil, !state.placed.contains(candidateRef),
-                (dx * dx + dy * dy).squareRoot() <= limit
+                apart <= limit, !isJoinedInPlace(gap, partnerAt: apart, state.plan)
             {
                 return (point, candidateRef)
             }
@@ -319,7 +308,6 @@ struct RepairPlanner {
         return nil
     }
 
-    /// Counts a verdict and records it against the candidate that earned it.
     private func note(_ plan: inout RepairPlan, _ reason: String, _ candidate: RoadRepair.Candidate) {
         plan.counts[reason, default: 0] += 1
         plan.trace.append(
@@ -333,8 +321,7 @@ struct RepairPlanner {
         )
     }
 
-    /// Tells the graph what was just done, so later candidates judge the map as this repair
-    /// leaves it: without it, a row of ends reaching for one line each sees no route.
+    /// Adds the repair to the graph. Without it each end in a row at 1 line would have no route.
     private func link(
         _ graph: inout LocalGraph,
         _ node: Int64,

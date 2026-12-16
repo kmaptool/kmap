@@ -1,7 +1,6 @@
 import Foundation
 
-/// The node ids of the ways asked for: the outer ways of the multipolygons a `.gpi`
-/// carries.
+/// The node ids of the wanted ways: those of the multipolygons of a `.gpi`.
 struct MemberWays: OSMSink {
     let wantedParts: OSMParts = .ways
     /// Sorted.

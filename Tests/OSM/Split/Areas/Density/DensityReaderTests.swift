@@ -8,11 +8,11 @@ final class DensityReaderTests: SplitTestCase {
             let url = path(name)
             let writer = try PBFWriter(to: url)
             if box {
-                writer.header(bbox: (minLat: lat - 0.1, minLon: 9.9, maxLat: lat + 0.1, maxLon: 10.1))
+                writer.header(bbox: BBox(minLon: 9.9, minLat: lat - 0.1, maxLon: 10.1, maxLat: lat + 0.1))
             } else {
                 writer.header()
             }
-            writer.nodes(ids.map { PBFWriter.Node(id: $0, lat: lat, lon: 10, tags: []) })
+            writer.nodes(ids.map { PBFNode(id: $0, lat: lat, lon: 10, tags: []) })
             try writer.finish()
             return url
         }
@@ -26,7 +26,7 @@ final class DensityReaderTests: SplitTestCase {
         )
     }
 
-    /// Written across 180 deg, at 0,0, upside down, past 180 deg.
+    /// Written across 180 deg, at 0,0, upside down.
     func testABoxWithoutGroundTakesNoNodesAway() throws {
         func file(
             _ name: String,
@@ -38,13 +38,13 @@ final class DensityReaderTests: SplitTestCase {
         {
             let url = path(name)
             let writer = try PBFWriter(to: url)
-            writer.header(bbox: (minLat: box.0, minLon: box.1, maxLat: box.2, maxLon: box.3))
-            writer.nodes(ids.map { PBFWriter.Node(id: $0, lat: 10.5, lon: lon, tags: []) })
+            writer.header(bbox: BBox(minLon: box.1, minLat: box.0, maxLon: box.3, maxLat: box.2))
+            writer.nodes(ids.map { PBFNode(id: $0, lat: 10.5, lon: lon, tags: []) })
             try writer.finish()
             return url
         }
         let good = try file("good.osm.pbf", box: (10, 20, 11, 21), at: 20.5, ids: 1...3)
-        for box in [(10.0, 177.0, 11.0, -178.0), (0, 0, 0, 0), (11, 178, 10, 179), (10, 190, 11, 200)] {
+        for box in [(10.0, 177.0, 11.0, -178.0), (0, 0, 0, 0), (11, 178, 10, 179)] {
             let bad = try file("bad.osm.pbf", box: box, at: 178.5, ids: 11...15)
             var said: [String] = []
             for inputs in [[good, bad], [bad, good]] {
@@ -57,15 +57,15 @@ final class DensityReaderTests: SplitTestCase {
     func testTheOutlineKeepsAMapAcross180OffTheOpenSea() throws {
         let input = path("fiji-tails.osm.pbf")
         let writer = try PBFWriter(to: input)
-        writer.header(bbox: (minLat: -18, minLon: -180, maxLat: -16, maxLon: 180))
-        var nodes: [PBFWriter.Node] = []
+        writer.header(bbox: BBox(minLon: -180, minLat: -18, maxLon: 180, maxLat: -16))
+        var nodes: [PBFNode] = []
         for i in 0..<40 {
             let lon = i < 20 ? -179.9 + Double(i) * 0.05 : 178.9 + Double(i - 20) * 0.05
-            nodes.append(PBFWriter.Node(id: Int64(i + 1), lat: -17, lon: lon, tags: []))
+            nodes.append(PBFNode(id: Int64(i + 1), lat: -17, lon: lon, tags: []))
         }
         // A sea border's tail, 20 deg west of the islands.
         for i in 0..<10 {
-            nodes.append(PBFWriter.Node(id: Int64(100 + i), lat: -17, lon: 158 + Double(i), tags: []))
+            nodes.append(PBFNode(id: Int64(100 + i), lat: -17, lon: 158 + Double(i), tags: []))
         }
         writer.nodes(nodes)
         try writer.finish()
@@ -112,9 +112,9 @@ final class DensityReaderTests: SplitTestCase {
         func region(_ name: String, at lon: Double, nodes: Int64) throws -> URL {
             let url = path(name)
             let writer = try PBFWriter(to: url)
-            writer.header(bbox: (minLat: 10, minLon: lon, maxLat: 11, maxLon: lon + 1))
+            writer.header(bbox: BBox(minLon: lon, minLat: 10, maxLon: lon + 1, maxLat: 11))
             if nodes > 0 {
-                writer.nodes((1...nodes).map { PBFWriter.Node(id: $0, lat: 10.5, lon: lon + 0.5, tags: []) })
+                writer.nodes((1...nodes).map { PBFNode(id: $0, lat: 10.5, lon: lon + 0.5, tags: []) })
             }
             try writer.finish()
             return url
@@ -129,5 +129,31 @@ final class DensityReaderTests: SplitTestCase {
 
     private func read(_ inputs: [URL], log: @escaping (String) -> Void = { _ in }) throws -> [DensityTable] {
         try DensityReader(inputs: SplitInputs(inputs), log: log).read()
+    }
+
+    /// A box may go on past 180 deg. One with its sides swapped is no box.
+    func testABoxOver180HasTheGroundOfBothSides() throws {
+        for (name, east) in [("past", 182.0), ("swapped", -178.0)] {
+            let url = path("\(name).osm.pbf")
+            let writer = try PBFWriter(to: url)
+            writer.header(bbox: BBox(minLon: 178, minLat: 10, maxLon: east, maxLat: 11))
+            writer.nodes([(1, 179.5), (2, -179.5), (3, -178.5)].map { PBFNode(id: $0, lat: 10.5, lon: $1, tags: []) })
+            try writer.finish()
+            let density = try DensityReader(inputs: SplitInputs([url]), log: { _ in }).read()
+            XCTAssertEqual(density.map(\.total).reduce(0, +), 3, name)
+        }
+    }
+
+    /// As rounding gives. The other side has no cells, and is no reason for a table round the earth.
+    func testABoxThatEndsJustPast180HasOneSide() throws {
+        let url = path("just-past.osm.pbf")
+        let writer = try PBFWriter(to: url)
+        writer.header(bbox: BBox(minLon: 178, minLat: 10, maxLon: 180.0000001, maxLat: 11))
+        writer.nodes([PBFNode(id: 1, lat: 10.5, lon: 179.5, tags: [])])
+        try writer.finish()
+        var said: [String] = []
+        let density = try DensityReader(inputs: SplitInputs([url]), log: { said.append($0) }).read()
+        XCTAssertEqual(density.map(\.total), [1])
+        XCTAssertEqual(said.filter { $0.hasPrefix("covers") }.count, 1, "\(said)")
     }
 }

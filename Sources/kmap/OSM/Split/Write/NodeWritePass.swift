@@ -3,9 +3,9 @@ import Foundation
 struct NodeWritePass: OSMSink {
     let wantedParts: OSMParts = .nodes
     /// For 1 input.
-    private(set) var buckets: TileBuckets<PBFWriter.NodeChunk>
+    private(set) var buckets: TileBuckets<NodeRun>
     /// For several inputs, where repeats are dropped 1 by 1.
-    private(set) var singles: [(node: PBFWriter.Node, target: TileTarget)] = []
+    private(set) var singles: [(node: PBFNode, target: TileTarget)] = []
     private(set) var spans: [[UInt16]] = []
 
     private let nodes: NodeAreas
@@ -95,15 +95,13 @@ struct NodeWritePass: OSMSink {
         to tile: UInt16
     ) {
         buckets.add(to: tile, from: block) { run, strings in
-            run.ids.append(id)
-            run.lats.append(lat)
-            run.lons.append(lon)
             var tag = tags.startIndex
             while tag + 1 < tags.endIndex {
                 run.tags.append(strings.number(of: tags[tag], in: block, among: &run.strings))
                 run.tags.append(strings.number(of: tags[tag + 1], in: block, among: &run.strings))
                 tag += 2
             }
+            run.append(id, lat, lon)
         }
     }
 
@@ -113,10 +111,10 @@ struct NodeWritePass: OSMSink {
         _ lon: Double,
         _ tags: ArraySlice<Int32>,
         _ block: OSMBlock
-    ) -> PBFWriter.Node {
+    ) -> PBFNode {
         let pairs = stride(from: tags.startIndex, to: tags.endIndex - 1, by: 2).map {
             (block.text(Int(tags[$0])), block.text(Int(tags[$0 + 1])))
         }
-        return PBFWriter.Node(id: id, lat: lat, lon: lon, tags: pairs)
+        return PBFNode(id: id, lat: lat, lon: lon, tags: pairs)
     }
 }

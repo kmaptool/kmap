@@ -13,7 +13,7 @@ extension RoadNetworkLoader {
         /// The spelling of each obstacle in this block, in the order they were collected.
         var words: [String] = []
 
-        /// Obstacle words fit a byte; past this many, the rest are filed under the first.
+        /// Obstacle words fit a byte. Past this many the rest have none.
         private static let mostWords = 255
 
         private var keyKinds: [UInt8] = []

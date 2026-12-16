@@ -109,7 +109,7 @@ final class BurnPeaksTests: XCTestCase {
         writer.header()
         writer.nodes(
             peaks.enumerated().map { index, peak in
-                PBFWriter.Node(
+                PBFNode(
                     id: Int64(index + 1),
                     lat: peak.lat,
                     lon: peak.lon,
@@ -321,7 +321,7 @@ final class BurnPeaksTests: XCTestCase {
         let writer = try PBFWriter(to: more)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(
+            PBFNode(
                 id: 9,
                 lat: 44.6,
                 lon: 33.6,
@@ -396,7 +396,7 @@ final class BurnPeaksTests: XCTestCase {
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(
+            PBFNode(
                 id: 1,
                 lat: 44.5,
                 lon: 33.5,
@@ -420,14 +420,14 @@ final class BurnPeaksTests: XCTestCase {
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(
+            PBFNode(
                 id: 1,
                 lat: 44.5,
                 lon: -110.5,
                 tags: [("natural", "peak"), ("ele:ft", "3400")]
             ),
             // `ele` has priority over `ele:ft`.
-            PBFWriter.Node(
+            PBFNode(
                 id: 2,
                 lat: 44.6,
                 lon: -110.6,
@@ -458,7 +458,7 @@ final class BurnPeaksTests: XCTestCase {
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(
+            PBFNode(
                 id: 1,
                 lat: 44.5,
                 lon: 33.5,
@@ -486,7 +486,7 @@ final class BurnPeaksTests: XCTestCase {
         let folder = try scratchFolder(), extract = folder.appendingPathComponent("a.osm.pbf")
         let writer = try PBFWriter(to: extract)
         writer.header()
-        writer.nodes([PBFWriter.Node(id: 1, lat: 1, lon: 1, tags: [])])
+        writer.nodes([PBFNode(id: 1, lat: 1, lon: 1, tags: [])])
         try writer.finish()
         var burn = BurnPeaks(extracts: [extract], hgt: folder, out: folder.appendingPathComponent("out"))
         XCTAssertNoThrow(try burn.run())

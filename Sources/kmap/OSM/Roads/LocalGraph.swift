@@ -134,18 +134,9 @@ struct LocalGraph {
         added[Int(j)].append((node: i, step: metres))
     }
 
-    /// One node stands in for another: everything the old one reached, the new one reaches.
+    /// The 2 nodes are 1 place now. The network still has the id of the one that is gone.
     mutating func adopt(_ gone: Int64, into stands: Int64) {
-        guard let from = index[gone] else { return }
-        let to = slot(stands)
-        // The rows are read before anything is added: the node may be its own neighbour.
-        var edges: [(node: Int32, step: Double)] = []
-        for at in builtEdges(of: from) { edges.append((edgeNode[at], edgeStep[at])) }
-        edges += added[Int(from)]
-        for edge in edges {
-            added[Int(to)].append(edge)
-            added[Int(edge.node)].append((node: to, step: edge.step))
-        }
+        link(gone, stands, 0)
     }
 
     /// Shortest distance from one node to either of two others, or nil past the cap.

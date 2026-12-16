@@ -1,6 +1,5 @@
 import Foundation
 
-/// One block's nodes, gathered on whichever core decoded it.
 struct BlockNodes: OSMSink {
     let wantedParts: OSMParts = .nodes
 

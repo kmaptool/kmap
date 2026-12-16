@@ -4,7 +4,7 @@ import XCTest
 
 final class WayScanTests: SplitTestCase {
     /// Nodes 1 and 2 in tile 0, 3 and 4 in tile 1 with 4 in the band of tile 0, 5 beyond the map.
-    private func scanned(_ ways: [PBFWriter.Way], _ relations: [PBFWriter.Relation] = []) throws -> WayScan {
+    private func scanned(_ ways: [PBFWay], _ relations: [PBFRelation] = []) throws -> WayScan {
         let band = 2048 + TileOverlap.shape / Self.fixtureScale / 2
         let nodes = try placed(
             [extract("n.osm.pbf", nodes: [(1, 100), (2, 200), (3, 4000), (4, band), (5, 9000)])],
@@ -55,8 +55,8 @@ final class WayScanTests: SplitTestCase {
     }
 
     func testARelationKnowsTheTilesOfItsNodesAndWhatItMisses() throws {
-        func relation(_ id: Int64, nodes: [Int64]) -> PBFWriter.Relation {
-            let members = nodes.map { PBFWriter.Relation.Member(kind: 0, ref: $0, role: "") }
+        func relation(_ id: Int64, nodes: [Int64]) -> PBFRelation {
+            let members = nodes.map { PBFMember(kind: 0, ref: $0, role: "") }
             return .init(id: id, members: members + [.init(kind: 1, ref: 77, role: "")], tags: [("type", "boundary")])
         }
         let relations = try scanned([], [relation(20, nodes: [1, 3]), relation(21, nodes: [1, 9])]).relations

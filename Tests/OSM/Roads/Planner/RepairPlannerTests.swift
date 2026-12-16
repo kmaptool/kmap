@@ -87,6 +87,106 @@ final class RepairPlannerTests: XCTestCase {
         XCTAssertEqual(result.moves.count, 1)
     }
 
+    /// A side road comes to a road `back` metres before its loose end, `short` metres short of it.
+    private func sideRoad(short: Double, back: Double, isFirst: Bool) -> RepairPlan {
+        let east = metre / cos(45 * .pi / 180)
+        let lines = [
+            Line(id: 10, points: [(45, 33), (45, 33.002)]),
+            Line(id: 11, points: [(45 + short * metre, 33.002 - back * east), (45.002, 33.002 - back * east)])
+        ]
+        return plan(network(isFirst ? lines.reversed() : lines), limit: 8)
+    }
+
+    /// The other line is not shortened to the end, and the end moves the least.
+    func testAnEndNearerToTheLineThanToTheMiddleIsJoinedInItsPlace() {
+        for (short, moves) in [(0.0, 0), (0.5, 1), (3, 1)] {
+            for isFirst in [true, false] {
+                let result = sideRoad(short: short, back: 7, isFirst: isFirst)
+                XCTAssertEqual(result.counts["joined"], 1, "\(short) \(isFirst)")
+                XCTAssertTrue(result.merges.isEmpty, "\(short) \(isFirst)")
+                XCTAssertEqual(result.inserts.count, 1, "\(short) \(isFirst)")
+                XCTAssertEqual(result.moves.count, moves, "\(short) \(isFirst)")
+            }
+        }
+    }
+
+    /// Metres east and north of 45, 33.
+    private func roads(_ lines: [(Int64, [(Double, Double)])], limit: Double) -> RepairPlan {
+        let east = metre / cos(45 * .pi / 180)
+        return plan(
+            network(
+                lines.map { id, points in
+                    Line(id: id, points: points.map { (45 + $0.1 * metre, 33 + $0.0 * east) })
+                }
+            ),
+            limit: limit
+        )
+    }
+
+    /// The end of each road is abreast of the other road, not of its end.
+    func testTheOrderOfOverlappingRoadsDoesNotMatter() {
+        func far(_ from: Double, _ degrees: Double) -> (Double, Double) {
+            (from + 90 * cos(degrees * .pi / 180), 90 * sin(degrees * .pi / 180))
+        }
+        let a: (Int64, [(Double, Double)]) = (1, [(0, 0), far(0, 20)]), b = (Int64(2), [(4, 0), far(4, 260)])
+        for lines in [[a, b], [b, a]] {
+            let result = roads(lines, limit: 5)
+            XCTAssertTrue(result.merges.isEmpty)
+            XCTAssertEqual(result.moves.count, 1)
+            XCTAssertEqual(result.trace.count, 2, "every candidate is decided once")
+        }
+    }
+
+    /// Both directions of the road that the side road comes to.
+    func testTheNearerEndGoesFirstAtEitherEndOfARoad() {
+        for main in [[(-90.0, 0.0), (7.0, 0.0)], [(7, 0), (-90, 0)]] {
+            for side in [[(0.0, 0.0), (0.0, 90.0)], [(0, 90), (0, 0)]] {
+                let result = roads([(1, main), (2, side)], limit: 8)
+                XCTAssertTrue(result.merges.isEmpty)
+                XCTAssertTrue(result.moves.isEmpty)
+                XCTAssertEqual(result.inserts.count, 1)
+            }
+        }
+    }
+
+    /// Both ends lie nearer to the other road than half the way between them.
+    func testOf2EndsToBeJoinedInPlaceTheNearerOneIs() throws {
+        let a: (Int64, [(Double, Double)]) = (1, [(2, 0), (-90, 0)])
+        let b: (Int64, [(Double, Double)]) = (2, [(-2, -0.5), (78, 45.7)])
+        for lines in [[a, b], [b, a]] {
+            let result = roads(lines, limit: 5)
+            XCTAssertEqual(result.counts["joined"], 1)
+            let moved = try XCTUnwrap(result.moves.first?.value)
+            XCTAssertEqual(result.moves.count, 1)
+            XCTAssertEqual((moved.lat - 45) / metre, 0, accuracy: 0.01, "onto way 1")
+        }
+    }
+
+    /// Both ends of way 2 are loose and in reach.
+    func testAnEndIsMergedWithTheNearerEndOfAShortWay() throws {
+        let result = roads([(1, [(5, 0), (90, 0)]), (2, [(0, 0), (2, 0)])], limit: 8)
+        let moved = try XCTUnwrap(result.moves.first?.value)
+        XCTAssertEqual((moved.lon - 33) * cos(45 * .pi / 180) / metre, 3.5, accuracy: 0.01)
+    }
+
+    /// Way 2 is on way 3 as mapped, and is merged with way 1 away from it.
+    func testAnEndMovedOffALineIsMergedWithItsEnd() {
+        let lines: [(Int64, [(Double, Double)])] = [
+            (1, [(0.37, 1.88), (3, 60)]), (2, [(0, 0.02), (-60, 3)]), (3, [(-1.5, 0.3), (8.5, -1.7)])
+        ]
+        XCTAssertEqual(roads(lines, limit: 5).counts["joined"], 2)
+    }
+
+    func testAnEndNearerToTheMiddleIsMergedWithTheOther() {
+        for (short, back) in [(4.0, 2.0), (0.1, 0.8)] {
+            for isFirst in [true, false] {
+                let result = sideRoad(short: short, back: back, isFirst: isFirst)
+                XCTAssertEqual(result.merges.count, 1, "\(short) \(isFirst)")
+                XCTAssertTrue(result.inserts.isEmpty, "\(short) \(isFirst)")
+            }
+        }
+    }
+
     func testTwoEndsReachingForEachOtherBecomeOneNode() {
         // Neither line grows a vertex: the two ends share one node.
         let result = plan(
@@ -108,14 +208,28 @@ final class RepairPlannerTests: XCTestCase {
             network([
                 Line(id: 10, points: [(45, 33), (45, 33.002)]),
                 Line(id: 11, points: [(45 + 0.001, 33.001), (45, 33.001)]),
-                Line(id: 12, points: [(45 + 3 * metre, 33.001 + 1 * metre), (45 + 3 * metre, 33.003)])
+                Line(id: 12, points: [(45 + 2.5 * metre, 33.001 + 2 * metre), (45 + 0.001, 33.003)])
             ])
         )
         XCTAssertEqual(result.counts["joined"], 2)
+        XCTAssertTrue(result.merges.isEmpty, "way 12 is not put into way 10 in its place")
         let inserted = Set(result.inserts.values.flatMap { $0.map(\.node) })
         for (gone, _) in result.merges {
             XCTAssertFalse(inserted.contains(gone), "node \(gone) is inserted into a line and merged away")
         }
+    }
+
+    /// 3 ends within centimetres, of which the second is put into a line and reached by the third.
+    func testANodePutIntoALineIsNotMergedAway() {
+        let result = roads(
+            [
+                (1, [(-0.03, -0.01), (-31, -85)]), (2, [(0.03, -0.03), (-31, 85)]), (3, [(0.01, 0), (89, -16)])
+            ],
+            limit: 5
+        )
+        let inserted = Set(result.inserts.values.flatMap { $0.map(\.node) })
+        XCTAssertFalse(inserted.isEmpty)
+        XCTAssertTrue(inserted.isDisjoint(with: result.merges.keys))
     }
 
     func testAnEndAlreadyOnTheLineIsLeftAlone() {
@@ -798,15 +912,15 @@ final class RepairPlannerTests: XCTestCase {
         XCTAssertTrue(result.bridges.isEmpty)
     }
 
+    /// 3 ends within centimetres: the first is merged into the second, and that one into the third.
     func testAMergeChainIsFlattenedSoOneSubstitutionIsEnough() {
-        // Three ends meet in one place: no merge entry may point at a node that is itself
-        // merged away.
-        var lines: [Line] = []
-        for i in 0..<3 {
-            let lat = 45 + Double(i) * 0.5 * metre
-            lines.append(Line(id: Int64(10 + i), points: [(lat, 33), (lat, 33.001)]))
-        }
-        let result = plan(network(lines))
+        let result = roads(
+            [
+                (1, [(-0.01, 0), (69, 58)]), (2, [(-0.03, 0), (-69, -58)]), (3, [(0, -0.01), (-58, -69)])
+            ],
+            limit: 5
+        )
+        XCTAssertEqual(result.merges.count, 2)
         for (_, stands) in result.merges {
             XCTAssertNil(result.merges[stands], "a merge points at a node that is gone")
         }
@@ -1028,5 +1142,25 @@ extension RepairPlannerTests {
         XCTAssertEqual(result.counts["joined"], 1)
         XCTAssertEqual(result.inserts.count, 1)
         XCTAssertTrue(result.merges.isEmpty)
+    }
+
+    func testEveryBridgeHasNodesOfItsOwn() {
+        let ends = [33.0005, 33.0015]
+        let result = plan(
+            network(
+                [Line(id: 10, points: [(45, 33), (45, 33.002)])]
+                    + ends.enumerated().map {
+                        Line(id: Int64(11 + $0), points: [(45 + 2 * metre, $1), (45 + 0.002, $1)])
+                    },
+                obstacles: ends.map {
+                    let line = [(45 + 1 * metre, $0 - 0.0002), (45 + 1 * metre, $0 + 0.0002)]
+                    return Obstacle(kind: .barrier, word: "kerb", points: line)
+                }
+            ),
+            bridging: true
+        )
+        XCTAssertEqual(result.bridges.count, 2)
+        // The middle of a bridge has the next id.
+        XCTAssertEqual(Set(result.bridges.flatMap { [$0.node, $0.node + 1] }).count, 4)
     }
 }

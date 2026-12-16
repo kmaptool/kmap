@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Counting what a repair pass will have to hold.
-///
-/// The census walks the loader's classification ladder and reports the tag's own word, so
-/// its counts can be compared against an independent reader of the same file.
+/// The counts can be compared with those of another reader.
 final class OSMCensusTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -31,12 +28,12 @@ final class OSMCensusTests: XCTestCase {
         if nodes > 0 {
             writer.nodes(
                 (1...nodes).map {
-                    PBFWriter.Node(id: Int64($0), lat: 44.5, lon: 33.5, tags: [])
+                    PBFNode(id: Int64($0), lat: 44.5, lon: 33.5, tags: [])
                 }
             )
         }
         if !ways.isEmpty {
-            writer.ways(ways.map { PBFWriter.Way(id: $0.id, refs: $0.refs, tags: $0.tags) })
+            writer.ways(ways.map { PBFWay(id: $0.id, refs: $0.refs, tags: $0.tags) })
         }
         try writer.finish()
         var counted = OSMCensus()
@@ -60,7 +57,7 @@ final class OSMCensusTests: XCTestCase {
     }
 
     func testObjectsCarryingHouseNumbersAreCounted() throws {
-        // What mkgmap's address search is built from; the census proves the data went in.
+        // The address search of mkgmap is made from them.
         let counted = try census(
             nodes: 2,
             ways: [
@@ -86,8 +83,6 @@ final class OSMCensusTests: XCTestCase {
     }
 
     func testAWayIsCountedAsARoadOrAnObstacleAndNeverAsBoth() throws {
-        // A way tagged both ways counts as a road; counting it twice would inflate the
-        // totals.
         let counted = try census(
             nodes: 3,
             ways: [
@@ -125,7 +120,7 @@ final class OSMCensusTests: XCTestCase {
     // MARK: The ladder
 
     func testAnObstacleIsNamedInThePythonToolsWords() {
-        // The census reports the tag's own word where the loader reports its class.
+        // The census has the value of the tag, the loader has the class.
         XCTAssertEqual(
             OSMCensus.obstacleKind(
                 barrier: "kerb",
@@ -197,7 +192,7 @@ final class OSMCensusTests: XCTestCase {
                 building: false
             )
         )
-        // Only a river or a canal counts as water; a stream or a ditch is crossable.
+        // A stream or a ditch can be crossed.
         XCTAssertNil(
             OSMCensus.obstacleKind(
                 barrier: nil,
@@ -219,7 +214,6 @@ final class OSMCensusTests: XCTestCase {
     }
 
     func testTheCensusAndTheLoaderWalkOneLadderAndNotTwo() {
-        // Every combination either counts here and loads there, or in neither.
         let barriers = [nil, "fence", "wall", "hedge", "gate", "kerb", "bollard"]
         let naturals = [nil, "cliff", "wood", "water"]
         let waterways = [nil, "stream", "riverbank"]
@@ -264,7 +258,7 @@ final class OSMCensusTests: XCTestCase {
         ] {
             XCTAssertTrue(OSMCensus.roadKinds.contains(kind), kind)
         }
-        // Link roads count as roads, or a junction becomes a hole in the network.
+        // Without link roads a junction would be a hole in the network.
         for kind in [
             "motorway_link", "trunk_link", "primary_link", "secondary_link",
             "tertiary_link"

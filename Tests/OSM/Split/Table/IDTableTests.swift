@@ -106,6 +106,19 @@ final class IDTableTests: XCTestCase {
         XCTAssertNil(table.value(for: 50))
     }
 
+    func testTheTimeOfAFileInNoOrderGrowsWithItsSize() {
+        let growth = TimeGrowth.over4Times(5_000) { (size: Int) -> IDTable in
+            var random = SplitMix64(state: 1)
+            let table = IDTable(expecting: size)
+            for id in (1...Int64(size)).shuffled(using: &random) { table.append(id, 1) }
+            table.endFile()
+            return table
+        } work: {
+            $0.seal()
+        }
+        XCTAssertLessThan(growth, TimeGrowth.mostOfLinear)
+    }
+
     func testAFileInNoOrderAtAllIsSortedOnceRatherThanMergedRunByRun() {
         // Shuffled: a run at every step down.
         var random = SplitMix64(state: 20_261_001)
@@ -115,9 +128,7 @@ final class IDTableTests: XCTestCase {
         for id in stride(from: Int64(3), through: 60_000, by: 1000) { table.append(id, 99) }
         table.endFile()
         XCTAssertFalse(table.filesAscend)
-        let started = Date()
         table.seal()
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
         XCTAssertEqual(table.count, 60_000, "one entry an id")
         for id in stride(from: Int64(1), through: 60_000, by: 97) {
             XCTAssertEqual(table.value(for: id), (id - 3) % 1000 == 0 ? 99 : UInt16(id % 7), "id \(id)")

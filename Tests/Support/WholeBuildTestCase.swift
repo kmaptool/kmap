@@ -84,13 +84,13 @@ class WholeBuildTestCase: ReliefTestCase {
 
     func extractBytes() throws -> Data {
         let url = folder.appendingPathComponent("source.osm.pbf"), writer = try PBFWriter(to: url)
-        writer.header(bbox: (minLat: 44.2, minLon: 34.2, maxLat: 44.8, maxLon: 34.8))
-        let nodes = (0..<400).map { index -> PBFWriter.Node in
+        writer.header(bbox: BBox(minLon: 34.2, minLat: 44.2, maxLon: 34.8, maxLat: 44.8))
+        let nodes = (0..<400).map { index -> PBFNode in
             let lat = 44.25 + Double(index / 20) * 0.025, lon = 34.25 + Double(index % 20) * 0.025
-            return PBFWriter.Node(id: Int64(index + 1), lat: lat, lon: lon, tags: [])
+            return PBFNode(id: Int64(index + 1), lat: lat, lon: lon, tags: [])
         }
         writer.nodes(nodes)
-        writer.ways([PBFWriter.Way(id: 1, refs: [1, 2, 22], tags: [("highway", "track")])])
+        writer.ways([PBFWay(id: 1, refs: [1, 2, 22], tags: [("highway", "track")])])
         try writer.finish()
         return try Data(contentsOf: url)
     }

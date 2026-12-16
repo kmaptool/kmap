@@ -14,14 +14,7 @@ struct ExtractGrounds {
         var holders: [Region] = []
         for (extract, outline) in extracts {
             let reader = PBFReader(url: extract)
-            var box = ((try? reader.headerBBox()) ?? nil).map {
-                BBox(
-                    minLon: $0.minLon,
-                    minLat: $0.minLat,
-                    maxLon: $0.maxLon,
-                    maxLat: $0.maxLat
-                )
-            }
+            var box = (try? reader.headerBBox()) ?? nil
             if box == nil {
                 log.step(
                     "\(extract.lastPathComponent) carries no bounding box in its"
@@ -39,7 +32,7 @@ struct ExtractGrounds {
                     return (frame.sidesOf180.map { ImgGround($0) }, [], true)
                 }
             }
-            let within = frame.sidesOf180.compactMap { box?.intersection($0) }.filter(\.isValid)
+            let within = box?.shared(with: frame) ?? []
             guard !within.isEmpty else {
                 if named { throw RecoveryTrouble.extractMissesMap(extract, frame) }
                 continue

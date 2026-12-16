@@ -1,9 +1,7 @@
 import Foundation
 
-/// Reads a PBF into a RoadNetwork.
-///
-/// Two passes: a PBF stores its nodes before the ways that use them, so which node
-/// positions are wanted is not known until the ways have been read.
+/// Reads a `RoadNetwork` in 2 passes: nodes come before ways in a PBF, so the wanted ones are not
+/// known at first.
 struct RoadNetworkLoader {
     enum Trouble: Error, CustomStringConvertible, LocalizedError {
         case tooLarge
@@ -16,9 +14,10 @@ struct RoadNetworkLoader {
     }
 
     let url: URL
-    /// Asked between blocks, from threads where a task's cancellation is not seen.
+    /// True ends the load. The cancellation of a task is not seen on other threads.
     var shouldStop: () -> Bool = { false }
     var progress = ProgressReport.silent
+    var inventedIDs = InventedIDs.slice(ofRegion: 0)
 
     /// Weighted by seconds on Germany.
     private enum Step: Hashable, Sendable {
@@ -31,24 +30,21 @@ struct RoadNetworkLoader {
 
     private static let course = ProgressCourse<Step>([(.shapes, 15.2), (.nodes, 4.6), (.place, 10.4)])
 
-    /// Ways on different decks do not meet, whatever the map looks like from above.
+    /// Ways of different levels do not meet.
     static func level(layer: String, bridge: String, tunnel: String) -> Int32 {
-        // Clamped: layer is free text, and a junk value must not overflow the arithmetic.
+        // Clamped, as `layer` is free text and might overflow.
         let deck = min(max(Int32(layer) ?? 0, -furthestLayer), furthestLayer)
-        // A passage through a building runs at street level, and meets the street.
+        // A passage through a building is at street level.
         let underground = tunnel != "no" && tunnel != "building_passage"
         return deck * levelsPerDeck + (bridge == "no" ? 0 : bridgeLevel) + (underground ? tunnelLevel : 0)
     }
 
-    /// The layer numbers kept apart; any further from the ground count as this far.
     private static let furthestLayer: Int32 = 1000
-    /// A level is the deck and 2 flags in its low bits: on a bridge, in a tunnel.
+    /// The 2 low bits of a level are the flags of a bridge and a tunnel.
     private static let levelsPerDeck: Int32 = 4
     private static let bridgeLevel: Int32 = 2
     private static let tunnelLevel: Int32 = 1
 
-    /// The OSM values each class is recognised by. A barrier is anything else tagged
-    /// `barrier=*`, which is how a value invented next week still counts as one.
     private static let cliffKinds: Set<String> = ["cliff", "arete"]
     private static let ravineKinds: Set<String> = ["gully", "gorge", "sinkhole"]
     private static let waterKinds: Set<String> = ["river", "canal"]
@@ -74,22 +70,19 @@ struct RoadNetworkLoader {
     func load() throws -> RoadNetwork {
         let course = Self.course
         let shape = try collectShapes(progress: progress.part(.shapes, of: course))
-        // Which node positions are actually wanted, once, in order.
-        let unique = NodePlaces.wantedIDs(from: [shape.network.refs, shape.obstacleRefs])
-        let (places, noExit, gates) = try NodePlaces.gatherNotingNoExit(
-            unique,
-            from: url,
-            shouldStop: shouldStop,
-            progress: progress.part(.nodes, of: course)
-        )
+        let unique = IDSort.unique(of: [shape.network.refs, shape.obstacleRefs])
+        let reader = PBFReader(url: url, shouldStop: shouldStop, progress: progress.part(.nodes, of: course))
+        let (places, noExit, gates, free) = try NodePlacesReader(reader: reader)
+            .placesAndEnds(of: unique, slice: inventedIDs)
         defer { progress(1) }
 
-        // A way may name a node the extract does not contain, since the cut runs through
-        // ways. Such points are dropped, and a way left too short goes with them.
+        // The cut of an extract runs through ways. Points without a node are dropped, and so are
+        // the ways too short without them.
         var network = RoadNetwork()
         network.vocabulary = shape.network.vocabulary
         network.noExit = noExit
         network.gates = gates
+        network.freeID = free
         network.passages = shape.network.passages
         let placing = ProgressCourse<Placed>([
             (.roads, Double(shape.network.refs.count)), (.obstacles, Double(shape.obstacleRefs.count))
@@ -100,7 +93,6 @@ struct RoadNetworkLoader {
         return network
     }
 
-    /// The first pass: every road and obstacle, by node id, the blocks joined in order.
     private func collectShapes(progress: ProgressReport) throws -> ShapeCollector {
         var shape = ShapeCollector()
         var vocabulary: [String: UInt8] = [:]
@@ -113,7 +105,6 @@ struct RoadNetworkLoader {
         return shape
     }
 
-    /// The roads, with the points the extract carries.
     private static func placeWays(
         of shape: ShapeCollector,
         at places: NodePlaces,
@@ -121,7 +112,7 @@ struct RoadNetworkLoader {
         progress: ProgressReport
     ) {
         network.wayID.reserveCapacity(shape.network.wayCount)
-        // Sized for every point and cut to the points kept.
+        // For all the points, cut to those kept at the end.
         let count = shape.network.refs.count
         var refs = [Int64](repeating: 0, count: count)
         var lat = [Double](repeating: 0, count: count)
@@ -154,7 +145,6 @@ struct RoadNetworkLoader {
         network.lon = lon
     }
 
-    /// The obstacles, with the points the extract carries.
     private static func placeObstacles(
         of shape: ShapeCollector,
         at places: NodePlaces,
@@ -189,25 +179,20 @@ struct RoadNetworkLoader {
         network.obstacleLon = lon
     }
 
-    /// Where `compact` copies the points it keeps: their places, and for a way its node ids
-    /// too. Each run is copied by 1 lane into its own stretch, so it needs no lock.
+    /// The output of `compact`. Each run is copied by 1 lane into its own stretch, so there is no
+    /// lock.
     private struct Kept: @unchecked Sendable {
         let lat: UnsafeMutableBufferPointer<Double>
         let lon: UnsafeMutableBufferPointer<Double>
         let refs: UnsafeMutableBufferPointer<Int64>?
     }
 
-    /// Points looked up per stretch: whole runs at a time, so the slots held stay small
-    /// beside the refs themselves.
+    /// Limits the memory for the slots.
     private static let pointsPerStretch = 1 << 22
-    /// Runs handed to a core at a time.
     private static let runsPerLane = 1 << 12
 
-    /// Keeps, of each run of `refs`, the points `places` holds, and the run itself only
-    /// where enough remain: the extract's cut leaves some ways short. A stretch of runs at
-    /// a time, the points are looked up, counted and copied across the cores. `kept` is
-    /// told in order of each run kept and where its points end. `runs` holds the starts
-    /// and the end, as `RoadNetwork.start` does. Returns how many points were kept.
+    /// Drops the points missing in `places`, and the runs too short without them. `kept` is called
+    /// in order with each run kept and the end of its points. Returns the number of points kept.
     private static func compact(
         _ refs: [Int64],
         runs: [Int32],
@@ -236,8 +221,8 @@ struct RoadNetworkLoader {
         return total
     }
 
-    /// 1 stretch of runs as `compact` has it: the runs' slots, from the stretch's first
-    /// point, and where each kept run's points go, -1 for a run dropped.
+    /// `slots` start at the first point of the stretch. `targets` are the starts of the runs in the
+    /// output, or -1 for a run dropped.
     private struct Stretch {
         let runs: [Int32]
         let range: Range<Int>
@@ -245,8 +230,7 @@ struct RoadNetworkLoader {
         let targets: [Int]
     }
 
-    /// Where the stretch starting at `run` ends: as many whole runs as fit the stretch,
-    /// and at least 1.
+    /// As many whole runs as fit, and at least 1.
     private static func stretchEnd(from run: Int, runs: [Int32]) -> Int {
         let count = runs.count - 1
         let from = Int(runs[run])
@@ -265,15 +249,14 @@ struct RoadNetworkLoader {
         }
     }
 
-    /// Where a run keeping `points` starts in the output, the total moved past it; -1 for
-    /// a run too short to keep.
+    /// The start of a run in the output, or -1 for one too short. `total` moves past it.
     private static func place(_ points: Int, total: inout Int) -> Int {
         guard points >= RoadNetwork.leastPoints else { return -1 }
         defer { total += points }
         return total
     }
 
-    /// A run's slots, out of a stretch's that start at the stretch's first point.
+    /// `slots` start at the point `base`.
     @inline(__always)
     private static func slots(
         of run: Int,
@@ -284,7 +267,6 @@ struct RoadNetworkLoader {
         UnsafeBufferPointer(rebasing: slots[Int(runs[run]) - base..<Int(runs[run + 1]) - base])
     }
 
-    /// How many points each run of the stretch keeps, counted across the cores.
     private static func countKept(runs: [Int32], _ stretch: Range<Int>, slots: [Int64]) -> [Int] {
         var counts = [Int](repeating: 0, count: stretch.count)
         let base = Int(runs[stretch.lowerBound])
@@ -303,7 +285,6 @@ struct RoadNetworkLoader {
         return counts
     }
 
-    /// Copies every kept run of the stretch, across the cores.
     private static func copyKept(_ stretch: Stretch, _ refs: [Int64], _ places: NodePlaces, into out: Kept) {
         let base = Int(stretch.runs[stretch.range.lowerBound])
         let first = stretch.range.lowerBound, targets = stretch.targets
@@ -334,7 +315,6 @@ struct RoadNetworkLoader {
         }
     }
 
-    /// Runs `body` for each of `count` items, `runsPerLane` to a core at a time.
     private static func acrossLanes(_ count: Int, _ body: @Sendable (Int) -> Void) {
         DispatchQueue.concurrentPerform(iterations: (count + runsPerLane - 1) / runsPerLane) { lane in
             for one in lane * runsPerLane..<min(count, (lane + 1) * runsPerLane) { body(one) }

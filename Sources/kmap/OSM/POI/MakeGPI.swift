@@ -26,8 +26,7 @@ struct MakeGPI {
     var showOnMap = false
     /// `key=value` or `key=*`, mirroring the app's Hide on map choice.
     var exclude: [String] = []
-    /// Asked as the extracts are read, which can take minutes: true stops with a
-    /// `CancellationError`, nothing written.
+    /// True ends the run before anything is written.
     var shouldStop: () -> Bool = { false }
 
     struct Report {
@@ -65,8 +64,8 @@ struct MakeGPI {
             blobWays.append(ranges)
         }
         if shouldStop() { throw CancellationError() }
-        try scan.addMultipolygons(urls: sources, blobWays: blobWays)
-        var points = try scan.resolve(urls: sources)
+        try scan.addMultipolygons(urls: sources, blobWays: blobWays, shouldStop: shouldStop)
+        var points = try scan.resolve(urls: sources, shouldStop: shouldStop)
         // The nodes come first, then the areas: counted after the repeats are gone.
         // Overlapping extracts carry a border point twice: it is written once.
         let kept = Self.keptOnce(points)
@@ -94,6 +93,7 @@ struct MakeGPI {
             icon: showOnMap ? GPIFile.Icon.dot : nil,
             madeAt: Self.dataDate(of: sources)
         )
+        if shouldStop() { throw CancellationError() }
         try FileTools.write(file, to: destination)
 
         var report = Report()

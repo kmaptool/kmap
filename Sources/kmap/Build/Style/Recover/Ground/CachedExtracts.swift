@@ -14,8 +14,8 @@ struct CachedExtracts {
         FileTools.exists(destination(for: region))
     }
 
-    /// Every cached extract with its ground: its region's outline where the index knows it, else
-    /// its header's box. A file whose header does not read is skipped.
+    /// The ground is the outline of the region where the index has it, else the box of the header.
+    /// A file with neither is skipped.
     func grounds() -> [(file: URL, ground: Region, known: Bool)] {
         var regions: [String: Region] = [:]
         for region in index?.regions.values.filter({ $0.pbfURL != nil }) ?? [] {
@@ -29,12 +29,13 @@ struct CachedExtracts {
                 out.append((url, region, true))
                 continue
             }
-            guard let header = (try? reader.headerBBox()) ?? nil else { continue }
-            let bbox = BBox(minLon: header.minLon, minLat: header.minLat, maxLon: header.maxLon, maxLat: header.maxLat)
-            guard bbox.isValid else { continue }
+            guard let bbox = (try? reader.headerBBox()) ?? nil else { continue }
             let name = url.lastPathComponent
             out.append(
-                (url, Region(id: name, name: name, parentID: nil, pbfURL: nil, bbox: bbox, boxes: [bbox]), false)
+                (
+                    url, Region(id: name, name: name, parentID: nil, pbfURL: nil, bbox: bbox, boxes: bbox.sidesOf180),
+                    false
+                )
             )
         }
         return out.sorted { $0.file.path < $1.file.path }

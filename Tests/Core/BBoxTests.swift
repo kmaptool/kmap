@@ -140,4 +140,13 @@ final class BBoxTests: XCTestCase {
         XCTAssertEqual(turned(-180, -177, toward: 179.5), [180, 183])
         XCTAssertEqual(turned(10, 20, toward: 15), [10, 20])
     }
+
+    func testTheSharedGroundIsFoundOnBothSidesOf180() {
+        let past = BBox(minLon: 178, minLat: 0, maxLon: 182, maxLat: 2)
+        let west = BBox(minLon: -179.5, minLat: 1, maxLon: -178.5, maxLat: 3)
+        XCTAssertEqual(past.shared(with: west), [BBox(minLon: -179.5, minLat: 1, maxLon: -178.5, maxLat: 2)])
+        XCTAssertEqual(west.shared(with: past), past.shared(with: west))
+        XCTAssertEqual(past.shared(with: past).count, 2)
+        XCTAssertEqual(past.shared(with: BBox(minLon: 0, minLat: 0, maxLon: 1, maxLat: 1)), [])
+    }
 }

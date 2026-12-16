@@ -39,6 +39,26 @@ final class AnnotateStepTests: SplitTestCase {
         XCTAssertEqual(lanes(build), 0)
     }
 
+    /// Without a scan the contours are traced before the pass, not during it.
+    func testTheContoursAreAddedWithoutAScanToo() async throws {
+        let build = PipelineFixture.context(workRoot: try scratchFolder()) {
+            $0.codePage = CodePage.utf8
+            $0.descriptions = .off
+            $0.healRoadEnds = false
+            $0.routable = false
+            $0.contours = true
+        }
+        XCTAssertFalse(AnnotateScope(recipe: build.recipe).scansFeatures)
+        let contour = try extract("contour0000.osm.pbf", nodes: [(3, 300)])
+        let files = try await annotate(
+            [try extract("a.osm.pbf", nodes: [(1, 100)])],
+            build,
+            contours: Task { [contour] }
+        )
+        XCTAssertEqual(files.count, 1)
+        XCTAssertEqual(Set(try TagReader.read(URL(fileURLWithPath: files[0])).nodes.keys), [1, 3])
+    }
+
     /// The splitter takes an id once.
     func testWhatTheRepairOfEachRegionInventsHasIDsOfItsOwn() async throws {
         let build = PipelineFixture.context(workRoot: try scratchFolder(), regions: 2) {
@@ -141,7 +161,7 @@ final class AnnotateStepTests: SplitTestCase {
     private func lanes(_ build: BuildContext) -> Int? { build.board.stages.first { $0.id == .split }?.lanes }
 
     /// A track that ends 2 m short of another, with a kerb between.
-    private func roads(_ name: String, _ change: (inout [PBFWriter.Node]) -> Void = { _ in }) throws -> URL {
+    private func roads(_ name: String, _ change: (inout [PBFNode]) -> Void = { _ in }) throws -> URL {
         let url = path(name), writer = try PBFWriter(to: url), metre = 1.0 / 111_320
         writer.header()
         var nodes = [
@@ -149,14 +169,14 @@ final class AnnotateStepTests: SplitTestCase {
             (44.5 + metre, 34.5005), (44.5 + metre, 34.5015)
         ]
         .enumerated().map {
-            PBFWriter.Node(id: Int64($0 + 1), lat: $1.0, lon: $1.1, tags: [])
+            PBFNode(id: Int64($0 + 1), lat: $1.0, lon: $1.1, tags: [])
         }
         change(&nodes)
         writer.nodes(nodes)
         writer.ways([
-            PBFWriter.Way(id: 1, refs: [1, 2], tags: [("highway", "track")]),
-            PBFWriter.Way(id: 2, refs: [3, 4], tags: [("highway", "track")]),
-            PBFWriter.Way(id: 3, refs: [5, 6], tags: [("barrier", "kerb")])
+            PBFWay(id: 1, refs: [1, 2], tags: [("highway", "track")]),
+            PBFWay(id: 2, refs: [3, 4], tags: [("highway", "track")]),
+            PBFWay(id: 3, refs: [5, 6], tags: [("barrier", "kerb")])
         ])
         try writer.finish()
         return url

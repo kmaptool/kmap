@@ -48,7 +48,7 @@ final class CustomPOIsTests: XCTestCase {
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(
+            PBFNode(
                 id: 1,
                 lat: 44.5,
                 lon: 33.5,

@@ -25,7 +25,7 @@ final class CachedExtractsTests: GroundTestCase {
         addTeardownBlock { FileTools.removeIfPresent(extract) }
         Paths.ensure(Paths.pbfCache)
         let writer = try PBFWriter(to: extract)
-        writer.header(bbox: (minLat: 10, minLon: 100, maxLat: 12, maxLon: 103))
+        writer.header(bbox: BBox(minLon: 100, minLat: 10, maxLon: 103, maxLat: 12))
         try writer.finish()
         let held = try XCTUnwrap(
             CachedExtracts(index: try index()).grounds().first { $0.file.lastPathComponent == name }

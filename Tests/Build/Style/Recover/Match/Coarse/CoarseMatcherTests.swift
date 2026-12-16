@@ -9,7 +9,7 @@ final class CoarseMatcherTests: MatchTestCase {
         writer.header()
         let at = spot(7)
         writer.nodes([
-            PBFWriter.Node(
+            PBFNode(
                 id: 70,
                 lat: at.lat,
                 lon: at.lon,

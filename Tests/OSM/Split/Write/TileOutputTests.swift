@@ -111,7 +111,7 @@ final class TileOutputTests: SplitTestCase {
     }
 
     func testNothingInTwoInputsIsWrittenTwice() throws {
-        let relation = PBFWriter.Relation(
+        let relation = PBFRelation(
             id: 20,
             members: [.init(kind: 1, ref: 10, role: "")],
             tags: [("type", "route")]

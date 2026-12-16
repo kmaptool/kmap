@@ -1,10 +1,9 @@
 import Foundation
 
 extension MakeGPI {
-    /// First pass: the objects worth carrying, and the node ids the closed ways need.
+    /// The first pass: the points, and the node ids of the closed ways.
     struct Scan: OSMSink {
         private static let descriptionKeys = ["description:ru", "description", "description:en"]
-        /// Tags that make an object worth carrying as a POI at all.
         private static let poiKeys = [
             "natural", "amenity", "tourism", "historic", "shop", "leisure",
             "man_made", "waterway", "mountain_pass", "information",
@@ -14,13 +13,12 @@ extension MakeGPI {
         let prefer: String
         let exclude: (exact: Set<String>, wildcard: Set<String>)
 
-        /// Written out: Swift 6.0 makes the memberwise one private for `keyKinds`.
+        /// Swift 6.0 makes the memberwise one private because of `keyKinds`.
         init(prefer: String, exclude: (exact: Set<String>, wildcard: Set<String>)) {
             self.prefer = prefer
             self.exclude = exclude
         }
 
-        /// Takes another block's findings: the counts add, and the areas keep their order.
         mutating func take(_ other: Scan) {
             points.append(contentsOf: other.points)
             areaName.append(contentsOf: other.areaName)
@@ -55,7 +53,7 @@ extension MakeGPI {
         var points: [Point] = []
         var uninformative = 0
         var excluded = 0
-        /// Closed ways: their id, name and description, and where their nodes are to be found.
+        /// Of the closed ways.
         var areaWay: [Int64] = []
         var areaName: [String] = []
         var areaDescription: [String] = []
@@ -69,16 +67,14 @@ extension MakeGPI {
             tags: ArraySlice<Int32>,
             block: OSMBlock
         ) {
-            // Most tagged nodes are not points of interest, and most that are carry no
-            // description: both are asked of the keys before any dictionary is built.
+            // Checked by the keys before a dictionary is made: few tagged nodes are points of
+            // interest with a description.
             var interesting = false, described = false
             var at = tags.startIndex
             while at + 1 < tags.endIndex {
-                let key = Int(tags[at])
-                if key < keyKinds.count {
-                    interesting = interesting || keyKinds[key] == .interest
-                    described = described || keyKinds[key] == .description
-                }
+                let kind = kind(of: tags[at])
+                interesting = interesting || kind == .interest
+                described = described || kind == .description
                 at += 2
             }
             guard interesting, described else { return }
@@ -100,8 +96,7 @@ extension MakeGPI {
             }
         }
 
-        /// The lowest and highest way id in this block, for a second look at only the
-        /// blocks that can hold a multipolygon's outer ways.
+        /// To read again only the blocks that may have the ways of multipolygons.
         var wayIDs: ClosedRange<Int64>?
 
         mutating func way(
@@ -126,17 +121,16 @@ extension MakeGPI {
             areaStart.append(Int32(areaRefs.count))
         }
 
-        /// Multipolygons carried: their name and description, and their outer ways, read
-        /// in a pass of their own as the ways come before the relations in a file.
+        /// Of the multipolygons, with the ids of their ways.
         var relationName: [String] = []
         var relationDescription: [String] = []
         var relationOuters: [[Int64]] = []
         var relationInners: [[Int64]] = []
-        /// The multipolygons, once their ways are read: outer and inner rings by node id.
+        /// Of the multipolygons whose ways are read, with the node ids of their rings.
         var polygonName: [String] = []
         var polygonDescription: [String] = []
         var polygonRings: [(outers: [[Int64]], inners: [[Int64]])] = []
-        /// The multipolygons each outer way belongs to.
+        /// By the id of an outer way.
         var polygonsOf: [Int64: [Int]] = [:]
 
         mutating func relation(
@@ -148,8 +142,8 @@ extension MakeGPI {
             values: ArraySlice<Int32>,
             block: OSMBlock
         ) {
-            // Most relations are routes, boundaries and restrictions: told apart by their
-            // type alone, before any of their tags is read into a dictionary.
+            // The type is checked before a dictionary is made: most relations are routes,
+            // boundaries and restrictions.
             var multipolygon = false
             for (i, key) in keys.enumerated() where i < values.count {
                 guard let name = block.strings.bytes(Int(key)), name.elementsEqual("type".utf8) else { continue }
@@ -164,9 +158,10 @@ extension MakeGPI {
             }
             guard let taken = take(pairs) else { return }
             var outers: [Int64] = [], inners: [Int64] = []
-            for at in memberKinds.indices where memberKinds[at] == 1 {
-                let role = block.text(Int(memberRoles[memberRoles.startIndex + (at - memberKinds.startIndex)]))
-                let way = memberIDs[memberIDs.startIndex + (at - memberKinds.startIndex)]
+            let roles = memberRoles.map { block.text(Int($0)) }
+            for (at, (kind, way)) in zip(memberKinds, memberIDs).enumerated() where kind == 1 {
+                // A damaged relation may have fewer roles.
+                let role = at < roles.count ? roles[at] : ""
                 if role == "outer" || role.isEmpty { outers.append(way) } else if role == "inner" { inners.append(way) }
             }
             guard !outers.isEmpty else { return }
@@ -176,8 +171,7 @@ extension MakeGPI {
             relationInners.append(inners)
         }
 
-        /// What each entry of this block's string table is as a key, found once as the
-        /// block begins: then a node's keys are looked up, not spelled out.
+        /// The kinds of the strings of the block, found once for all its objects.
         private enum KeyKind { case other, interest, description }
         private var keyKinds: [KeyKind] = []
         private static let interestBytes = poiKeys.map { Array($0.utf8) }
@@ -197,18 +191,23 @@ extension MakeGPI {
             }
         }
 
-        /// Whether these keys name a point of interest and a description, both of which
-        /// a carried object has.
+        /// A damaged file may have keys outside the strings.
+        private func kind(of key: Int32) -> KeyKind {
+            keyKinds.indices.contains(Int(key)) ? keyKinds[Int(key)] : .other
+        }
+
+        /// Whether the keys have both a point of interest and a description.
         private func isCandidate(_ keys: ArraySlice<Int32>) -> Bool {
             var interesting = false, described = false
-            for key in keys where Int(key) < keyKinds.count {
-                interesting = interesting || keyKinds[Int(key)] == .interest
-                described = described || keyKinds[Int(key)] == .description
+            for key in keys {
+                let kind = kind(of: key)
+                interesting = interesting || kind == .interest
+                described = described || kind == .description
             }
             return interesting && described
         }
 
-        /// Whether this object is carried, and under what name.
+        /// Nil for an object to be left out.
         private mutating func take(_ tags: [String: String]) -> (name: String, description: String)? {
             guard Self.poiKeys.contains(where: { tags[$0] != nil }) else { return nil }
             var order = Self.descriptionKeys
@@ -223,8 +222,7 @@ extension MakeGPI {
                     .first(where: { !$0.isEmpty })
             else { return nil }
 
-            // Hidden on the map means hidden here. Counted after the description check,
-            // so the tally means described entries dropped.
+            // Hidden on the map too. Only objects with a description are counted.
             for key in exclude.wildcard where tags[key] != nil {
                 excluded += 1
                 return nil
@@ -237,15 +235,13 @@ extension MakeGPI {
                 }
             }
 
-            // In the map's own language where OSM has it.
             var name = tags["name:" + prefer] ?? tags["name"] ?? tags["name:ru"] ?? ""
             guard MakeGPI.worthCarrying(description, name) else {
                 uninformative += 1
                 return nil
             }
             if name.isEmpty {
-                // Fall back to what the thing is, so the list is navigable.
-                // In Russian where the map is, as its labels for the unnamed are.
+                // The kind instead, in Russian on a Russian map.
                 for key in Self.poiKeys {
                     guard let value = tags[key] else { continue }
                     name =
@@ -257,10 +253,13 @@ extension MakeGPI {
             return (name, description)
         }
 
-        /// The multipolygons' rings, joined from their ways. Relations come after ways in a
-        /// file, so the outer ways are read in a second look at only the blocks that can hold
-        /// them, which `blobWays` names per file.
-        mutating func addMultipolygons(urls: [URL], blobWays: [[ClosedRange<Int64>?]]) throws {
+        /// Relations come after ways in a file, so the blocks that may have their ways are read
+        /// again. `blobWays` has the range of the way ids of each block, by file.
+        mutating func addMultipolygons(
+            urls: [URL],
+            blobWays: [[ClosedRange<Int64>?]],
+            shouldStop: @escaping () -> Bool
+        ) throws {
             guard !relationOuters.isEmpty else { return }
             let wanted = Array(Set(relationOuters.joined()).union(relationInners.joined())).sorted()
             func holdsWanted(_ range: ClosedRange<Int64>) -> Bool {
@@ -275,7 +274,8 @@ extension MakeGPI {
             for (file, url) in urls.enumerated() {
                 let ranges = file < blobWays.count ? blobWays[file] : []
                 let chosen = Set(ranges.indices.filter { ranges[$0].map(holdsWanted) ?? false })
-                try PBFReader(url: url).readInOrder(blobs: chosen, make: { MemberWays(wanted: wanted) }) { part in
+                let reader = PBFReader(url: url, shouldStop: shouldStop)
+                try reader.readInOrder(blobs: chosen, make: { MemberWays(wanted: wanted) }) { part in
                     pieces.merge(part.found) { first, _ in first }
                     part.found.removeAll(keepingCapacity: true)
                 }
@@ -293,21 +293,20 @@ extension MakeGPI {
             }
         }
 
-        /// Second pass: where the closed ways are. Each is placed inside itself: at its
-        /// centroid, or where that falls outside, as for a crescent, a beach or a lake with a
-        /// bay, midway along the widest stretch of it on the centroid's latitude.
-        func resolve(urls: [URL]) throws -> [Point] {
+        /// The second pass: the places of the closed ways.
+        func resolve(urls: [URL], shouldStop: @escaping () -> Bool) throws -> [Point] {
             guard !areaName.isEmpty || !polygonName.isEmpty else { return points }
             let polygonRefs = polygonRings.flatMap { Array($0.outers.joined()) + Array($0.inners.joined()) }
-            let wanted = NodePlaces.wantedIDs(from: areaRefs + polygonRefs)
-            let gathered = try urls.map { try NodePlaces.gather(wanted, from: $0) }
+            let wanted = IDSort.unique(of: [areaRefs, polygonRefs])
+            let gathered = try urls.map {
+                try NodePlacesReader(reader: PBFReader(url: $0, shouldStop: shouldStop)).places(of: wanted)
+            }
             func placeOf(_ id: Int64) -> (lat: Double, lon: Double)? {
                 for places in gathered { if let place = places.place(of: id) { return place } }
                 return nil
             }
 
-            // A multipolygon by its largest outer ring, its own holes left out: a museum's
-            // point is not put in its courtyard.
+            // The largest outer ring without its holes, so that no point is in a courtyard.
             var polygonPoints: [Int: Point] = [:]
             for (i, rings) in polygonRings.enumerated() {
                 let outers = rings.outers.map { $0.compactMap(placeOf) }
@@ -324,8 +323,8 @@ extension MakeGPI {
 
             var out = points
             for i in 0..<areaName.count {
-                // An outer way tagged as its multipolygon is: the polygon's point stands for
-                // both, where it has one, and the way's own centroid may be in the courtyard.
+                // An outer way with the tags of its multipolygon has 1 point with it. Its own one
+                // might be in the courtyard.
                 let twin = polygonsOf[areaWay[i]]?.contains {
                     polygonPoints[$0] != nil && polygonName[$0] == areaName[i]
                         && polygonDescription[$0] == areaDescription[i]
@@ -342,7 +341,7 @@ extension MakeGPI {
 }
 
 extension MakeGPI {
-    /// Labels for the unnamed, as the Russian map draws them: `key=value` to its word.
+    /// The labels of unnamed objects on a Russian map, by `key=value`.
     static let russianLabels: [String: String] = {
         var out: [String: String] = [:]
         for raw in StyleAssets.russianLabels.split(separator: "\n") {
@@ -353,15 +352,12 @@ extension MakeGPI {
         return out
     }()
 
-    /// What an unnamed thing is called in Russian: as the map labels it, else by the
-    /// list below, else as the hide list names it.
     static func russianName(key: String, value: String) -> String? {
         russianLabels["\(key)=\(value)"] ?? russianExtras["\(key)=\(value)"]
             ?? HideableNames.features["\(key)-\(value)"]
     }
 
-    /// The kinds a list of POIs has and neither names, and those the hide list names as a
-    /// heading in the plural, where 1 point needs the singular.
+    /// Kinds missing in both lists, and those with a plural in the hide list.
     private static let russianExtras: [String: String] = [
         "natural=tree": "Дерево",
         "amenity=parking": "Парковка",
@@ -373,7 +369,7 @@ extension MakeGPI {
         "leisure=slipway": "Спуск для лодок"
     ]
 
-    /// The area a ring encloses, in square degrees, either way round.
+    /// In square degrees, for either direction.
     static func area(_ ring: [(lat: Double, lon: Double)]) -> Double {
         guard ring.count >= 3 else { return 0 }
         var twice = 0.0
@@ -384,9 +380,8 @@ extension MakeGPI {
         return abs(twice) / 2
     }
 
-    /// A point inside a ring and outside its holes: its centroid where that is inside,
-    /// otherwise the middle of the widest stretch inside along the centroid's latitude;
-    /// the bounding box's centre for a ring too small to say.
+    /// The centroid, or where it is outside, as for a crescent, the middle of the widest stretch
+    /// inside on its latitude. The centre of the box where there is neither.
     static func pointInside(
         _ ring: [(lat: Double, lon: Double)],
         holes: [[(lat: Double, lon: Double)]] = []
@@ -394,35 +389,37 @@ extension MakeGPI {
         guard !ring.isEmpty else { return nil }
         let lats = ring.map(\.lat), lons = ring.map(\.lon)
         let box = ((lats.min()! + lats.max()!) / 2, (lons.min()! + lons.max()!) / 2)
-        guard ring.count >= 4 else { return box }
+        guard ring.count >= 3 else { return box }
+        // From the first point: in degrees from 0 the area of a house is lost in the rounding.
+        let origin = ring[0]
         var twice = 0.0, cLat = 0.0, cLon = 0.0
-        for i in 0..<ring.count {
-            let a = ring[i], b = ring[(i + 1) % ring.count]
+        for i in 1..<(ring.count - 1) {
+            let a = (lat: ring[i].lat - origin.lat, lon: ring[i].lon - origin.lon)
+            let b = (lat: ring[i + 1].lat - origin.lat, lon: ring[i + 1].lon - origin.lon)
             let cross = a.lon * b.lat - b.lon * a.lat
             twice += cross
             cLon += (a.lon + b.lon) * cross
             cLat += (a.lat + b.lat) * cross
         }
         guard abs(twice) > 1e-18 else { return box }
-        let centroid = (lat: cLat / (3 * twice), lon: cLon / (3 * twice))
-        // Even-odd over the ring and its holes alike: each pair of crossings bounds ground.
-        var crossings: [Double] = []
-        for edges in [ring] + holes {
+        let centroid = (lat: origin.lat + cLat / (3 * twice), lon: origin.lon + cLon / (3 * twice))
+        // A hole may be of another outer ring, outside this one.
+        var crossings: [(lon: Double, isOfHole: Bool)] = []
+        for (number, edges) in ([ring] + holes).enumerated() {
             for i in 0..<edges.count {
                 let a = edges[i], b = edges[(i + 1) % edges.count]
                 if (a.lat > centroid.lat) == (b.lat > centroid.lat) { continue }
-                crossings.append(a.lon + (b.lon - a.lon) * (centroid.lat - a.lat) / (b.lat - a.lat))
+                crossings.append((a.lon + (b.lon - a.lon) * (centroid.lat - a.lat) / (b.lat - a.lat), number > 0))
             }
         }
-        crossings.sort()
+        crossings.sort { $0.lon < $1.lon }
         var widest: (from: Double, to: Double)?
-        var at = 0
-        while at + 1 < crossings.count {
-            if crossings[at] <= centroid.lon && centroid.lon <= crossings[at + 1] { return centroid }
-            if crossings[at + 1] - crossings[at] > (widest.map { $0.to - $0.from } ?? -1) {
-                widest = (crossings[at], crossings[at + 1])
-            }
-            at += 2
+        var isInRing = false, isInHole = false
+        for (here, next) in zip(crossings, crossings.dropFirst()) {
+            if here.isOfHole { isInHole.toggle() } else { isInRing.toggle() }
+            guard isInRing, !isInHole else { continue }
+            if here.lon <= centroid.lon && centroid.lon <= next.lon { return centroid }
+            if next.lon - here.lon > (widest.map { $0.to - $0.from } ?? -1) { widest = (here.lon, next.lon) }
         }
         guard let widest else { return box }
         return (centroid.lat, (widest.from + widest.to) / 2)

@@ -1,43 +1,35 @@
 import Foundation
 
-/// Areas that merely repeat a venue already on the map.
-///
-/// OSM often maps a place twice, on the site and on the building in it, and
-/// `--add-pois-to-areas` turns both into a POI. A style rule sees only the tags of the
-/// object in front of it, so the containment test has to happen here, on the geometry.
+/// Areas that repeat a venue on the map. A place is often mapped twice, as a site and as the
+/// building in it, and `--add-pois-to-areas` makes a POI of each. Style rules have no geometry.
 struct VenueScan {
-    /// Keys whose areas mkgmap turns into a POI, and so can put a second icon on one that
-    /// is already there.
+    /// Keys whose areas get a POI from mkgmap.
     static let keys = ["amenity", "shop", "tourism", "office", "healthcare"]
 
     struct Area {
         var id: Int64
-        /// Where it stood in the file. Swift's sort is not stable, so areas of equal size
-        /// are ordered by this to keep the result the same from run to run.
+        /// The place in the file, to order areas of equal size: the sort is not stable.
         var seen: Int
         var tag: String
         var ring: [(x: Double, y: Double)]
         var box: (x0: Double, y0: Double, x1: Double, y1: Double)
         var size: Double
         var named: Bool
-        /// Its name, to tell 2 places apart; empty where it has none.
+        /// Empty where there is none.
         var name: String = ""
     }
 
-    /// Whether 2 names say these are different places, not 1 mapped twice: both named,
-    /// and named otherwise.
+    /// Whether 2 names are of 2 places, not of 1 mapped twice.
     static func differ(_ one: String, _ other: String) -> Bool {
         !one.isEmpty && !other.isEmpty && one != other
     }
 
-    /// Which way ids repeat an enclosing venue, or one already marked by a node.
+    /// The ids of the ways that repeat an enclosing venue or a venue node.
     static func duplicates(
         in url: URL,
         shouldStop: @escaping () -> Bool = { false },
         progress: ProgressReport = .silent
     ) throws -> Set<Int64> {
-        // Both passes decode on every core; the joining stays in file order, which is what
-        // lets the second one walk the wanted ids instead of searching for each.
         let course = Self.course
         let shape = try readVenueWays(in: url, shouldStop: shouldStop, progress: progress.part(.ways, of: course))
         let (places, venues) = try readVenueNodes(
@@ -58,7 +50,7 @@ struct VenueScan {
 
     private static let course = ProgressCourse<Step>([(.ways, 13.2), (.nodes, 4.6), (.mark, 5.3)])
 
-    /// First pass over the extract: every closed way carrying a venue tag.
+    /// Closed ways with a venue tag.
     private static func readVenueWays(
         in url: URL,
         shouldStop: @escaping () -> Bool,
@@ -80,15 +72,14 @@ struct VenueScan {
         return shape
     }
 
-    /// Second pass: where the ways' member nodes stand, and the venue nodes in their own
-    /// right.
+    /// The places of the nodes of the ways, and the venue nodes.
     private static func readVenueNodes(
         in url: URL,
         wanted refs: [Int64],
         shouldStop: @escaping () -> Bool,
         progress: ProgressReport
     ) throws -> (NodePlaces, [(tag: String, x: Double, y: Double, name: String)]) {
-        var places = NodePlaces(wanted: NodePlaces.wantedIDs(from: refs))
+        var places = NodePlaces(wanted: IDSort.unique(of: [refs]))
         var venues: [(tag: String, x: Double, y: Double, name: String)] = []
         var reader = PBFReader(url: url, shouldStop: shouldStop)
         reader.progress = progress
@@ -100,8 +91,7 @@ struct VenueScan {
         return (places, venues)
     }
 
-    /// Joins the two passes: each way's refs resolved to a ring, with its bounding box.
-    /// A way whose ring cannot be resolved to at least a triangle is dropped.
+    /// A way with less than a triangle in the extract is dropped.
     private static func assemble(_ shape: Shapes, places: NodePlaces) -> [Area] {
         var areas: [Area] = []
         for (i, id) in shape.ids.enumerated() {
@@ -140,14 +130,13 @@ struct VenueScan {
         var nodesByTag: [String: [(x: Double, y: Double, name: String)]] = [:]
         for node in nodes { nodesByTag[node.tag, default: []].append((node.x, node.y, node.name)) }
 
-        // Tags do not interact, so the groups are independent and go out to every core;
-        // the sets are unioned afterwards, which does not depend on order.
+        // Areas of different tags are independent.
         let tags = byTag.keys.sorted()
-        // Read-only from here on, and read from every lane.
+        // Constants, as other threads read them.
         let groups = byTag, points = nodesByTag
         var parts = [Set<Int64>](repeating: [], count: tags.count)
         parts.withUnsafeMutableBufferPointer { slots in
-            // Each tag fills only its own slot, which no type can say: nothing is shared.
+            // Each tag has its own slot.
             nonisolated(unsafe) let slots = slots
             DispatchQueue.concurrentPerform(iterations: tags.count) { i in
                 slots[i] = markOne(groups[tags[i]] ?? [], nodes: points[tags[i]] ?? [])
@@ -158,22 +147,19 @@ struct VenueScan {
         return marked
     }
 
-    /// One tag's worth: the areas carrying it, and the venue nodes carrying the same tag.
+    /// For the areas and the nodes of 1 tag.
     private static func markOne(_ group: [Area], nodes: [(x: Double, y: Double, name: String)]) -> Set<Int64> {
         var group = group
-        // Largest first, and file order between equals -- the enclosing area has to be met
-        // before the one it encloses.
+        // Larger areas first, as they enclose the others.
         group.sort { $0.size == $1.size ? $0.seen < $1.seen : $0.size > $1.size }
         var marked = Set<Int64>()
         let grid = Grid(group)
 
-        // An area drawn round a POI node carrying the same tag. Read from the node's side:
-        // an area is marked if any node falls in it, so the direction does not matter.
+        // Areas round a node with the same tag.
         for point in nodes {
             grid.candidates(at: (point.x, point.y)) { at in
                 let area = group[at]
-                // A named area is kept over an unnamed node: only areas are marked here,
-                // and marking it would leave the place without its name.
+                // A named area is kept over an unnamed node, or the name would be lost.
                 guard !marked.contains(area.id), !differ(point.name, area.name),
                     !(area.named && point.name.isEmpty),
                     point.x >= area.box.x0, point.x <= area.box.x1,
@@ -184,28 +170,27 @@ struct VenueScan {
             }
         }
 
-        // An area inside another with the same tag. Only the larger areas met earlier can
-        // enclose it, and an enclosing box always covers this box's lower left corner.
+        // Areas inside another with the same tag. Only a larger one can enclose an area, and its
+        // box has the lower left corner of the other.
         for (j, inner) in group.enumerated() {
             let centre = ((inner.box.x0 + inner.box.x1) / 2, (inner.box.y0 + inner.box.y1) / 2)
             grid.candidates(at: (inner.box.x0, inner.box.y0)) { i in
                 guard i < j else { return }
                 let outer = group[i]
-                // Bounding boxes settle nearly every pair.
+                // The boxes rule out nearly every pair.
                 guard !differ(inner.name, outer.name),
                     inner.box.x0 >= outer.box.x0, inner.box.y0 >= outer.box.y0,
                     inner.box.x1 <= outer.box.x1, inner.box.y1 <= outer.box.y1,
                     inside(centre, outer.ring)
                 else { return }
-                // The enclosing area usually carries the name, so the inner one goes; where
-                // the naming runs the other way, the named one is kept.
+                // The inner area goes, unless only it has a name.
                 marked.insert(inner.named && !outer.named ? outer.id : inner.id)
             }
         }
         return marked
     }
 
-    /// Whether a point lies inside a ring, by ray casting.
+    /// By ray casting.
     static func inside(_ point: (x: Double, y: Double), _ ring: [(x: Double, y: Double)]) -> Bool {
         var within = false
         var j = ring.count - 1

@@ -2,44 +2,19 @@ import XCTest
 
 @testable import kmap
 
-/// Writing a repaired copy of an extract: some blocks rebuilt, the rest copied as bytes.
-///
-/// Checked whole, file in and file out: objects the pass did not mean to touch come out
-/// untouched.
-final class PBFRewriterTests: XCTestCase {
-    private var directory = URL(fileURLWithPath: "/tmp")
-
-    override func setUpWithError() throws {
-        directory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("kmap-rewriter-tests-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    }
-
-    override func tearDownWithError() throws {
-        try? FileManager.default.removeItem(at: directory)
-    }
-
-    private func path(_ name: String) -> URL { directory.appendingPathComponent(name) }
-
-    private func read(_ url: URL) throws -> CollectedElements {
-        var collected = CollectedElements()
-        try PBFReader(url: url).read(into: &collected)
-        return collected
-    }
-
-    /// A small extract: nodes with tags, ways over them.
+final class PBFRewriterTests: PBFTestCase {
     @discardableResult
     private func makeExtract(
         _ url: URL,
-        nodes: [PBFWriter.Node]? = nil,
-        ways: [PBFWriter.Way]? = nil
+        nodes: [PBFNode]? = nil,
+        ways: [PBFWay]? = nil
     ) throws -> URL {
         let writer = try PBFWriter(to: url)
-        writer.header(bbox: (minLat: 44, minLon: 33, maxLat: 45, maxLon: 34))
+        writer.header(bbox: BBox(minLon: 33, minLat: 44, maxLon: 34, maxLat: 45))
         writer.nodes(
             nodes
                 ?? (1...100).map {
-                    PBFWriter.Node(
+                    PBFNode(
                         id: Int64($0),
                         lat: 44.5 + Double($0) * 1e-4,
                         lon: 33.5,
@@ -49,8 +24,8 @@ final class PBFRewriterTests: XCTestCase {
         )
         writer.ways(
             ways ?? [
-                PBFWriter.Way(id: 1000, refs: Array(1...50), tags: [("highway", "track")]),
-                PBFWriter.Way(id: 1001, refs: Array(51...100), tags: [("highway", "path")])
+                PBFWay(id: 1000, refs: Array(1...50), tags: [("highway", "track")]),
+                PBFWay(id: 1001, refs: Array(51...100), tags: [("highway", "path")])
             ]
         )
         try writer.finish()
@@ -61,13 +36,11 @@ final class PBFRewriterTests: XCTestCase {
         PBFRewriter(url: source, plan: RepairPlan(), network: RoadNetwork(), language: "")
     }
 
-    // MARK: Copying
-
     func testAnExtractWithNothingToRepairComesOutWithEveryObjectIntact() throws {
         let source = try makeExtract(path("in.osm.pbf"))
         let out = path("out.osm.pbf")
         let tally = try {
-            var made = rewriter(source); return try made.write(to: out)
+            let made = rewriter(source); return try made.write(to: out)
         }()
 
         let before = try read(source)
@@ -84,7 +57,7 @@ final class PBFRewriterTests: XCTestCase {
         let source = try makeExtract(path("in.osm.pbf"))
         let out = path("out.osm.pbf")
         _ = try {
-            var made = rewriter(source); return try made.write(to: out)
+            let made = rewriter(source); return try made.write(to: out)
         }()
         let box = try PBFReader(url: out).headerBBox()
         XCTAssertEqual(box?.minLat ?? 0, 44, accuracy: 1e-9)
@@ -92,15 +65,14 @@ final class PBFRewriterTests: XCTestCase {
     }
 
     func testManyBlocksAllComeThroughInOrder() throws {
-        // Past the width of the batch the pass inflates in; a block returned out of order
-        // shows up as an id out of sequence.
+        // More than a batch.
         let source = path("many.osm.pbf")
         let writer = try PBFWriter(to: source)
         writer.header()
         for batch in 0..<30 {
             writer.nodes(
                 (0..<1000).map {
-                    PBFWriter.Node(id: Int64(batch * 1000 + $0 + 1), lat: 44, lon: 33, tags: [])
+                    PBFNode(id: Int64(batch * 1000 + $0 + 1), lat: 44, lon: 33, tags: [])
                 }
             )
         }
@@ -108,14 +80,12 @@ final class PBFRewriterTests: XCTestCase {
 
         let out = path("many-out.osm.pbf")
         _ = try {
-            var made = rewriter(source); return try made.write(to: out)
+            let made = rewriter(source); return try made.write(to: out)
         }()
         XCTAssertEqual(try read(out).nodes.map(\.id), Array(1...30_000))
     }
 
-    // MARK: Changing what it was asked to change
-
-    func testABarrierNodeIsToldWhichKindOfWayItStandsOn() throws {
+    func testABarrierNodeIsTaggedWithTheKindOfItsWay() throws {
         let source = try makeExtract(path("in.osm.pbf"))
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
@@ -129,9 +99,8 @@ final class PBFRewriterTests: XCTestCase {
             after.nodes.first { $0.id == 9 }?.tags.first { $0.0 == "kmap:on" }?.1,
             "path"
         )
-        // And nothing else was touched.
         XCTAssertNil(after.nodes.first { $0.id == 8 }?.tags.first { $0.0 == "kmap:on" })
-        XCTAssertEqual(tally.tagged, 2)
+        XCTAssertEqual(tally.barriers, 2)
         XCTAssertEqual(after.nodes.count, 100)
     }
 
@@ -148,14 +117,14 @@ final class PBFRewriterTests: XCTestCase {
         }
         XCTAssertNil(after.nodes.first { $0.id == 8 }?.tags.first { $0.0 == "kmap:ferrata_end" })
         XCTAssertEqual(tally.ferrataEnds, 2)
-        XCTAssertEqual(tally.tagged, 0, "not counted as barriers")
+        XCTAssertEqual(tally.barriers, 0, "not counted as barriers")
     }
 
     func testAnAreaThatRepeatsAVenueIsMarkedForTheStyle() throws {
         let source = try makeExtract(path("in.osm.pbf"))
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
-        pass.duplicateVenues = [1000]
+        pass.repeatedVenues = [1000]
         let tally = try pass.write(to: out)
 
         let after = try read(out)
@@ -168,20 +137,20 @@ final class PBFRewriterTests: XCTestCase {
             after.ways.first { $0.id == 1001 }?
                 .tags.first { $0.0 == "kmap:dup_venue" }
         )
-        XCTAssertEqual(tally.marked, 1)
+        XCTAssertEqual(tally.repeatedVenues, 1)
     }
 
     func testADescriptionThatOnlyRepeatsTheNameIsDropped() throws {
         let source = try makeExtract(
             path("in.osm.pbf"),
             nodes: [
-                PBFWriter.Node(
+                PBFNode(
                     id: 1,
                     lat: 44,
                     lon: 33,
                     tags: [("name", "Родник"), ("description", "Родник")]
                 ),
-                PBFWriter.Node(
+                PBFNode(
                     id: 2,
                     lat: 44,
                     lon: 33,
@@ -192,7 +161,7 @@ final class PBFRewriterTests: XCTestCase {
         )
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
-        pass.tidyDescriptions = true
+        pass.labels.dropsRepeatedDescriptions = true
         let tally = try pass.write(to: out)
 
         let after = try read(out)
@@ -202,24 +171,22 @@ final class PBFRewriterTests: XCTestCase {
                 .tags.first { $0.0 == "description" }?.1,
             "вода круглый год"
         )
-        XCTAssertEqual(tally.dropped, 1)
+        XCTAssertEqual(tally.droppedDescriptions, 1)
     }
 
-    /// A multipolygon is labelled as a way is: its description and its name are tidied and
-    /// cleaned too, its members kept as they were.
     func testARelationIsTidiedAndCleanedWithItsMembersKept() throws {
         let source = path("in.osm.pbf")
         let writer = try PBFWriter(to: source)
-        writer.header(bbox: (minLat: 44, minLon: 33, maxLat: 45, maxLon: 34))
-        writer.nodes((1...4).map { PBFWriter.Node(id: Int64($0), lat: 44 + Double($0) * 1e-3, lon: 33, tags: []) })
-        writer.ways([PBFWriter.Way(id: 10, refs: [1, 2, 3, 4, 1], tags: [])])
+        writer.header(bbox: BBox(minLon: 33, minLat: 44, maxLon: 34, maxLat: 45))
+        writer.nodes((1...4).map { PBFNode(id: Int64($0), lat: 44 + Double($0) * 1e-3, lon: 33, tags: []) })
+        writer.ways([PBFWay(id: 10, refs: [1, 2, 3, 4, 1], tags: [])])
         writer.relations([
-            PBFWriter.Relation(
+            PBFRelation(
                 id: 100,
                 members: [.init(kind: 1, ref: 10, role: "outer")],
                 tags: [("type", "multipolygon"), ("name", "Гостиница КрАО \u{2B50}"), ("description", "Гостиница")]
             ),
-            PBFWriter.Relation(
+            PBFRelation(
                 id: 101,
                 members: [.init(kind: 0, ref: 1, role: ""), .init(kind: 1, ref: 10, role: "inner")],
                 tags: [("type", "multipolygon"), ("name", "Пляж"), ("description", "платный")]
@@ -229,8 +196,8 @@ final class PBFRewriterTests: XCTestCase {
 
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
-        pass.tidyDescriptions = true
-        pass.cleanLabels = true
+        pass.labels.dropsRepeatedDescriptions = true
+        pass.labels.cleans = true
         let tally = try pass.write(to: out)
 
         let relations = try read(out).relations
@@ -241,20 +208,18 @@ final class PBFRewriterTests: XCTestCase {
         XCTAssertEqual(relations[1].kinds, [0, 1])
         XCTAssertEqual(relations[1].ids, [1, 10])
         XCTAssertEqual(relations[1].roles, ["", "inner"])
-        XCTAssertEqual(tally.dropped, 1)
+        XCTAssertEqual(tally.droppedDescriptions, 1)
     }
 
     func testWithNothingToTidyTheBlocksAreStillOnlyCopied() throws {
         let source = try makeExtract(path("in.osm.pbf"))
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
-        pass.tidyDescriptions = true  // on, but nothing in the file matches
+        pass.labels.dropsRepeatedDescriptions = true  // on, but nothing in the file matches
         let tally = try pass.write(to: out)
         XCTAssertEqual(tally.rebuilt, 0)
         XCTAssertEqual(try read(out).nodes.count, 100)
     }
-
-    // MARK: Folding contours in
 
     func testContourFilesAreFoldedInWithTheirNodesBeforeTheirWays() throws {
         let source = try makeExtract(path("in.osm.pbf"))
@@ -263,11 +228,11 @@ final class PBFRewriterTests: XCTestCase {
         writer.header()
         writer.nodes(
             (1...20).map {
-                PBFWriter.Node(id: 5_000_000 + Int64($0), lat: 44.6, lon: 33.6, tags: [])
+                PBFNode(id: 5_000_000 + Int64($0), lat: 44.6, lon: 33.6, tags: [])
             }
         )
         writer.ways([
-            PBFWriter.Way(
+            PBFWay(
                 id: 6_000_000,
                 refs: (1...20).map { 5_000_000 + Int64($0) },
                 tags: [("contour", "elevation"), ("ele", "100")]
@@ -283,27 +248,24 @@ final class PBFRewriterTests: XCTestCase {
         let after = try read(out)
         XCTAssertTrue(after.nodes.contains { $0.id == 5_000_001 })
         XCTAssertTrue(after.ways.contains { $0.id == 6_000_000 })
-        XCTAssertGreaterThan(tally.contourBlocks, 0)
+        XCTAssertEqual(tally.contourBlocks, 2)
 
-        // A PBF is read front to back and mkgmap wants every node before the ways that
-        // name it: the contour nodes must land before the contour way.
         var order = ElementSequence()
         try PBFReader(url: out).read(into: &order)
         XCTAssertTrue(order.nodesPrecedeWays, "a node after the first way")
         XCTAssertEqual(order.seen.last?.id, 6_000_000)
     }
 
-    /// Contours start above the ids the repair invents, so the invented objects go first
-    /// or the ids step back down and the split loses its fast lookups.
+    /// The ids are to ascend for the fast lookups of the split.
     func testIdsAscendWithBothContoursAndInventedObjects() throws {
         let source = try makeExtract(path("in.osm.pbf"))
         let contours = path("contours.osm.pbf")
         let writer = try PBFWriter(to: contours)
         writer.header()
         let base = ContourOutput.nodeIDBase
-        writer.nodes((1...3).map { PBFWriter.Node(id: base + Int64($0), lat: 44.6, lon: 33.6, tags: []) })
+        writer.nodes((1...3).map { PBFNode(id: base + Int64($0), lat: 44.6, lon: 33.6, tags: []) })
         writer.ways([
-            PBFWriter.Way(id: ContourOutput.wayIDBase, refs: [base + 1, base + 2], tags: [("contour", "elevation")])
+            PBFWay(id: ContourOutput.wayIDBase, refs: [base + 1, base + 2], tags: [("contour", "elevation")])
         ])
         try writer.finish()
 
@@ -339,9 +301,6 @@ final class PBFRewriterTests: XCTestCase {
         XCTAssertTrue(order.nodesPrecedeWays)
     }
 
-    /// A block holding nodes as well as ways, which other tools write. The added nodes
-    /// go after the block's own nodes and before its ways, so ids still ascend and every
-    /// node still precedes every way.
     func testAMixedBlockKeepsTheAddedNodesBetweenItsNodesAndItsWays() throws {
         let source = path("mixed.osm.pbf")
         let block = PBFBytes.mixedBlock(
@@ -355,8 +314,8 @@ final class PBFRewriterTests: XCTestCase {
         let contours = path("contours.osm.pbf")
         let writer = try PBFWriter(to: contours)
         writer.header()
-        writer.nodes([PBFWriter.Node(id: 5_000_001, lat: 44.6, lon: 33.6, tags: [])])
-        writer.ways([PBFWriter.Way(id: 6_000_000, refs: [5_000_001], tags: [("contour", "elevation")])])
+        writer.nodes([PBFNode(id: 5_000_001, lat: 44.6, lon: 33.6, tags: [])])
+        writer.ways([PBFWay(id: 6_000_000, refs: [5_000_001], tags: [("contour", "elevation")])])
         try writer.finish()
 
         let out = path("out.osm.pbf")
@@ -370,86 +329,88 @@ final class PBFRewriterTests: XCTestCase {
         XCTAssertTrue(order.nodesPrecedeWays)
     }
 
-    /// The rewrite reads a block's nodes and ways, never its relations, so a block that
-    /// holds all 3 cannot be written again without losing them: with something to put in
-    /// between it is refused; with nothing, it is copied as it is.
-    func testAMixedBlockWithRelationsIsRefusedNotStripped() throws {
+    /// Copied as it is, or written in parts where something changes or is added between them.
+    func testABlockOfEveryKindLosesNothing() throws {
         let source = path("mixed.osm.pbf")
         let block = PBFBytes.mixedBlock(
             nodes: [(1, 44.5, 33.5), (2, 44.6, 33.5)],
             ways: [(10, [1, 2])],
-            relations: [20]
+            relations: [20],
+            relationTags: [("name", "Гостиница КрАО"), ("description", "Гостиница")]
         )
         try FileTools.write(
             Data(PBFBytes.rawBlob(kind: "OSMHeader", payload: []) + PBFBytes.rawBlob(kind: "OSMData", payload: block)),
             to: source
         )
-        let untouched = path("untouched.osm.pbf")
-        var copying = rewriter(source)
-        XCTAssertNoThrow(try copying.write(to: untouched))
-        let copied = try read(untouched)
-        XCTAssertEqual(copied.nodes.count, 2)
-        XCTAssertEqual(copied.ways.count, 1)
-
         let contours = path("contours.osm.pbf")
         let writer = try PBFWriter(to: contours)
-        writer.header()
-        writer.nodes([PBFWriter.Node(id: 5_000_001, lat: 44.6, lon: 33.6, tags: [])])
+        writer.nodes([PBFNode(id: 5_000_001, lat: 44.6, lon: 33.6, tags: [])])
+        writer.ways([PBFWay(id: 6_000_000, refs: [5_000_001], tags: [])])
         try writer.finish()
-        var adding = rewriter(source)
-        adding.contours = [contours]
-        XCTAssertThrowsError(try adding.write(to: path("out.osm.pbf"))) {
-            guard case .mixedBlock = $0 as? PBFRewriter.Trouble else { return XCTFail("\($0)") }
-        }
-    }
 
-    /// A relation alone in need of tidying or cleaning leaves a mixed block copied whole.
-    func testAMixedBlockIsCopiedForWhatOnlyItsRelationsNeed() throws {
-        let needs = [[("name", "Пляж \u{2B50}")], [("name", "Гостиница КрАО"), ("description", "Гостиница")]]
-        XCTAssertTrue(PBFRewriter.hasUnprintable(needs[0][0].1))
-        XCTAssertTrue(PBFRewriter.wouldTidy(needs[1]))
-        for tags in needs {
-            let source = path("mixed.osm.pbf")
-            let block = PBFBytes.mixedBlock(
-                nodes: [(1, 44.5, 33.5), (2, 44.6, 33.5)],
-                ways: [(10, [1, 2])],
-                relations: [20],
-                relationTags: tags
-            )
-            try FileTools.write(
-                Data(
-                    PBFBytes.rawBlob(kind: "OSMHeader", payload: []) + PBFBytes.rawBlob(kind: "OSMData", payload: block)
-                ),
-                to: source
-            )
+        func written(_ change: (inout PBFRewriter) -> Void) throws -> (tally: RewriteTally, ids: [Int64], tags: Int) {
             var pass = rewriter(source)
-            pass.tidyDescriptions = true
-            pass.cleanLabels = true
-            XCTAssertNoThrow(try pass.write(to: path("out.osm.pbf")), "\(tags)")
+            change(&pass)
+            let tally = try pass.write(to: path("out.osm.pbf"))
+            var order = ElementSequence()
+            try PBFReader(url: path("out.osm.pbf")).read(into: &order)
+            return (tally, order.seen.map(\.id), try read(path("out.osm.pbf")).relations[0].tags.count)
         }
+        let copied = try written { _ in }
+        XCTAssertEqual(copied.tally.rebuilt, 0)
+        XCTAssertEqual(copied.ids, [1, 2, 10, 20])
+        let added = try written { $0.contours = [contours] }
+        XCTAssertEqual(added.ids, [1, 2, 5_000_001, 10, 6_000_000, 20])
+        XCTAssertEqual(added.tags, 2)
+        let moved = try written { $0.barriers = [2: "track"] }
+        XCTAssertEqual(moved.ids, [1, 2, 10, 20])
+        XCTAssertEqual(moved.tally.barriers, 1)
+        let tidied = try written { $0.labels.dropsRepeatedDescriptions = true }
+        XCTAssertEqual(tidied.ids, [1, 2, 10, 20])
+        XCTAssertEqual(tidied.tags, 1)
     }
 
-    /// The output is emptied before the input is read, so 1 file for both, by any
-    /// spelling, is refused before anything is written.
+    /// Splitter is to have every node before the ways.
+    func testWhatIsAddedComesBeforeTheRelationsOfAFileWithoutWays() throws {
+        let source = path("in.osm.pbf")
+        var writer = try PBFWriter(to: source)
+        writer.nodes([PBFNode(id: 1, lat: 44, lon: 33, tags: [])])
+        writer.relations([PBFRelation(id: 20, members: [], tags: [])])
+        try writer.finish()
+        let contours = path("contours.osm.pbf")
+        writer = try PBFWriter(to: contours)
+        writer.nodes([PBFNode(id: 5_000_001, lat: 44.6, lon: 33.6, tags: [])])
+        writer.ways([PBFWay(id: 6_000_000, refs: [5_000_001], tags: [])])
+        try writer.finish()
+        var pass = rewriter(source)
+        pass.contours = [contours]
+        _ = try pass.write(to: path("out.osm.pbf"))
+        var order = ElementSequence()
+        try PBFReader(url: path("out.osm.pbf")).read(into: &order)
+        XCTAssertEqual(order.seen.map(\.id), [1, 5_000_001, 6_000_000, 20])
+    }
+
     func testWritingOverTheInputIsRefusedAndTheInputKept() throws {
         let source = try makeExtract(path("in.osm.pbf"))
         let before = try Data(contentsOf: source)
-        let spelled = directory.appendingPathComponent("sub/../in.osm.pbf")
+        let spelled = folder.appendingPathComponent("sub/../in.osm.pbf")
         try FileManager.default.createDirectory(at: path("sub"), withIntermediateDirectories: true)
-        var pass = rewriter(source)
+        let pass = rewriter(source)
         XCTAssertThrowsError(try pass.write(to: spelled)) {
-            guard case .writesOverItsInput = $0 as? PBFRewriter.Trouble else { return XCTFail("\($0)") }
+            guard case .writesOverItsInput = $0 as? RewriteTrouble else { return XCTFail("\($0)") }
         }
         XCTAssertEqual(try Data(contentsOf: source), before)
+        var contoured = rewriter(try makeExtract(path("other.osm.pbf")))
+        contoured.contours = [source]
+        XCTAssertThrowsError(try contoured.write(to: source)) {
+            guard case .writesOverItsInput = $0 as? RewriteTrouble else { return XCTFail("\($0)") }
+        }
         XCTAssertThrowsError(try AnnotatePass(source: source, destination: source).run { _ in })
         XCTAssertEqual(try Data(contentsOf: source), before)
     }
 
-    // MARK: Files that are wrong
-
     func testATruncatedExtractIsRefusedOrReadShortNeverCrashing() throws {
-        // A cut inside a blob is refused; a cut on a blob boundary is a shorter file, and
-        // the copy then holds no more than the original did.
+        // A cut between blobs is only a shorter file.
         let source = try makeExtract(path("in.osm.pbf"))
         let whole = try Data(contentsOf: source)
         let full = try read(source)
@@ -457,7 +418,7 @@ final class PBFRewriterTests: XCTestCase {
         for cut in stride(from: 4, to: whole.count, by: max(1, whole.count / 12)) {
             let cutURL = path("cut-\(cut).osm.pbf")
             try FileTools.write(whole.prefix(cut), to: cutURL)
-            var made = rewriter(cutURL)
+            let made = rewriter(cutURL)
             let outURL = path("out-\(cut).osm.pbf")
             do {
                 _ = try made.write(to: outURL)
@@ -471,140 +432,20 @@ final class PBFRewriterTests: XCTestCase {
         XCTAssertGreaterThan(refused, 0, "no cut landed inside a blob")
     }
 
-    // MARK: Tidying, on its own
-
-    func testTidyDropsWhatTheNameAlreadySays() {
-        func dropped(_ tags: [(String, String)]) -> [(String, String)] {
-            var copy = tags
-            _ = PBFRewriter.tidy(&copy)
-            return copy
-        }
-        // The same, but for case and surrounding space.
-        XCTAssertEqual(dropped([("name", "Родник"), ("description", " родник ")]).count, 1)
-        // The same but for punctuation and spacing.
-        XCTAssertEqual(dropped([("name", "Родник"), ("description", "Родник.")]).count, 1)
-        XCTAssertEqual(dropped([("name", "Кафе 24/7"), ("description", "Кафе 24 / 7")]).count, 1)
-        // Empty says nothing at all.
-        XCTAssertEqual(dropped([("name", "Родник"), ("description", "")]).count, 1)
-        // Genuinely more to say, and it stays.
-        XCTAssertEqual(dropped([("name", "Родник"), ("description", "вода круглый год")]).count, 2)
-        XCTAssertEqual(dropped([("name", "Родник"), ("description", "Родник у дороги")]).count, 2)
-        // One added word can be the whole point: a dry spring on a hiking map.
-        XCTAssertEqual(dropped([("name", "Родник"), ("description", "Родник сух")]).count, 2)
-        XCTAssertEqual(dropped([("name", "Кафе"), ("description", "Кафе 24/7")]).count, 2)
-        // A part of the name adds nothing to it: the label would read "Holy Spring (Spring)".
-        XCTAssertEqual(dropped([("name", "Родник Святой"), ("description", "Родник")]).count, 1)
-        // No name, nothing to compare against.
-        XCTAssertEqual(dropped([("description", "Родник")]).count, 1)
-        // An empty name is no name.
-        XCTAssertEqual(dropped([("name", ""), ("description", "Родник")]).count, 2)
-        // The language-tagged pairs travel together.
-        XCTAssertEqual(dropped([("name:ru", "Родник"), ("description:ru", "Родник")]).count, 1)
-        XCTAssertEqual(dropped([("name", "Spring"), ("description:en", "spring")]).count, 1)
-        // Whole words only: a status word, a number or a fragment says something new.
-        XCTAssertEqual(dropped([("name", "Закрытый пляж"), ("description", "закрыт")]).count, 2)
-        XCTAssertEqual(dropped([("name", "Школа №15"), ("description", "1")]).count, 2)
-        XCTAssertEqual(dropped([("name", "Кафе Лето"), ("description", "фел")]).count, 2)
-        // Each name the label may be made of counts, the Russian one included.
-        XCTAssertEqual(dropped([("name:ru", "Родник"), ("name", "Spring"), ("description", "Родник")]).count, 2)
-        XCTAssertEqual(dropped([("name:ru", "Родник"), ("name", "Spring"), ("description", "Spring")]).count, 2)
-        // Unnamed, the label is the Russian word for the kind: a description repeating it
-        // goes, unless an operator takes the label instead. A ref follows the word.
-        XCTAssertEqual(dropped([("man_made", "water_well"), ("description", "Колодец")]).count, 1)
-        XCTAssertEqual(
-            dropped([("man_made", "water_well"), ("operator", "Водоканал"), ("description", "Колодец")]).count,
-            3
-        )
-        XCTAssertEqual(
-            dropped([("tourism", "hotel"), ("ref", "КРАО"), ("description", "Гостиница")]).count,
-            2
-        )
-        XCTAssertEqual(dropped([("tourism", "hotel"), ("ref", "КРАО"), ("description", "КРАО")]).count, 2)
-        XCTAssertEqual(dropped([("tourism", "hotel"), ("ref", "КРАО"), ("description", "у моря")]).count, 3)
-        // An open line and a barrier keep the word beside an operator: so does the tidy.
-        var pier = [("man_made", "pier"), ("operator", "Порт"), ("description", "Пирс")]
-        XCTAssertEqual(PBFRewriter.tidy(&pier, wordStays: true), 1)
-        XCTAssertTrue(PBFRewriter.wordStays(refs: [1, 2, 3], tags: []))
-        XCTAssertFalse(PBFRewriter.wordStays(refs: [1, 2, 3, 1], tags: [("amenity", "school")]))
-        XCTAssertTrue(PBFRewriter.wordStays(refs: [1, 2, 3, 1], tags: [("barrier", "fence")]))
-        // Other tags are never touched.
-        XCTAssertEqual(
-            dropped([
-                ("name", "Родник"), ("description", "Родник"),
-                ("natural", "spring")
-            ]).map(\.0),
-            ["name", "natural"]
-        )
-    }
-
-    /// What no code page draws goes from a label's text, and nothing else does.
-    func testStressMarksAndEmojiLeaveTheName() {
-        var tags = [
-            ("name", "Михаи\u{301}л Барклай"), ("description", "Балтия \u{1F6CD}\u{FE0F} молл"),
-            ("website", "http://x.ru/\u{1F600}"), ("name:ru", "Запо\u{301}лье")
-        ]
-        XCTAssertTrue(tags.contains { PBFRewriter.hasUnprintable($0.1) })
-        PBFRewriter.clean(&tags)
-        XCTAssertEqual(tags.map(\.1), ["Михаил Барклай", "Балтия молл", "http://x.ru/\u{1F600}", "Заполье"])
-        XCTAssertFalse(PBFRewriter.hasUnprintable("Родник — «Святой»"))
-        // A letter written as 2 code points is composed, not dropped.
-        var short = [("name", "Белыи\u{306}")]
-        XCTAssertTrue(PBFRewriter.hasUnprintable(short[0].1))
-        PBFRewriter.clean(&short)
-        XCTAssertEqual(short[0].1, "Белый")
-        var heart = [("name", "Я \u{2764}\u{FE0F} Керчь")]
-        PBFRewriter.clean(&heart)
-        XCTAssertEqual(heart[0].1, "Я Керчь")
-        // The joiners stay only for the page that has them.
-        let persian = "\u{0645}\u{06CC}\u{200C}\u{0631}\u{200D}\u{0648}\u{0645}"
-        var dropped = [("name", persian)]
-        PBFRewriter.clean(&dropped)
-        XCTAssertEqual(dropped[0].1, "\u{0645}\u{06CC}\u{0631}\u{0648}\u{0645}")
-        var kept = [("name", persian)]
-        PBFRewriter.clean(&kept, keepingJoiners: true)
-        XCTAssertEqual(kept[0].1, persian)
-        // Not the joiners an emoji leaves behind.
-        var family = [
-            ("name", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} Family"),
-            ("name:fa", "Caf\u{E9} \u{2764}\u{FE0F}\u{200D}\u{1F525}")
-        ]
-        PBFRewriter.clean(&family, keepingJoiners: true)
-        XCTAssertEqual(family.map(\.1), ["Family", "Caf\u{E9}"])
-    }
-
-    func testWouldTidyAgreesWithTidy() {
-        let cases: [[(String, String)]] = [
-            [("name", "A"), ("description", "A")],
-            [("name", "A"), ("description", "B")],
-            [("name", "A")],
-            [],
-            [("description", "A")],
-            [("name", "Родник"), ("description", "Родник."), ("natural", "spring")]
-        ]
-        for tags in cases + [[("man_made", "pier"), ("operator", "Порт"), ("description", "Пирс")]] {
-            for stays in [false, true] {
-                var copy = tags
-                let dropped = PBFRewriter.tidy(&copy, wordStays: stays) > 0
-                XCTAssertEqual(PBFRewriter.wouldTidy(tags, wordStays: stays), dropped, "\(tags)")
-            }
-        }
-    }
-
-    /// On a Russian map a Georgian name with an English one beside it is labelled in English.
     func testANameTheCodePageCannotDrawIsSwapped() throws {
         let source = try makeExtract(
             path("in.osm.pbf"),
             nodes: [
-                PBFWriter.Node(id: 1, lat: 42.9, lon: 43.4, tags: [("name", "ზოფხიტური"), ("name:en", "Zopkhituri")]),
-                PBFWriter.Node(id: 2, lat: 42.9, lon: 43.4, tags: [("name", "Ставрополь"), ("name:en", "Stavropol")])
+                PBFNode(id: 1, lat: 42.9, lon: 43.4, tags: [("name", "ზოფხიტური"), ("name:en", "Zopkhituri")]),
+                PBFNode(id: 2, lat: 42.9, lon: 43.4, tags: [("name", "Ставрополь"), ("name:en", "Stavropol")])
             ],
             ways: []
         )
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
-        pass.cleanLabels = true
-        pass.nameOrder = ["name:ru", "name", "int_name", "name:en"]
-        pass.codePage = CodePage.cyrillic
+        pass.labels.cleans = true
+        pass.labels.nameOrder = ["name:ru", "name", "int_name", "name:en"]
+        pass.labels.codePage = CodePage.cyrillic
         let tally = try pass.write(to: out)
         let after = try read(out)
         XCTAssertEqual(after.nodes.first { $0.id == 1 }?.tags.first { $0.0 == "name" }?.1, "Zopkhituri")
@@ -612,13 +453,12 @@ final class PBFRewriterTests: XCTestCase {
         XCTAssertEqual(tally.renamed, 1)
     }
 
-    /// A name the cleaning empties is none, alone in its block or not: the next one is
-    /// judged, as mkgmap drops the empty tag.
+    /// mkgmap drops the empty tag.
     func testANameEmptiedByCleaningGivesWay() throws {
         let source = try makeExtract(
             path("in.osm.pbf"),
             nodes: [
-                PBFWriter.Node(
+                PBFNode(
                     id: 1,
                     lat: 42.9,
                     lon: 43.4,
@@ -629,28 +469,99 @@ final class PBFRewriterTests: XCTestCase {
         )
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
-        pass.cleanLabels = true
-        pass.nameOrder = ["name:ru", "name", "int_name", "name:en"]
-        pass.codePage = CodePage.cyrillic
+        pass.labels.cleans = true
+        pass.labels.nameOrder = ["name:ru", "name", "int_name", "name:en"]
+        pass.labels.codePage = CodePage.cyrillic
         let tally = try pass.write(to: out)
         let tags = try XCTUnwrap(try read(out).nodes.first?.tags)
         XCTAssertEqual(tags.first { $0.0 == "name" }?.1, "Zopkhituri")
         XCTAssertEqual(tally.renamed, 1)
     }
 
-    /// A name that reads leaves its block as it was, whatever other languages it carries.
     func testABlockWhoseNamesReadIsCopied() throws {
         let source = try makeExtract(
             path("in.osm.pbf"),
-            nodes: [PBFWriter.Node(id: 1, lat: 55.7, lon: 37.6, tags: [("name", "Москва"), ("name:zh", "莫斯科")])],
+            nodes: [PBFNode(id: 1, lat: 55.7, lon: 37.6, tags: [("name", "Москва"), ("name:zh", "莫斯科")])],
             ways: []
         )
         var pass = rewriter(source)
-        pass.cleanLabels = true
-        pass.nameOrder = ["name:ru", "name", "int_name", "name:en"]
-        pass.codePage = CodePage.cyrillic
+        pass.labels.cleans = true
+        pass.labels.nameOrder = ["name:ru", "name", "int_name", "name:en"]
+        pass.labels.codePage = CodePage.cyrillic
         let tally = try pass.write(to: path("out.osm.pbf"))
         XCTAssertEqual(tally.rebuilt, 0)
         XCTAssertEqual(tally.renamed, 0)
+    }
+
+    private func ids(_ url: URL) throws -> [Int64] {
+        var order = ElementSequence()
+        try PBFReader(url: url).read(into: &order)
+        return order.seen.map(\.id)
+    }
+
+    /// A link alone, without contours, is put between the objects of a block of every kind.
+    func testALinkIsAddedInsideAMixedBlock() throws {
+        let source = path("mixed.osm.pbf")
+        func blob(_ nodes: [Int64], _ ways: [Int64], _ relations: [Int64]) -> [UInt8] {
+            let block = PBFBytes.mixedBlock(
+                nodes: nodes.map { ($0, 44, 33) },
+                ways: ways.map { ($0, [1, 2]) },
+                relations: relations
+            )
+            return PBFBytes.rawBlob(kind: PBFSchema.dataBlob, payload: block)
+        }
+        var plan = RepairPlan()
+        plan.bridges = [
+            RepairPlan.Bridge(
+                node: 1000,
+                lat: 44,
+                lon: 33,
+                end: 2,
+                word: "fence",
+                height: 1,
+                length: 1,
+                middle: (lat: 44, lon: 33),
+                way: 0,
+                segment: 0,
+                along: 0.5
+            )
+        ]
+        // The second file has its nodes apart, so only the ways and the relations share a block.
+        for blobs in [blob([1, 2], [10], [20]), blob([1, 2], [], []) + blob([], [10], [20])] {
+            try FileTools.write(Data(blobs), to: source)
+            let pass = PBFRewriter(url: source, plan: plan, network: RoadNetwork(), language: "en")
+            let tally = try pass.write(to: path("out.osm.pbf"))
+            XCTAssertEqual(try ids(path("out.osm.pbf")), [1, 2, 1000, 1001, 10, 1000, 20])
+            XCTAssertEqual(tally.addedNodes, 2)
+            XCTAssertEqual(tally.addedWays, 1)
+        }
+        // The nodes are added already.
+        try FileTools.write(Data(blob([1, 2], [9], []) + blob([], [10], [20])), to: source)
+        let pass = PBFRewriter(url: source, plan: plan, network: RoadNetwork(), language: "en")
+        _ = try pass.write(to: path("out.osm.pbf"))
+        XCTAssertEqual(try ids(path("out.osm.pbf")), [1, 2, 1000, 1001, 9, 10, 1000, 20])
+    }
+
+    /// Blobs of other kinds among the data, past the first batch.
+    func testTheCountsAreOfAllTheBlocksAndUnknownBlobsAreCopied() throws {
+        let source = path("many.osm.pbf")
+        var bytes: [UInt8] = []
+        for at in Int64(0)..<100 {
+            let block = PBFBytes.mixedBlock(nodes: [(at + 1, 44, 33)], ways: [])
+            bytes += PBFBytes.rawBlob(kind: at % 5 == 4 ? "OSMOther" : PBFSchema.dataBlob, payload: block)
+        }
+        try FileTools.write(Data(bytes), to: source)
+        var pass = rewriter(source)
+        pass.barriers = [1: "track", 3: "path", 63: "track", 98: "path"]
+        let shares = Locked<[Double]>([])
+        pass.progress = ProgressReport { share in shares.withLock { $0.append(share) } }
+        let tally = try pass.write(to: path("out.osm.pbf"))
+        XCTAssertEqual(tally.barriers, 4)
+        XCTAssertEqual(tally.rebuilt, 4)
+        XCTAssertEqual(tally.copied, 96)
+        XCTAssertEqual(try blobKinds(of: path("out.osm.pbf")).filter { $0 == "OSMOther" }.count, 20)
+        XCTAssertEqual(try ids(path("out.osm.pbf")), (Int64(1)...100).filter { $0 % 5 != 0 })
+        XCTAssertGreaterThan(shares.withLock { $0.count }, 1)
+        XCTAssertEqual(shares.withLock { $0.last }, 1)
     }
 }

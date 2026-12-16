@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Telling each barrier node which kind of way it stands on.
-///
-/// An OSM node carries no reference to the ways containing it, so mkgmap cannot classify a
-/// gate on its own. The scan supplies that fact to the style.
+/// An OSM node has no reference to its ways, so a style rule cannot tell the kind of a gate.
 final class BarrierScanTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -19,7 +16,6 @@ final class BarrierScanTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    /// Writes an extract of tagged nodes and the ways over them, and returns the classes.
     private func classify(
         nodes: [(id: Int64, tags: [(String, String)])],
         ways: [(id: Int64, refs: [Int64], tags: [(String, String)])]
@@ -31,11 +27,11 @@ final class BarrierScanTests: XCTestCase {
         writer.header()
         writer.nodes(
             nodes.map {
-                PBFWriter.Node(id: $0.id, lat: 44.5, lon: 33.5, tags: $0.tags)
+                PBFNode(id: $0.id, lat: 44.5, lon: 33.5, tags: $0.tags)
             }
         )
         if !ways.isEmpty {
-            writer.ways(ways.map { PBFWriter.Way(id: $0.id, refs: $0.refs, tags: $0.tags) })
+            writer.ways(ways.map { PBFWay(id: $0.id, refs: $0.refs, tags: $0.tags) })
         }
         try writer.finish()
         return try BarrierScan.scan(url).barriers
@@ -43,19 +39,19 @@ final class BarrierScanTests: XCTestCase {
 
     private let gate: [(String, String)] = [("barrier", "gate")]
 
-    /// A via ferrata route's own ends are found, not the joint between its 2 pieces.
+    /// Not the joint between its 2 pieces.
     func testTheEndsOfAViaFerrataRouteAreFound() throws {
         let url = directory.appendingPathComponent("ferrata.osm.pbf")
         let writer = try PBFWriter(to: url)
         writer.header()
-        writer.nodes((1...6).map { PBFWriter.Node(id: $0, lat: 44.5, lon: 33.5, tags: []) })
+        writer.nodes((1...6).map { PBFNode(id: $0, lat: 44.5, lon: 33.5, tags: []) })
         let ferrata = [("highway", "via_ferrata")]
         writer.ways([
-            PBFWriter.Way(id: 1, refs: [1, 2, 3], tags: ferrata),
-            PBFWriter.Way(id: 2, refs: [3, 4], tags: ferrata),
-            PBFWriter.Way(id: 3, refs: [5, 6], tags: [("highway", "path")]),
-            // A branch leaving the route midway: its start is no end of the route.
-            PBFWriter.Way(id: 4, refs: [2, 5], tags: ferrata)
+            PBFWay(id: 1, refs: [1, 2, 3], tags: ferrata),
+            PBFWay(id: 2, refs: [3, 4], tags: ferrata),
+            PBFWay(id: 3, refs: [5, 6], tags: [("highway", "path")]),
+            // A branch, whose start is no end of the route.
+            PBFWay(id: 4, refs: [2, 5], tags: ferrata)
         ])
         try writer.finish()
         XCTAssertEqual(try BarrierScan.scan(url).ferrataEnds, [1, 4, 5])
@@ -74,7 +70,7 @@ final class BarrierScanTests: XCTestCase {
         for (highway, expected) in [
             ("footway", "path"), ("steps", "path"),
             ("service", "minor"), ("residential", "minor"),
-            // A bollard on a pedestrian street stands where cars are kept out, as on a drive.
+            // Closed to cars, as a drive.
             ("pedestrian", "minor"),
             ("primary", "major"), ("motorway", "major"),
             ("tertiary", "major")
@@ -88,7 +84,6 @@ final class BarrierScanTests: XCTestCase {
     }
 
     func testAGateSetIntoAFenceIsAFrontGate() throws {
-        // A gate on a fence or a wall and on no road is a boundary, not a way through.
         for barrier in ["fence", "wall", "hedge", "retaining_wall", "city_wall", "guard_rail"] {
             let result = try classify(
                 nodes: [(1, gate), (2, [])],
@@ -99,7 +94,7 @@ final class BarrierScanTests: XCTestCase {
     }
 
     func testAGateOnNothingAtAllIsStillReported() throws {
-        // `none` is an answer: silence would leave the style with no rule to apply.
+        // Without `none` no rule of the style would apply.
         let result = try classify(nodes: [(1, gate)], ways: [])
         XCTAssertEqual(result[1], "none")
     }
@@ -116,7 +111,7 @@ final class BarrierScanTests: XCTestCase {
     }
 
     func testTheWayThatMattersMostWinsHoweverTheyAreOrdered() throws {
-        // path beats minor beats major beats fence, whatever order the ways arrive in.
+        // The order is path, minor, major, fence.
         let result = try classify(
             nodes: [(1, gate), (2, []), (3, [])],
             ways: [
@@ -167,7 +162,7 @@ final class BarrierScanTests: XCTestCase {
     }
 
     func testManyNodesAndWaysAcrossManyBlocks() throws {
-        // More blocks than the reader batches, with the barriers scattered through them.
+        // More blocks than in a batch.
         var nodes: [(id: Int64, tags: [(String, String)])] = []
         var ways: [(id: Int64, refs: [Int64], tags: [(String, String)])] = []
         for i in Int64(1)...20_000 {
@@ -183,7 +178,6 @@ final class BarrierScanTests: XCTestCase {
         }
         let result = try classify(nodes: nodes, ways: ways)
         XCTAssertEqual(result.count, 200)
-        // Whatever way a barrier lands on, it gets one of the five answers.
         XCTAssertTrue(
             result.values.allSatisfy {
                 ["none", "path", "minor", "major", "fence"].contains($0)
@@ -192,7 +186,7 @@ final class BarrierScanTests: XCTestCase {
     }
 
     func testTheFilterNeverHidesARealBarrier() throws {
-        // The bitmap in front of the set may answer false positive, never false negative.
+        // The filter may have false positives, never false negatives.
         var nodes: [(id: Int64, tags: [(String, String)])] = []
         var refs: [Int64] = []
         for i in Int64(1)...5_000 {

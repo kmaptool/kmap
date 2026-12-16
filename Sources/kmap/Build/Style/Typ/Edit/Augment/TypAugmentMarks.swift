@@ -1,25 +1,21 @@
 import Foundation
 
-/// kmap's repair marks in a borrowed TYP: their sections, their numbers, and a free
-/// number for a mark the style already draws something else with.
+/// The repair marks in a borrowed TYP. A mark moves where the style uses its number.
 extension TypAugment {
-    /// What the sections in `StyleAssets.repairMarks` are for, so a missing one can be named.
+    /// The sections of `StyleAssets.repairMarks`.
     static let repairTypes: [(kind: MapElementKind, code: Int, what: String)] = [
         (.line, 0x0d, "the repair link"),
         (.point, 0x660b, "the mark on a repair link")
     ]
 
-    /// The label kmap's own marks carry, and the one thing that tells a copy of them
-    /// from a style's own drawing on the same number.
+    /// Distinguishes a copy of the marks from another drawing on the same number.
     static let repairLabel = "Repaired link"
 
-    /// The tag the repair pass writes on a link and on its mark; the rules that carry
-    /// it are kmap's own, and their sections go into every TYP a build uses.
-    static let repairTag = PBFRewriter.repairTag
+    /// The sections of the rules with this tag go into every TYP of a build.
+    static let repairTag = KmapTag.repair
 
-    /// A draw-order entry is read to the end of its line, so a note behind the level
-    /// makes the compiler refuse the whole file. kmap wrote such a note itself for a
-    /// while; a file it touched is mended here, in the copy this build compiles.
+    /// The compiler refuses a file with a note behind the level of a draw-order entry. Old versions
+    /// of kmap wrote such notes.
     static func repairedDrawOrder(_ text: String) -> String {
         var inside = false
         var mended = false
@@ -42,12 +38,10 @@ extension TypAugment {
         return mended ? out.joined(separator: "\n") : text
     }
 
-    /// The plain line numbers a receiver will route on. A repair link that leaves them
-    /// is drawn and not driven, which is the one thing it exists to be.
+    /// The plain line numbers a receiver routes on.
     static let routableLines = 0x01...0x16
 
-    /// The numbers kmap's own rules emit for this kind. A mark may not move onto one of
-    /// them: it would then be drawn on every footway or shop that number carries.
+    /// The numbers in the rules of kmap. A mark on one would be drawn on every object with it.
     static func numbersInUse(_ kind: MapElementKind, by rules: URL?) -> Set<Int> {
         guard let rules,
             let text = try? String(
@@ -65,11 +59,8 @@ extension TypAugment {
         return out
     }
 
-    /// A number of this kind nothing else means: neither the borrowed style's drawing nor
-    /// kmap's own rules. Taken from the top of the plain range downward, so it sits far
-    /// from the numbers a style usually fills. A line that has to stay routable is looked
-    /// for among the numbers that route first, and settles for one that does not route
-    /// only when every routing number is spoken for.
+    /// From the top of the plain range, which styles rarely fill. `routable` puts the numbers that
+    /// route first.
     private static func freeCode(
         _ kind: MapElementKind,
         in source: TypSource,
@@ -89,8 +80,7 @@ extension TypAugment {
         return range.first { source.section(kind, $0) == nil && !taken.contains($0) }
     }
 
-    /// Splits a fragment of TYP source into its sections, each kept verbatim so that the
-    /// comments describing the drawing travel with it.
+    /// Verbatim, with the comments of each section.
     static func sections(of fragment: String) -> [(code: Int, text: String)] {
         var out: [(code: Int, text: String)] = []
         let lines = fragment.components(separatedBy: "\n")
@@ -125,8 +115,7 @@ extension TypAugment {
         return TypSource.decodedInteger(value.split(separator: ";").first.map(String.init) ?? "")
     }
 
-    /// The marks this TYP needs added, and those moved off a number the style already
-    /// draws something else with.
+    /// The marks to add, and those moved off a number in use by the style.
     static func marks(
         in source: TypSource,
         rules: URL?
@@ -138,15 +127,9 @@ extension TypAugment {
                 wanted.append(mark)
                 continue
             }
-            // Whose drawing is it? A style that means to draw kmap's repair link says
-            // so in the label kmap's own section carries - that is how a copy of it is
-            // recognised, and such a style keeps its own drawing. Any other section on
-            // that number belongs to the style's own vocabulary - this one draws 0x0d
-            // as a pedestrian street - so the mark moves to a number left free rather
-            // than wearing a look that means something else.
+            // With this label it is a copy of the mark, and the style keeps its drawing. Any other
+            // section has another meaning, as 0x0d for a pedestrian street.
             if taken.englishLabel == Self.repairLabel { continue }
-            // The link itself is a road: it moves only to a number that still routes, and
-            // neither of them onto a number kmap's rules already give to something else.
             let inUse = numbersInUse(mark.kind, by: rules).subtracting([mark.code])
             guard
                 let free = freeCode(

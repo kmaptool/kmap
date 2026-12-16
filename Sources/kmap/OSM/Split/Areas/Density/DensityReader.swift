@@ -23,15 +23,15 @@ struct DensityReader {
     private func declaredGround() throws -> [GridRect] {
         var boxes: [BBox] = []
         for index in inputs.indices {
-            let header = try inputs.reader(index).headerBBox().map {
-                BBox(minLon: $0.minLon, minLat: $0.minLat, maxLon: $0.maxLon, maxLat: $0.maxLat)
-            }
-            guard let header, !cells(of: header).isEmpty else {
+            let header = try inputs.reader(index).headerBBox()
+            // A box that ends just past 180 deg has a side without cells.
+            let sides = header?.sidesOf180.filter { !cells(of: $0).isEmpty } ?? []
+            guard let header, !sides.isEmpty else {
                 log("\(inputs.urls[index].lastPathComponent) declares no ground, so every node counts")
                 return []
             }
             let wholeCircle = MapUnits.spansEveryLongitude(minLon: header.minLon, maxLon: header.maxLon)
-            boxes += wholeCircle && !outlines.isEmpty ? outlines : [header]
+            boxes += wholeCircle && !outlines.isEmpty ? outlines : sides
         }
         return boxes.map { box in
             log(String(format: "covers %.4f..%.4f / %.4f..%.4f", box.minLat, box.maxLat, box.minLon, box.maxLon))

@@ -1,10 +1,7 @@
 import Foundation
 
-/// Reads an extract's water as rings, in three passes: the multipolygons say which ways
-/// they are made of, the ways give their nodes, the nodes give the ground.
-///
-/// Relations come last in a file, so the ways a lake is built from cannot be told from
-/// any other way until the relations have been read: hence a pass for them alone first.
+/// Water of an extract as rings, in 3 passes: multipolygons, ways, nodes. Relations come last in a
+/// file, so the ways of a lake are not known before a pass over them.
 enum WaterScan {
     static func bodies(
         in url: URL,
@@ -23,17 +20,13 @@ enum WaterScan {
             shouldStop: shouldStop,
             progress: progress.part(.ways, of: course)
         )
-        let wanted = NodePlaces.wantedIDs(from: [ways.refs])
+        let wanted = IDSort.unique(of: [ways.refs])
         guard !wanted.isEmpty else {
             progress(1)
             return WaterBodies()
         }
-        let places = try NodePlaces.gather(
-            wanted,
-            from: url,
-            shouldStop: shouldStop,
-            progress: progress.part(.nodes, of: course)
-        )
+        let reader = PBFReader(url: url, shouldStop: shouldStop, progress: progress.part(.nodes, of: course))
+        let places = try NodePlacesReader(reader: reader).places(of: wanted)
         let bodies = assemble(lakes, ways, places)
         progress(1)
         return bodies
@@ -48,12 +41,12 @@ enum WaterScan {
         (.relations, 8.7), (.ways, 5.8), (.nodes, 2.7), (.rings, 1.0)
     ])
 
-    // MARK: Pass one - the multipolygons
+    // MARK: Multipolygons
 
     struct Multipolygons {
-        /// Per relation, its member ways and whether each is an island's edge.
+        /// By relation. An island is an inner ring.
         var members: [[(way: Int64, island: Bool)]] = []
-        /// Every member way, sorted, for the way pass to look up.
+        /// The ways of all the relations, sorted.
         var memberIDs: [Int64] = []
     }
 
@@ -104,15 +97,15 @@ enum WaterScan {
             if !ways.isEmpty { members.append(ways) }
         }
 
-        /// A relation member's kind: 0 node, 1 way, 2 relation.
+        /// As in `OSMMemberKind`.
         private let wayKind: Int32 = 1
     }
 
-    // MARK: Pass two - the ways
+    // MARK: Ways
 
     struct Ways {
         var ids: [Int64] = []
-        /// Whether the way is water in its own right, rather than only a member.
+        /// Water by its own tags, not only a member.
         var standalone: [Bool] = []
         var starts: [Int32] = [0]
         var refs: [Int64] = []
@@ -140,7 +133,7 @@ enum WaterScan {
 
     private struct WaySink: OSMSink {
         let wantedParts: OSMParts = .ways
-        /// Sorted, shared by every lane and only read.
+        /// Sorted.
         let members: [Int64]
         var found = Ways()
 
@@ -195,9 +188,7 @@ enum WaterScan {
             return WaterBodies.Ring(points: points, island: island, standalone: standalone, group: group)
         }
 
-        // A way that is a multipolygon's shore is drawn as that shore, islands cut out,
-        // even where it carries water tags of its own: filled again on its own, it would
-        // flood the islands back.
+        // A shore with water tags of its own is not filled again: that would flood the islands.
         let shores = Set(lakes.members.joined().filter { !$0.island }.map(\.way))
         var chainOf: [Int64: Range<Int>] = [:]
         for (at, id) in ways.ids.enumerated() {

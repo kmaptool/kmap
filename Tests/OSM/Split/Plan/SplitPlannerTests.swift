@@ -99,15 +99,15 @@ final class SplitPlannerTests: SplitTestCase {
 
     func testARelationSpanningTilesIsCarriedToBothWithItsMembers() throws {
         let members = [
-            PBFWriter.Relation.Member(kind: 1, ref: 10, role: "outer"),
-            PBFWriter.Relation.Member(kind: 1, ref: 11, role: "outer")
+            PBFMember(kind: 1, ref: 10, role: "outer"),
+            PBFMember(kind: 1, ref: 11, role: "outer")
         ]
         let input = try extract(
             "relation.osm.pbf",
             nodes: [(1, 100), (2, 200), (3, 3000), (4, 3100)],
             ways: [(10, [1, 2]), (11, [3, 4])],
             relations: [
-                PBFWriter.Relation(
+                PBFRelation(
                     id: 20,
                     members: members,
                     tags: [("type", "multipolygon"), ("natural", "water")]
@@ -126,16 +126,16 @@ final class SplitPlannerTests: SplitTestCase {
         let half = MapUnits.halfCircle
         let url = path("seam.osm.pbf")
         let writer = try PBFWriter(to: url)
-        writer.header(bbox: (minLat: -18, minLon: -180, maxLat: -16, maxLon: 180))
+        writer.header(bbox: BBox(minLon: -180, minLat: -18, maxLon: 180, maxLat: -16))
         let west = MapUnits.degrees(-half + 256), westFar = MapUnits.degrees(-half + 768)
         writer.nodes([
-            PBFWriter.Node(id: 1, lat: -17.00, lon: west, tags: []),
-            PBFWriter.Node(id: 2, lat: -17.00, lon: westFar, tags: []),
-            PBFWriter.Node(id: 3, lat: -17.01, lon: westFar, tags: []),
-            PBFWriter.Node(id: 4, lat: -17.01, lon: west, tags: []),
-            PBFWriter.Node(id: 5, lat: -17.02, lon: 180, tags: [("place", "islet")])
+            PBFNode(id: 1, lat: -17.00, lon: west, tags: []),
+            PBFNode(id: 2, lat: -17.00, lon: westFar, tags: []),
+            PBFNode(id: 3, lat: -17.01, lon: westFar, tags: []),
+            PBFNode(id: 4, lat: -17.01, lon: west, tags: []),
+            PBFNode(id: 5, lat: -17.02, lon: 180, tags: [("place", "islet")])
         ])
-        writer.ways([PBFWriter.Way(id: 10, refs: [1, 2, 3, 4, 1], tags: [("natural", "wood")])])
+        writer.ways([PBFWay(id: 10, refs: [1, 2, 3, 4, 1], tags: [("natural", "wood")])])
         try writer.finish()
         let rows = (minLat: Int32(-410) << MapUnits.gridShift, maxLat: Int32(-364) << MapUnits.gridShift)
         let tiles = try splitTiles(
@@ -183,7 +183,7 @@ final class SplitPlannerTests: SplitTestCase {
         let inside: [(Int32, Int32)] = [(side / 2, side / 2), (side / 2, side * 5 / 2)]
         writer.nodes(
             (corners + inside).enumerated().map {
-                PBFWriter.Node(
+                PBFNode(
                     id: Int64($0.offset + 1),
                     lat: degrees($0.element.0),
                     lon: degrees($0.element.1),
@@ -192,10 +192,10 @@ final class SplitPlannerTests: SplitTestCase {
             }
         )
         writer.ways([
-            PBFWriter.Way(id: 10, refs: [5, 1, 2, 6], tags: []), PBFWriter.Way(id: 11, refs: [6, 3, 4, 5], tags: [])
+            PBFWay(id: 10, refs: [5, 1, 2, 6], tags: []), PBFWay(id: 11, refs: [6, 3, 4, 5], tags: [])
         ])
         writer.relations([
-            PBFWriter.Relation(
+            PBFRelation(
                 id: 20,
                 members: [.init(kind: 1, ref: 10, role: "outer"), .init(kind: 1, ref: 11, role: "outer")],
                 tags: [("type", "multipolygon")]
@@ -226,7 +226,7 @@ final class SplitPlannerTests: SplitTestCase {
         writer.header()
         writer.nodes(
             (1...4).map {
-                PBFWriter.Node(
+                PBFNode(
                     id: $0,
                     lat: degrees(side / 2),
                     lon: degrees(side / 2 + Int32(($0 - 1) % 3) * side),
@@ -234,9 +234,9 @@ final class SplitPlannerTests: SplitTestCase {
                 )
             }
         )
-        writer.ways((1...3).map { PBFWriter.Way(id: 9 + $0, refs: [$0], tags: []) })
-        func restriction(_ id: Int64, _ ways: [Int64], node: Int64) -> PBFWriter.Relation {
-            let members = ways.map { PBFWriter.Relation.Member(kind: 1, ref: $0, role: "") }
+        writer.ways((1...3).map { PBFWay(id: 9 + $0, refs: [$0], tags: []) })
+        func restriction(_ id: Int64, _ ways: [Int64], node: Int64) -> PBFRelation {
+            let members = ways.map { PBFMember(kind: 1, ref: $0, role: "") }
             return .init(
                 id: id,
                 members: members + [.init(kind: 0, ref: node, role: "via")],

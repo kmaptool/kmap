@@ -8,8 +8,8 @@ final class RingCoordsReaderTests: SplitTestCase {
         let url = path("twice.osm.pbf")
         let writer = try PBFWriter(to: url)
         writer.header()
-        writer.nodes([PBFWriter.Node(id: 7, lat: 1, lon: 1, tags: []), PBFWriter.Node(id: 8, lat: 1, lon: 1, tags: [])])
-        writer.nodes([PBFWriter.Node(id: 7, lat: 2, lon: 2, tags: [])])
+        writer.nodes([PBFNode(id: 7, lat: 1, lon: 1, tags: []), PBFNode(id: 8, lat: 1, lon: 1, tags: [])])
+        writer.nodes([PBFNode(id: 7, lat: 2, lon: 2, tags: [])])
         try writer.finish()
         for _ in 0..<20 {
             let coords = try reader([url]).read([7, 8])
@@ -25,7 +25,7 @@ final class RingCoordsReaderTests: SplitTestCase {
             let writer = try PBFWriter(to: url)
             writer.header()
             for block in blocks {
-                writer.nodes(block.map { PBFWriter.Node(id: $0.0, lat: $0.1, lon: $0.1, tags: []) })
+                writer.nodes(block.map { PBFNode(id: $0.0, lat: $0.1, lon: $0.1, tags: []) })
             }
             try writer.finish()
             return url

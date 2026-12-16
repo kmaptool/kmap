@@ -72,13 +72,12 @@ final class RingAssemblyTests: XCTestCase {
         }
     }
 
-    func testThousandsOfPiecesJoinInReasonableTime() {
-        // A quadratic join takes seconds here.
-        let count = Int64(4000)
-        let started = Date()
-        let built = RingAssembly(joining: (0..<count).map { [$0, ($0 + 1) % count] })
+    func testTheTimeOfAJoinGrowsWithThePieces() {
+        func ring(_ count: Int) -> [[Int64]] { (0..<count).map { [Int64($0), Int64(($0 + 1) % count)] } }
+        let built = RingAssembly(joining: ring(4000))
         XCTAssertEqual(built.closed.map(\.count), [4001])
         XCTAssertTrue(built.open.isEmpty)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        let growth = TimeGrowth.over4Times(1000, prepare: ring) { _ = RingAssembly(joining: $0) }
+        XCTAssertLessThan(growth, TimeGrowth.mostOfLinear)
     }
 }

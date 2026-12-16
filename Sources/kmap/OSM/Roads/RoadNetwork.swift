@@ -1,14 +1,12 @@
 import Foundation
 
-/// Every routable way and every obstacle in an extract, held as flat arrays.
-///
-/// Parallel `[Double]` and `[Int64]` rather than an object per way: a country-sized
-/// extract holds tens of millions of points, where per-object overhead dominates.
+/// Routable ways and obstacles of an extract. Flat arrays, as a country has tens of millions of
+/// points.
 struct RoadNetwork {
-    /// Ways, as a run of point indices: way `i` owns `start[i] ..< start[i + 1]`.
+    /// Way `i` has the points `start[i]..<start[i + 1]`.
     var wayID: [Int64] = []
     var start: [Int32] = [0]
-    /// layer, bridge and tunnel folded into one number. Two ends only meet if they match.
+    /// From `layer`, `bridge` and `tunnel`. Only ends of the same level meet.
     var level: [Int32] = []
     var refs: [Int64] = []
     var lat: [Double] = []
@@ -16,34 +14,31 @@ struct RoadNetwork {
 
     var obstacleStart: [Int32] = [0]
     var obstacleKind: [UInt8] = []
-    /// The obstacle's own word — "kerb", "retaining_wall" — as an index into `vocabulary`,
-    /// and the name it carries on the map. Interned: many obstacles, few distinct words.
+    /// The value of the tag, as "kerb" or "retaining_wall": an index in `vocabulary`.
     var obstacleWord: [UInt8] = []
     var vocabulary: [String] = []
-    /// Metres, or nan where OSM does not say.
+    /// Metres, or nan where unknown.
     var obstacleHeight: [Float] = []
     var obstacleLat: [Double] = []
     var obstacleLon: [Double] = []
-    /// Nodes tagged `noexit=yes`: a dead end on purpose, which the repair leaves loose.
+    /// Nodes with `noexit=yes`, not joined by the repair.
     var noExit: Set<Int64> = []
-    /// Nodes tagged as a gate: an end on one, or a landing, is not joined.
+    /// Not joined by the repair either.
     var gates: Set<Int64> = []
-    /// Ways through a building, `tunnel=building_passage`: they meet the building's wall
-    /// and are streets for all that, so an end there may be joined.
+    /// Ways with `tunnel=building_passage`. An end at the wall of the building may be joined.
     var passages: Set<Int64> = []
+    /// The first id for the repair. An extract repaired before has some already.
+    var freeID = InventedIDs.slice(ofRegion: 0).lowerBound
 
     var wayCount: Int { wayID.count }
     var obstacleCount: Int { obstacleKind.count }
 
-    /// The fewest points a way or an obstacle has to keep to be a line at all.
     static let leastPoints = 2
 
     func points(of way: Int) -> Range<Int> {
         Int(start[way])..<Int(start[way + 1])
     }
 
-    /// Which obstacle a point belongs to. Binary search over the run starts, so the grid
-    /// can carry a bare point index and nothing wider.
     func obstacleOwning(point: Int) -> Int {
         var low = 0, high = obstacleStart.count - 1
         while low < high {

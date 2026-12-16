@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Building the Custom POI file: the one Garmin format with a real description field.
-///
-/// A `.img` has none: its POI records carry an address block, built for a few types only,
-/// which a handheld receiver need not render at all.
+/// Custom POI is the only Garmin format with a description field.
 final class MakeGPITests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -27,11 +24,11 @@ final class MakeGPITests: XCTestCase {
     }
 
     func testAVeryShortDescriptionIsNotWorthCarrying() {
-        // A single word under 12 characters tells a walker nothing.
+        // A single word under 12 characters.
         XCTAssertFalse(MakeGPI.worthCarrying("вода", ""))
         XCTAssertFalse(MakeGPI.worthCarrying("spring", "Woodland"))
         XCTAssertTrue(MakeGPI.worthCarrying("вода круглый год, чистая", "Родник"))
-        // A short phrase does say something.
+        // A phrase may be as short.
         XCTAssertTrue(MakeGPI.worthCarrying("Вино и рыба", "Ресторан"))
     }
 
@@ -45,7 +42,7 @@ final class MakeGPITests: XCTestCase {
     }
 
     func testADescriptionThatMerelyExtendsTheNameSlightlyIsNot() {
-        // Within six characters of the name and containing it: nothing new.
+        // The name and less than 6 characters more.
         XCTAssertFalse(MakeGPI.worthCarrying("Родник Лесной.", "Родник Лесной"))
     }
 
@@ -69,7 +66,7 @@ final class MakeGPITests: XCTestCase {
 
     // MARK: Text encoding
 
-    /// The file is dated by its data, so the same extracts give the same bytes.
+    /// The same extracts give the same bytes.
     func testTheFileIsDatedByItsData() throws {
         let extract = FileManager.default.temporaryDirectory.appendingPathComponent("gpi-date-\(UUID().uuidString)")
         try FileTools.write("x", to: extract)
@@ -90,18 +87,16 @@ final class MakeGPITests: XCTestCase {
         XCTAssertEqual(MakeGPI.codePage(named: "cp1254"), 1254)
         XCTAssertEqual(MakeGPI.codePage(named: "utf8"), CodePage.utf8)
         XCTAssertEqual(MakeGPI.codePage(named: "utf-8"), CodePage.utf8)
-        // As the build's --code-page writes it, and in capitals.
+        // As in `--code-page`, and in capitals.
         XCTAssertEqual(MakeGPI.codePage(named: "1251"), 1251)
         XCTAssertEqual(MakeGPI.codePage(named: "CP1251"), 1251)
         XCTAssertEqual(MakeGPI.codePage(named: "cp1252"), 1252)
-        // One with no table is refused, not quietly western European with "?" for letters.
+        // A page without a table is refused, not replaced by the western European one.
         XCTAssertNil(MakeGPI.codePage(named: "whatever"))
         XCTAssertNil(MakeGPI.codePage(named: "cp1255"))
     }
 
     func testACyrillicNameIsWrittenAsCyrillicBytesAndNotAsNothing() {
-        // The GPX carries code-page bytes disguised as Latin-1, so the byte sequence is
-        // what has to survive.
         let bytes = CodePage.encode("Серна", codePage: 1251, lossy: true)
         XCTAssertEqual(bytes, [0xD1, 0xE5, 0xF0, 0xED, 0xE0])
     }
@@ -116,11 +111,10 @@ final class MakeGPITests: XCTestCase {
 
     // MARK: Reading an extract
 
-    /// Runs the scan over a written extract and returns the points it would carry.
     private func scan(
         nodes: [(id: Int64, lat: Double, lon: Double, tags: [(String, String)])],
         ways: [(id: Int64, refs: [Int64], tags: [(String, String)])] = [],
-        relations: [PBFWriter.Relation] = [],
+        relations: [PBFRelation] = [],
         exclude: [String] = [],
         prefer: String = "ru"
     ) throws -> [MakeGPI.Point] {
@@ -129,11 +123,11 @@ final class MakeGPITests: XCTestCase {
         writer.header()
         writer.nodes(
             nodes.map {
-                PBFWriter.Node(id: $0.id, lat: $0.lat, lon: $0.lon, tags: $0.tags)
+                PBFNode(id: $0.id, lat: $0.lat, lon: $0.lon, tags: $0.tags)
             }
         )
         if !ways.isEmpty {
-            writer.ways(ways.map { PBFWriter.Way(id: $0.id, refs: $0.refs, tags: $0.tags) })
+            writer.ways(ways.map { PBFWay(id: $0.id, refs: $0.refs, tags: $0.tags) })
         }
         if !relations.isEmpty { writer.relations(relations) }
         try writer.finish()
@@ -147,26 +141,25 @@ final class MakeGPITests: XCTestCase {
             found.take(part)
             part.clear()
         }
-        try found.addMultipolygons(urls: [url], blobWays: [ranges])
-        return try found.resolve(urls: [url])
+        try found.addMultipolygons(urls: [url], blobWays: [ranges], shouldStop: { false })
+        return try found.resolve(urls: [url], shouldStop: { false })
     }
 
     func testTwoOverlappingExtractsWriteABorderPointOnce() throws {
-        // Geofabrik regions overlap at their borders: a joined map reads the same
-        // described node from each extract, and the .gpi must carry it once.
+        // Regions of Geofabrik overlap at their borders.
         var urls: [URL] = []
         for name in ["a", "b"] {
             let url = directory.appendingPathComponent("\(name).osm.pbf")
             let writer = try PBFWriter(to: url)
             writer.header()
             writer.nodes([
-                PBFWriter.Node(
+                PBFNode(
                     id: 1,
                     lat: 44.5,
                     lon: 33.5,
                     tags: [("tourism", "viewpoint"), ("name", "Ай-Петри"), ("description", "вид на море и горы")]
                 ),
-                PBFWriter.Node(
+                PBFNode(
                     id: name == "a" ? 2 : 3,
                     lat: 44.6,
                     lon: 33.6,
@@ -226,8 +219,7 @@ final class MakeGPITests: XCTestCase {
     }
 
     func testAnExcludedObjectIsLeftOut() throws {
-        // Whatever is hidden on the map is hidden here too, or the choice is undone by
-        // the same objects reappearing under Custom POIs.
+        // Objects hidden on the map are hidden here too.
         let points = try scan(
             nodes: [
                 (
@@ -259,8 +251,7 @@ final class MakeGPITests: XCTestCase {
         XCTAssertTrue(points.isEmpty)
     }
 
-    /// A crescent's box centre lies outside it, in the bay: the point is put on the
-    /// crescent itself.
+    /// The centre of its box is in the bay.
     func testACrescentIsCarriedInsideItself() {
         let crescent: [(lat: Double, lon: Double)] = [
             (0, 0), (0, 10), (10, 10), (10, 0), (8, 0), (8, 8), (2, 8), (2, 0), (0, 0)
@@ -269,7 +260,6 @@ final class MakeGPITests: XCTestCase {
         XCTAssertFalse(inside.lat > 2 && inside.lat < 8 && inside.lon < 8, "\(inside) is in the bay")
     }
 
-    /// An outer ring pieced from 2 ways is read in a second look, and carried too.
     func testAMultipolygonWhoseRingIsInPiecesIsCarried() throws {
         let points = try scan(
             nodes: [
@@ -278,7 +268,7 @@ final class MakeGPITests: XCTestCase {
             ],
             ways: [(10, [1, 2, 3], []), (11, [3, 4, 1], [])],
             relations: [
-                PBFWriter.Relation(
+                PBFRelation(
                     id: 100,
                     members: [.init(kind: 1, ref: 10, role: "outer"), .init(kind: 1, ref: 11, role: "outer")],
                     tags: [
@@ -292,7 +282,6 @@ final class MakeGPITests: XCTestCase {
         XCTAssertEqual(points[0].lat, 44.01, accuracy: 1e-6)
     }
 
-    /// A museum mapped as a multipolygon is carried, at a point inside its outer ring.
     func testAMultipolygonIsCarried() throws {
         let points = try scan(
             nodes: [
@@ -301,7 +290,7 @@ final class MakeGPITests: XCTestCase {
             ],
             ways: [(10, [1, 2, 3, 4, 1], [])],
             relations: [
-                PBFWriter.Relation(
+                PBFRelation(
                     id: 100,
                     members: [.init(kind: 1, ref: 10, role: "outer")],
                     tags: [
@@ -315,7 +304,6 @@ final class MakeGPITests: XCTestCase {
         XCTAssertEqual(points[0].lat, 44.01, accuracy: 1e-6)
     }
 
-    /// A building round a courtyard: its point is on the building, not in the yard.
     func testAMultipolygonsPointIsNotInItsCourtyard() throws {
         let points = try scan(
             nodes: [
@@ -324,7 +312,7 @@ final class MakeGPITests: XCTestCase {
             ],
             ways: [(10, [1, 2, 3, 4, 1], []), (11, [5, 6, 7, 8, 5], [])],
             relations: [
-                PBFWriter.Relation(
+                PBFRelation(
                     id: 100,
                     members: [.init(kind: 1, ref: 10, role: "outer"), .init(kind: 1, ref: 11, role: "inner")],
                     tags: [
@@ -340,8 +328,7 @@ final class MakeGPITests: XCTestCase {
         XCTAssertTrue(point.lat > 44.0 && point.lat < 44.03 && point.lon > 33.0 && point.lon < 33.03)
     }
 
-    /// Old-style tagging: the outer way carries the relation's tags too. The relation's
-    /// point stands for both, and the way's own, in the yard, is not written.
+    /// As in old mapping. The point of the way itself would be in the yard.
     func testAnOuterWayTaggedAsItsMultipolygonIsWrittenOnce() throws {
         let tags: [(String, String)] = [
             ("tourism", "museum"), ("name", "Музей"), ("description", "Краеведческий музей в старой усадьбе")
@@ -353,7 +340,7 @@ final class MakeGPITests: XCTestCase {
             ],
             ways: [(10, [1, 2, 3, 4, 1], tags), (11, [5, 6, 7, 8, 5], [])],
             relations: [
-                PBFWriter.Relation(
+                PBFRelation(
                     id: 100,
                     members: [.init(kind: 1, ref: 10, role: "outer"), .init(kind: 1, ref: 11, role: "inner")],
                     tags: [("type", "multipolygon")] + tags
@@ -365,13 +352,12 @@ final class MakeGPITests: XCTestCase {
         XCTAssertFalse(point.lat > 44.01 && point.lat < 44.02 && point.lon > 33.01 && point.lon < 33.02, "\(point)")
     }
 
-    /// An unnamed lighthouse is called by the singular, not by the hide list's heading.
+    /// The hide list has plurals.
     func testAnUnnamedPointIsNamedInTheSingular() {
         XCTAssertEqual(MakeGPI.russianName(key: "man_made", value: "lighthouse"), "Маяк")
         XCTAssertEqual(MakeGPI.russianName(key: "leisure", value: "slipway"), "Спуск для лодок")
     }
 
-    /// The name in the map's own language where OSM has it.
     func testTheNameIsTakenInTheMapsLanguage() throws {
         let tags: [(String, String)] = [
             ("tourism", "viewpoint"), ("name", "Вид"), ("name:en", "View"),
@@ -403,7 +389,6 @@ final class MakeGPITests: XCTestCase {
     }
 
     func testAnUnnamedObjectIsCalledWhatItIs() throws {
-        // So the list under Custom POIs is navigable.
         let points = try scan(nodes: [
             (
                 1, 44.5, 33.5,
@@ -413,9 +398,9 @@ final class MakeGPITests: XCTestCase {
                 ]
             )
         ])
-        // In the map's language, as the map labels it.
+        // The label of the map.
         XCTAssertEqual(points.first?.name, "Колодец")
-        // And kinds the map never labels, from the hide list or the GPI's own few.
+        // Kinds without a label on the map.
         XCTAssertEqual(MakeGPI.russianName(key: "natural", value: "spring"), "Родник")
         XCTAssertEqual(MakeGPI.russianName(key: "natural", value: "tree"), "Дерево")
         let english = try scan(
@@ -442,8 +427,61 @@ final class MakeGPITests: XCTestCase {
         XCTAssertEqual(points.count, 12_000)
     }
 
-    /// A code page kmap cannot write is said before the extract is read: the source here
-    /// is not even there.
+    /// As in a damaged block.
+    func testTagsOutsideTheStringsAreLeftOut() throws {
+        var dense = ProtoWriter()
+        dense.bytesField(PBFSchema.denseID, [2])
+        dense.bytesField(PBFSchema.denseLat, [2])
+        dense.bytesField(PBFSchema.denseLon, [2])
+        // Key 99 with value 1, then key -1 with value 1.
+        dense.bytesField(PBFSchema.denseKeysVals, [99, 1] + [UInt8](repeating: 0xFF, count: 4) + [0x0F, 1, 0])
+        var block = ProtoWriter()
+        block.message(PBFSchema.stringTable) { table in
+            table.stringField(PBFSchema.stringEntry, "")
+            table.stringField(PBFSchema.stringEntry, "description")
+        }
+        block.message(PBFSchema.primitiveGroup) { $0.bytesField(PBFSchema.groupDense, dense.bytes) }
+        let source = directory.appendingPathComponent("damaged.osm.pbf")
+        try FileTools.write(Data(PBFBytes.rawBlob(kind: PBFSchema.dataBlob, payload: block.bytes)), to: source)
+        XCTAssertEqual(
+            try PBFReader(url: source).readConcurrently { CollectedElements() }.map(\.nodes.count).reduce(0, +),
+            1
+        )
+        XCTAssertThrowsError(
+            try MakeGPI(sources: [source], destination: directory.appendingPathComponent("x.gpi")).run()
+        ) {
+            guard case .nothingToWrite = $0 as? MakeGPI.Trouble else { return XCTFail("\($0)") }
+        }
+    }
+
+    /// Fewer roles or ids than kinds.
+    func testADamagedMultipolygonDoesNotTrap() throws {
+        let words = ["", "type", "multipolygon", "tourism", "attraction", "description", "A place worth a long walk"]
+        for (roles, ids) in [([], [2, 2]), ([0], [2, 2]), ([0, 0], []), ([0, 0], [2])] as [([UInt8], [UInt8])] {
+            var block = ProtoWriter()
+            block.message(PBFSchema.stringTable) { table in
+                for word in words { table.stringField(PBFSchema.stringEntry, word) }
+            }
+            block.message(PBFSchema.primitiveGroup) { group in
+                group.message(PBFSchema.groupRelations) { relation in
+                    relation.varintField(PBFSchema.elementID, 1)
+                    relation.bytesField(PBFSchema.elementKeys, [1, 3, 5])
+                    relation.bytesField(PBFSchema.elementVals, [2, 4, 6])
+                    relation.bytesField(PBFSchema.memberRoles, roles)
+                    relation.bytesField(PBFSchema.memberIDs, ids)
+                    relation.bytesField(PBFSchema.memberKinds, [1, 1])
+                }
+            }
+            let source = directory.appendingPathComponent("\(roles.count)-\(ids.count).osm.pbf")
+            try FileTools.write(Data(PBFBytes.rawBlob(kind: PBFSchema.dataBlob, payload: block.bytes)), to: source)
+            XCTAssertThrowsError(
+                try MakeGPI(sources: [source], destination: directory.appendingPathComponent("x.gpi")).run()
+            ) {
+                guard case .nothingToWrite = $0 as? MakeGPI.Trouble else { return XCTFail("\($0)") }
+            }
+        }
+    }
+
     func testAnUnknownCodePageIsRefusedBeforeAnythingIsRead() {
         var gpi = MakeGPI(
             source: URL(fileURLWithPath: "/nonexistent/extract.osm.pbf"),
@@ -455,5 +493,75 @@ final class MakeGPITests: XCTestCase {
                 return XCTFail("\(error)")
             }
         }
+    }
+
+    /// A U 20 m wide, far from 0. The centre of its box is in the yard.
+    func testASmallHouseFarFromZeroIsCarriedInsideItself() throws {
+        let metre = 1 / 111_320.0
+        let shape: [(Double, Double)] = [(0, 0), (0, 20), (20, 20), (20, 15), (5, 15), (5, 5), (20, 5), (20, 0), (0, 0)]
+        for at in 0..<50 {
+            let origin = (lat: 60 + Double(at) * 0.0137, lon: 100 + Double(at) * 0.0171)
+            let ring = shape.map { (lat: origin.lat + $0.0 * metre, lon: origin.lon + $0.1 * metre) }
+            let point = try XCTUnwrap(MakeGPI.pointInside(ring))
+            let north = (point.lat - origin.lat) / metre, east = (point.lon - origin.lon) / metre
+            XCTAssertTrue((0...20).contains(north) && (0...20).contains(east), "\(north) \(east)")
+            XCTAssertFalse(north > 5 && east > 5 && east < 15, "in the yard: \(north) \(east)")
+        }
+    }
+
+    /// The hole is of another outer ring, so there is no ground between its sides and this one.
+    func testAHoleOutsideTheRingIsNoGround() throws {
+        let c: [(lat: Double, lon: Double)] = [
+            (0, 0), (0, 10), (2, 10), (2, 1), (8, 1), (8, 10), (10, 10), (10, 0), (0, 0)
+        ]
+        let hole: [(lat: Double, lon: Double)] = [(3, 13), (3, 18), (7, 18), (7, 13), (3, 13)]
+        let point = try XCTUnwrap(MakeGPI.pointInside(c, holes: [hole]))
+        XCTAssertTrue((0...1).contains(point.lon), "\(point)")
+        let own: [(lat: Double, lon: Double)] = [(1, 1), (1, 9), (9, 9), (9, 1), (1, 1)]
+        let square: [(lat: Double, lon: Double)] = [(0, 0), (0, 10), (10, 10), (10, 0), (0, 0)]
+        let edge = try XCTUnwrap(MakeGPI.pointInside(square, holes: [own]))
+        XCTAssertTrue(edge.lon < 1 || edge.lon > 9, "\(edge)")
+    }
+
+    /// Open rings lack a node in the extract. The widest stretch is the second one.
+    func testAnOpenRingHasItsPointInside() throws {
+        let triangle = try XCTUnwrap(MakeGPI.pointInside([(0, 0), (0, 9), (9, 0)]))
+        XCTAssertEqual(triangle.lat, 3, accuracy: 1e-9)
+        XCTAssertEqual(triangle.lon, 3, accuracy: 1e-9)
+        let u: [(lat: Double, lon: Double)] = [(0, 0), (0, 20), (10, 20), (10, 14), (2, 14), (2, 2), (10, 2), (10, 0)]
+        let point = try XCTUnwrap(MakeGPI.pointInside(u))
+        XCTAssertTrue((14...20).contains(point.lon), "\(point)")
+    }
+
+    /// Asked at the start and for the blocks of each of the 3 passes, after the first one and before
+    /// the write.
+    func testAStopInAnyPassWritesNothing() throws {
+        let source = directory.appendingPathComponent("stop.osm.pbf"),
+            out = directory.appendingPathComponent("stop.gpi")
+        let writer = try PBFWriter(to: source)
+        writer.nodes((1...4).map { PBFNode(id: $0, lat: Double($0 / 2), lon: Double($0 % 2), tags: []) })
+        writer.ways([PBFWay(id: 9, refs: [1, 2, 3, 4, 1], tags: [])])
+        let tags = [("type", "multipolygon"), ("tourism", "museum"), ("name", "A"), ("description", "B c d e f")]
+        writer.relations([PBFRelation(id: 8, members: [.init(kind: 1, ref: 9, role: "outer")], tags: tags)])
+        try writer.finish()
+        var made = MakeGPI(source: source, destination: out)
+        var asked = 0
+        made.shouldStop = {
+            asked += 1; return false
+        }
+        XCTAssertEqual(try made.run().written, 1)
+        try FileManager.default.removeItem(at: out)
+        let questions = asked
+        for last in 0..<questions {
+            var left = last
+            made.shouldStop = {
+                left -= 1; return left < 0
+            }
+            XCTAssertThrowsError(try made.run(), "\(last)") { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertFalse(FileTools.exists(out))
+        }
+        let blocks = 3, between = 1, write = 1, start = 1
+        let first = blocks + between, polygons = start + 1, places = start + 1
+        XCTAssertGreaterThanOrEqual(questions, first + polygons + places + write)
     }
 }

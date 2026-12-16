@@ -2,13 +2,9 @@ import XCTest
 
 @testable import kmap
 
-/// Copying a reader's slice out of the buffer it was handed in.
-///
-/// Where a slice covers its whole buffer, the standard library hands the buffer over
-/// rather than copying it, and the copy then carries the buffer's capacity.
+/// `Array(slice)` of a whole buffer shares it, with its spare capacity.
 final class SliceCopyTests: XCTestCase {
-    /// The shape a reader hands over: one scratch array, filled and cleared per object,
-    /// keeping its capacity so it need not grow again.
+    /// As in the reader: 1 array, emptied for each object.
     private func scratch(longest: Int, then short: Int) -> ArraySlice<Int64> {
         var buffer: [Int64] = []
         buffer.append(contentsOf: (0..<longest).map(Int64.init))
@@ -28,7 +24,7 @@ final class SliceCopyTests: XCTestCase {
         buffer.reserveCapacity(4096)
         buffer.append(contentsOf: (0..<40).map(Int64.init))
         let copy = buffer[...].exactly
-        // Grown once more, so the copy is forced to stand on its own.
+        // Grown, so that the copy is really made.
         buffer.append(99)
         XCTAssertEqual(copy.count, 40)
         XCTAssertLessThan(copy.capacity, 128, "room for 40, not for the buffer's 4096")

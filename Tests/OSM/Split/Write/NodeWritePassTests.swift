@@ -26,7 +26,7 @@ final class NodeWritePassTests: XCTestCase {
     func testANodeGoesToItsTilesAndThePlansByBucket() {
         let pass = pass(isBucketed: true)
         var found: [Int: [Int64]] = [:]
-        pass.buckets.forEachRun { found[$0] = $1.ids }
+        pass.buckets.forEachRun { found[$0] = $1.rows.map(\.id) }
         XCTAssertEqual(found, expected)
         XCTAssertTrue(pass.singles.isEmpty)
     }

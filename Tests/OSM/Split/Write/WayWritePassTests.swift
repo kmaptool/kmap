@@ -39,7 +39,7 @@ final class WayWritePassTests: XCTestCase {
 
     func testAWayGoesToThePlansTilesOrToItsFirstNodesByBucket() {
         var found: [Int: [Int64]] = [:]
-        pass(isBucketed: true).buckets.forEachRun { found[$0] = $1.ids }
+        pass(isBucketed: true).buckets.forEachRun { found[$0] = $1.rows.map(\.id) }
         XCTAssertEqual(found, [0: [10, 11], 2: [11, 12]])
     }
 

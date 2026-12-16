@@ -60,10 +60,10 @@ final class SplitStageTests: SplitTestCase {
             let west = scaled(2048) + 200, corners = [(400, west), (400, west + 300), (700, west + 300), (700, west)]
             writer.nodes(
                 corners.enumerated().map {
-                    PBFWriter.Node(id: Int64($0 + 1), lat: degrees(Int32($1.0)), lon: degrees($1.1), tags: [])
+                    PBFNode(id: Int64($0 + 1), lat: degrees(Int32($1.0)), lon: degrees($1.1), tags: [])
                 }
             )
-            writer.ways([PBFWriter.Way(id: 1, refs: [1, 2, 3, 4, 1], tags: [("natural", "wood")])])
+            writer.ways([PBFWay(id: 1, refs: [1, 2, 3, 4, 1], tags: [("natural", "wood")])])
             try writer.finish()
             var annotated: [String]? = [url.path]
             let set = try await stage(build).run(

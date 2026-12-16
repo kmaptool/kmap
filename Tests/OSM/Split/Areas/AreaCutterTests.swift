@@ -133,11 +133,11 @@ final class AreaCutterTests: SplitTestCase {
     func testAMapAcross180KeepsToEitherSideOfIt() throws {
         let input = path("fiji.osm.pbf")
         let writer = try PBFWriter(to: input)
-        writer.header(bbox: (minLat: -18, minLon: -180, maxLat: -16, maxLon: 180))
-        var nodes: [PBFWriter.Node] = []
+        writer.header(bbox: BBox(minLon: -180, minLat: -18, maxLon: 180, maxLat: -16))
+        var nodes: [PBFNode] = []
         for i in 0..<40 {
             let lon = i < 20 ? -179.9 + Double(i) * 0.05 : 178.9 + Double(i - 20) * 0.05
-            nodes.append(PBFWriter.Node(id: Int64(i + 1), lat: -17, lon: lon, tags: []))
+            nodes.append(PBFNode(id: Int64(i + 1), lat: -17, lon: lon, tags: []))
         }
         writer.nodes(nodes)
         try writer.finish()
@@ -262,14 +262,11 @@ final class AreaCutterTests: SplitTestCase {
         let writer = try PBFWriter(to: url)
         let top = (lons.max() ?? 0) + MapUnits.grain
         writer.header(
-            bbox: (
-                minLat: degrees(0), minLon: degrees(0),
-                maxLat: degrees(4096), maxLon: degrees(top)
-            )
+            bbox: BBox(minLon: degrees(0), minLat: degrees(0), maxLon: degrees(top), maxLat: degrees(4096))
         )
         writer.nodes(
             lons.enumerated().map { (i, lon) in
-                PBFWriter.Node(id: Int64(i + 1), lat: degrees(1024), lon: degrees(lon), tags: [])
+                PBFNode(id: Int64(i + 1), lat: degrees(1024), lon: degrees(lon), tags: [])
             }
         )
         try writer.finish()

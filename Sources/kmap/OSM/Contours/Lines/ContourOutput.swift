@@ -1,14 +1,13 @@
 import Foundation
 
-/// Traced contours as a PBF for mkgmap. Every line has the tags `contour`, `ele` and
-/// `contour_ext`, the class of its weight.
+/// The lines have the tags `contour`, `ele` and `contour_ext`, the class of their weight.
 enum ContourOutput {
     /// Batches limit the memory: a tile has hundreds of thousands of contour nodes.
     private static let nodesPerBatch = 8_000
     private static let waysPerBatch = 4_000
 
-    /// Above the ids of OSM (about 1.4e10 nodes in 2026, 1e9 more a year) and of the passes (from
-    /// 2^40, 2^32 a region). Each cell of a build has its own slice.
+    /// Above the ids of OSM, 1.4e10 nodes in 2026, and of the passes, from 2^40. A cell has its own
+    /// slice.
     static let nodeIDBase: Int64 = 1 << 42
     static let wayIDBase: Int64 = 1 << 42
     static let nodeIDSlice: Int64 = 200_000_000
@@ -25,12 +24,11 @@ enum ContourOutput {
     ) throws -> (nodes: Int, ways: Int) {
         // Past the slice the ids would repeat those of the next cell.
         let nodeCount = lines.reduce(0) { $0 + $1.points.count }
-        guard Int64(nodeCount) <= nodeIDSlice else { throw Trouble.tooManyNodes(nodeCount) }
-        guard Int64(lines.count) <= wayIDSlice else { throw Trouble.tooManyLines(lines.count) }
+        guard Int64(nodeCount) <= nodeIDSlice else { throw ContourTrouble.tooManyNodes(nodeCount) }
+        guard Int64(lines.count) <= wayIDSlice else { throw ContourTrouble.tooManyLines(lines.count) }
         guard !nodeStart.addingReportingOverflow(Int64(nodeCount)).overflow,
             !wayStart.addingReportingOverflow(Int64(lines.count)).overflow
-        else { throw Trouble.noRoomForIDs }
-        // The writer moves the finished file into place, so a failed write leaves nothing.
+        else { throw ContourTrouble.noRoomForIDs }
         return try writeWhole(
             lines,
             to: url,
@@ -40,24 +38,6 @@ enum ContourOutput {
             medium: medium,
             shouldStop: shouldStop
         )
-    }
-
-    enum Trouble: Error, CustomStringConvertible, LocalizedError {
-        case tooManyNodes(Int)
-        case tooManyLines(Int)
-        case noRoomForIDs
-
-        var description: String {
-            switch self {
-            case .tooManyNodes(let count):
-                "\(count) contour points in 1 degree cell, more than its share of ids -- use a wider interval"
-            case .tooManyLines(let count):
-                "\(count) contour lines in 1 degree cell, more than its share of ids -- use a wider interval"
-            case .noRoomForIDs:
-                "the ids exceed 64 bits — start them lower"
-            }
-        }
-        var errorDescription: String? { description }
     }
 
     private static func writeWhole(
@@ -72,67 +52,47 @@ enum ContourOutput {
         let writer = try PBFWriter(to: url)
         writer.header()
 
-        // Nodes first, in ascending order, as the splitter requires. Each line has its own
-        // nodes, even where 2 lines cross.
+        // Each line has its own nodes, even where 2 cross.
         var id = nodeStart
-        var nodes: [PBFWriter.Node] = []
-        var ways: [PBFWriter.Way] = []
+        var nodes = NodeRun()
+        var ways: [WayRun] = []
         var wayID = wayStart
         var written = 0
 
         for line in lines {
-            var refs: [Int64] = []
-            refs.reserveCapacity(line.points.count)
-            for point in line.points {
-                nodes.append(PBFWriter.Node(id: id, lat: point.lat, lon: point.lon, tags: []))
-                refs.append(id)
+            let first = id
+            // For mkgmap a closed line ends on its first node.
+            let isRing = line.closed && line.points.count > 2
+            for point in isRing ? line.points.dropLast() : line.points[...] {
+                nodes.append(id, point.lat, point.lon)
                 id += 1
             }
-            // For mkgmap a closed line ends on its first node, not on a second one there.
-            if line.closed, refs.count > 2 {
-                nodes.removeLast()
-                refs[refs.count - 1] = refs[0]
-                id -= 1
-            }
-            ways.append(
-                PBFWriter.Way(
-                    id: wayID,
-                    refs: refs,
-                    tags: [
-                        ("contour", "elevation"),
-                        ("ele", "\(line.elevation)"),
-                        ("contour_ext", extra(line.elevation, major: major, medium: medium))
-                    ]
-                )
-            )
+            if ways.last.map({ $0.count >= Self.waysPerBatch }) ?? true { ways.append(WayRun()) }
+            ways[ways.count - 1].add("contour", "elevation")
+            ways[ways.count - 1].add("ele", "\(line.elevation)")
+            ways[ways.count - 1].add("contour_ext", extra(line.elevation, major: major, medium: medium))
+            ways[ways.count - 1].append(wayID, Array(first..<id) + (isRing ? [first] : []))
             wayID += 1
 
             if nodes.count >= Self.nodesPerBatch {
                 if shouldStop() { throw CancellationError() }
-                // A closure capturing the growing array would move it to the heap and slow
-                // every append.
                 let batch = nodes
-                ContourTiming.measure("hand over") { writer.nodes(batch) }
+                ContourTiming.measure("hand over") { writer.nodes(runs: [(batch, 0..<batch.count)]) }
                 written += nodes.count
-                nodes.removeAll(keepingCapacity: true)
+                nodes = NodeRun()
             }
         }
-        if !nodes.isEmpty {
-            let batch = nodes
-            ContourTiming.measure("hand over") { writer.nodes(batch) }
-            written += nodes.count
-        }
+        let batch = nodes
+        ContourTiming.measure("hand over") { writer.nodes(runs: [(batch, 0..<batch.count)]) }
+        written += nodes.count
         let finished = ways
         ContourTiming.measure("hand over") {
-            for batch in stride(from: 0, to: finished.count, by: Self.waysPerBatch) {
-                writer.ways(Array(finished[batch..<min(batch + Self.waysPerBatch, finished.count)]))
-            }
+            for run in finished { writer.ways(runs: [(run, 0..<run.count)]) }
         }
         try ContourTiming.measure("finish") { try writer.finish() }
-        return (written, ways.count)
+        return (written, lines.count)
     }
 
-    /// The style draws the 3 classes in different weights.
     static func extra(_ elevation: Int, major: Int, medium: Int) -> String {
         if major > 0, elevation % major == 0 { return "elevation_major" }
         if medium > 0, elevation % medium == 0 { return "elevation_medium" }

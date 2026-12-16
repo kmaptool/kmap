@@ -188,15 +188,15 @@ final class ContourOutputTests: XCTestCase {
     func testAWholeTilesWorthOfContoursComesBackWhole() throws {
         // More than 1 batch of nodes and of ways.
         var lines: [Contours.Line] = []
-        for i in 0..<3_000 {
+        for i in 0..<9_000 {
             let lat = 44 + Double(i) * 1e-5
             lines.append(line(20 * (i % 50), [(lat, 33), (lat, 33.1), (lat, 33.2)]))
         }
         let result = try write(lines)
-        XCTAssertEqual(result.counts.ways, 3_000)
-        XCTAssertEqual(result.counts.nodes, 9_000)
-        XCTAssertEqual(result.read.ways.count, 3_000)
-        XCTAssertEqual(result.read.nodes.count, 9_000)
+        XCTAssertEqual(result.counts.ways, 9_000)
+        XCTAssertEqual(result.counts.nodes, 27_000)
+        XCTAssertEqual(result.read.ways.count, 9_000)
+        XCTAssertEqual(result.read.nodes.count, 27_000)
         XCTAssertEqual(result.read.nodes, result.read.nodes.sorted())
     }
 
@@ -206,7 +206,7 @@ final class ContourOutputTests: XCTestCase {
         for (node, way) in [(Int64.max - 2, Int64(1)), (1, .max)] {
             XCTAssertThrowsError(
                 try ContourOutput.write(lines, to: file, nodeStart: node, wayStart: way, major: 100, medium: 50)
-            ) { XCTAssertEqual(ErrorWords.of($0), "the ids exceed 64 bits — start them lower") }
+            ) { XCTAssertEqual(ErrorWords.of($0), "the ids exceed 64 bits; start them lower") }
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         XCTAssertNoThrow(

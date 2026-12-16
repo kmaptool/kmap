@@ -1,8 +1,7 @@
-import CVector
 import Foundation
 
 /// A 16-bit value for each of many ids, which mostly ascend: a step down opens a new run.
-/// Filled by 1 thread and only read once shared, hence all that is unchecked.
+/// Filled by 1 thread and only read once shared, so it has no lock.
 final class IDTable: @unchecked Sendable {
     private static let fenceStride = 4096
     /// Merging more takes longer than sorting them.
@@ -96,21 +95,8 @@ final class IDTable: @unchecked Sendable {
     /// -1 for an id not held. Searched side by side so the waits on memory overlap. False where
     /// the table has no fences.
     func indices(of wanted: UnsafeBufferPointer<Int64>, into out: UnsafeMutablePointer<Int64>) -> Bool {
-        guard !fences.isEmpty, let first = wanted.baseAddress else { return false }
-        ids.withUnsafeBufferPointer { ids in
-            fences.ids.withUnsafeBufferPointer { fenceIDs in
-                kmap_find_fenced(
-                    ids.baseAddress,
-                    ids.count,
-                    fenceIDs.baseAddress,
-                    fenceIDs.count,
-                    fences.stride,
-                    first,
-                    wanted.count,
-                    out
-                )
-            }
-        }
+        guard !fences.isEmpty, !wanted.isEmpty else { return false }
+        ids.withUnsafeBufferPointer { fences.find(wanted, in: $0, into: out) }
         return true
     }
 

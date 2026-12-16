@@ -11,22 +11,22 @@ final class TileWriter {
     /// Nodes across the seam are continued past it.
     private let seamCentre: Double?
     /// A split adds runs or single elements, never both.
-    private var nodeRuns = RunBatch<PBFWriter.NodeChunk>(limit: nodesPerBatch)
-    private var wayRuns = RunBatch<PBFWriter.WayChunk>(limit: waysPerBatch)
-    private var nodes: [PBFWriter.Node] = []
-    private var ways: [PBFWriter.Way] = []
-    private var relations: [PBFWriter.Relation] = []
+    private var nodeRuns = RunBatch<NodeRun>(limit: nodesPerBatch)
+    private var wayRuns = RunBatch<WayRun>(limit: waysPerBatch)
+    private var nodes: [PBFNode] = []
+    private var ways: [PBFWay] = []
+    private var relations: [PBFRelation] = []
 
     init(url: URL, area: TileArea) throws {
         self.url = url
         seamCentre = area.meetsTheSeam ? MapUnits.degrees(area.centre.lon) : nil
         writer = try PBFWriter(to: url)
         writer.header(
-            bbox: (
-                minLat: MapUnits.degrees(area.minLat),
+            bbox: BBox(
                 minLon: MapUnits.degrees(area.minLon),
-                maxLat: MapUnits.degrees(area.maxLat),
-                maxLon: MapUnits.degrees(min(area.maxLon, MapUnits.eastmostEdge))
+                minLat: MapUnits.degrees(area.minLat),
+                maxLon: MapUnits.degrees(min(area.maxLon, MapUnits.eastmostEdge)),
+                maxLat: MapUnits.degrees(area.maxLat)
             )
         )
     }
@@ -35,7 +35,7 @@ final class TileWriter {
     /// Whether `url` is the file of this writer, not one that was there before.
     var landed: Bool { writer.landed }
 
-    func add(_ node: PBFWriter.Node) {
+    func add(_ node: PBFNode) {
         assert(nodeRuns.isEmpty, "a split adds single nodes or runs, never both")
         var node = node
         if let seamCentre { node.lon = MapUnits.nearSide(node.lon, of: seamCentre) }
@@ -44,28 +44,32 @@ final class TileWriter {
         if nodes.count >= Self.nodesPerBatch { flushNodes() }
     }
 
-    func add(nodes run: PBFWriter.NodeChunk) {
+    func add(nodes run: NodeRun) {
         assert(nodes.isEmpty, "a split adds single nodes or runs, never both")
         var run = run
-        if let seamCentre { run.lons = run.lons.map { MapUnits.nearSide($0, of: seamCentre) } }
+        if let seamCentre {
+            run.rows = run.rows.map {
+                NodeRow(id: $0.id, lat: $0.lat, lon: MapUnits.nearSide($0.lon, of: seamCentre), tagEnd: $0.tagEnd)
+            }
+        }
         nodeCount += run.count
         nodeRuns.add(run) { writer.nodes(runs: $0) }
     }
 
-    func add(_ way: PBFWriter.Way) {
+    func add(_ way: PBFWay) {
         assert(wayRuns.isEmpty, "a split adds single ways or runs, never both")
         flushNodes()
         ways.append(way)
         if ways.count >= Self.waysPerBatch { flushWays() }
     }
 
-    func add(ways run: PBFWriter.WayChunk) {
+    func add(ways run: WayRun) {
         assert(ways.isEmpty, "a split adds single ways or runs, never both")
         flushNodes()
         wayRuns.add(run) { writer.ways(runs: $0) }
     }
 
-    func add(_ relation: PBFWriter.Relation) {
+    func add(_ relation: PBFRelation) {
         flushNodes()
         flushWays()
         relations.append(relation)

@@ -32,7 +32,10 @@ extension RoadNetworkLoader {
                 let value = Int(values[values.startIndex + i])
                 switch key >= 0 && Int(key) < kinds.count ? kinds[Int(key)] : 0 {
                 case 1: highway = block.text(value)
-                case 2: barrier = block.text(value)
+                // As in "building=no".
+                case 2:
+                    let word = block.text(value)
+                    barrier = word == "no" ? nil : word
                 case 3: natural = block.text(value)
                 case 4: waterway = block.text(value)
                 case 5: manMade = block.text(value)

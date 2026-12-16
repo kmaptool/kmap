@@ -46,7 +46,7 @@ final class RelationPlacerTests: SplitTestCase {
                 nodes: [(1, 100), (2, 200), (3, 3000), (4, 3100)],
                 ways: [(10, [1, 2]), (11, [3, 4])],
                 relations: [
-                    PBFWriter.Relation(
+                    PBFRelation(
                         id: holder,
                         members: [
                             .init(kind: 1, ref: 10, role: "outer"), .init(kind: 2, ref: other, role: ""),
@@ -54,7 +54,7 @@ final class RelationPlacerTests: SplitTestCase {
                         ],
                         tags: [("type", "multipolygon")]
                     ),
-                    PBFWriter.Relation(
+                    PBFRelation(
                         id: other,
                         members: [.init(kind: 1, ref: 10, role: "outer"), .init(kind: 2, ref: holder, role: "")],
                         tags: [("type", "multipolygon")]
@@ -70,13 +70,13 @@ final class RelationPlacerTests: SplitTestCase {
     }
 
     func testARelationOfAKindThatCarriesNothingDoesNotDragItsMembersAround() throws {
-        let members = [PBFWriter.Relation.Member(kind: 1, ref: 10, role: "")]
+        let members = [PBFMember(kind: 1, ref: 10, role: "")]
         let input = try extract(
             "route.osm.pbf",
             nodes: [(1, 100), (2, 200), (3, 3000), (4, 3100)],
             ways: [(10, [1, 2]), (11, [3, 4])],
             relations: [
-                PBFWriter.Relation(
+                PBFRelation(
                     id: 20,
                     members: members,
                     tags: [("type", "route"), ("route", "hiking")]

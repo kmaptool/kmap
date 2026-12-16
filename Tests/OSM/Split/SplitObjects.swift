@@ -5,5 +5,5 @@ import XCTest
 struct SplitObjects {
     var nodes: [Int64: MapPoint] = [:]
     var ways: [Int64: [Int64]] = [:]
-    var relations: [Int64: PBFWriter.Relation] = [:]
+    var relations: [Int64: PBFRelation] = [:]
 }

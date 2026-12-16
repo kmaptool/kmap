@@ -62,19 +62,16 @@ class SplitTestCase: XCTestCase {
         _ name: String,
         nodes: [(id: Int64, lon: Int32)],
         ways: [(id: Int64, refs: [Int64])] = [],
-        relations: [PBFWriter.Relation] = []
+        relations: [PBFRelation] = []
     ) throws -> URL {
         let url = path(name)
         let writer = try PBFWriter(to: url)
         writer.header(
-            bbox: (
-                minLat: degrees(0), minLon: degrees(0),
-                maxLat: degrees(scaled(4096)), maxLon: degrees(scaled(4096))
-            )
+            bbox: BBox(minLon: 0, minLat: 0, maxLon: degrees(scaled(4096)), maxLat: degrees(scaled(4096)))
         )
         writer.nodes(
             nodes.map {
-                PBFWriter.Node(
+                PBFNode(
                     id: $0.id,
                     lat: degrees(scaled(1024)),
                     lon: degrees(scaled($0.lon)),
@@ -85,7 +82,7 @@ class SplitTestCase: XCTestCase {
         if !ways.isEmpty {
             writer.ways(
                 ways.map {
-                    PBFWriter.Way(
+                    PBFWay(
                         id: $0.id,
                         refs: $0.refs,
                         tags: [("highway", "track")]
@@ -107,7 +104,7 @@ class SplitTestCase: XCTestCase {
         let writer = try PBFWriter(to: url)
         writer.header()
         for block in blocks {
-            writer.nodes(block.map { PBFWriter.Node(id: $0.id, lat: $0.lat, lon: $0.lon, tags: []) })
+            writer.nodes(block.map { PBFNode(id: $0.id, lat: $0.lat, lon: $0.lon, tags: []) })
         }
         try writer.finish()
         return url

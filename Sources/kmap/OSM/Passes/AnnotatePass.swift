@@ -1,48 +1,37 @@
 import Foundation
 
-/// The single pass over an extract that precedes mkgmap.
-///
-/// Four jobs in one read and one write: tag each barrier node with the kind of way it
-/// stands on, drop descriptions that only repeat the name, mark areas repeating a venue
-/// already on the map, and repair road ends OSM left short of their junction.
+/// Prepares an extract for mkgmap: tags the barriers with the kind of their way, drops repeated
+/// descriptions, marks repeated venues and repairs road ends.
 struct AnnotatePass {
     var source: URL
     var destination: URL
-    /// How far to look for the line a dangling end was meant to join. Zero leaves the
-    /// roads exactly as OSM has them.
+    /// Metres. 0 leaves the roads as they are.
     var repairRadius: Double = 0
-    /// Close a gap something stands in the way of, with a link of its own.
+    /// Closes a gap with an obstacle in it by a link.
     var bridgeObstacles = false
-    /// Which alphabet the repair links are named in.
+    /// Of the names of the repair links.
     var language = "en"
-    /// First id for the nodes and links this pass invents. Must be distinct per region in
-    /// a multi-region build, or the merged splitter stream collides them.
-    var inventedIDBase: Int64 = 1 << 40
+    var inventedIDs = InventedIDs.slice(ofRegion: 0)
     var dropDuplicateDescriptions = false
-    /// Strips stress marks, zero-width marks and emoji from names, which a device would
-    /// draw as "?".
+    /// Drops stress marks, zero-width marks and emoji from names: a device draws them as "?".
     var cleanLabels = false
-    /// Keeps the zero-width joiners there, for the Arabic code page.
+    /// For the Arabic code page, which has the zero-width joiners.
     var keepsJoiners = false
-    /// With `cleanLabels`: mkgmap's name tags in order, and the code page they must read in.
+    /// With `cleanLabels`: the name tags of mkgmap in order, and the code page of the map.
     var nameOrder: [String] = []
     var codePage = CodePage.westernEuropean
     var markDuplicateVenues = false
-    /// Where the .hgt tiles are, asked in order.
+    /// Folders of .hgt tiles, the first one first.
     var dem: [URL] = []
-    /// When set, the repair waits on it for `dem` before planning: the elevation stage is
-    /// still fetching while the scans run.
+    /// Awaited instead of `dem` before the planning, as the tiles are downloaded during the scans.
     var demReady: (@Sendable () async throws -> [URL])?
-    /// The same `dem`, when it is there already and asking would not wait.
+    /// The folders of `demReady` where they are ready, or nil.
     var demAtHand: (@Sendable () -> [URL]?)?
-    /// Told true when the scans can only wait for `demReady`, every other one being done,
-    /// and false when the wait is over.
+    /// True when only `demReady` is left to wait for, false after the wait.
     var onHeld: (@Sendable (Bool) -> Void)?
-    /// Contour files to fold into the output, so splitter is handed one input file and
-    /// keeps every contour whole where it crosses a tile boundary.
+    /// Added to the output, as splitter cuts the contours of another file at the tiles.
     var contours: [URL] = []
-    /// Asked by every read and by the rewrite: the pass runs on threads of its own, where
-    /// a task's cancellation is not seen.
+    /// True ends the pass. The cancellation of a task is not seen on other threads.
     var shouldStop: @Sendable () -> Bool = { false }
     var progress = ProgressReport.silent
 
@@ -75,17 +64,15 @@ struct AnnotatePass {
     }
 
     @discardableResult
-    /// Runs the pass with the contours already at hand.
-    func run(log: (String) -> Void) throws -> PBFRewriter.Tally {
+    func run(log: (String) -> Void) throws -> RewriteTally {
         try runScansThenWrite(contoursReady: nil, log: log)
     }
 
-    /// Runs the scans first and awaits the contours only between them and the rewrite that
-    /// folds them in, so the scans overlap with the contour tracer.
+    /// Awaits the contours after the scans, which overlap with the tracing.
     func run(
         contoursReady: @escaping @Sendable () async throws -> [URL],
         log: @escaping @Sendable (String) -> Void
-    ) async throws -> PBFRewriter.Tally {
+    ) async throws -> RewriteTally {
         let held = self
         return try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -102,8 +89,7 @@ struct AnnotatePass {
         }
     }
 
-    /// An async answer for the scans, which run on plain queue threads, never the
-    /// cooperative pool, so blocking there on a semaphore starves nothing.
+    /// Not for threads of the cooperative pool, which the wait would block.
     private static func blocking(
         _ answer: @escaping @Sendable () async throws -> [URL]
     ) -> () throws -> [URL] {
@@ -124,10 +110,9 @@ struct AnnotatePass {
     private func runScansThenWrite(
         contoursReady: (() throws -> [URL])?,
         log: (String) -> Void
-    ) throws -> PBFRewriter.Tally {
-        // Before the scans, which would otherwise read the whole extract for nothing.
-        try PBFRewriter.Trouble.refuseOverwriting(source, contours, with: destination)
-        // Timings per phase, since the extract is read several times over.
+    ) throws -> RewriteTally {
+        // Before the scans, which read the whole extract.
+        try RewriteTrouble.refuseOverwriting(source, contours, with: destination)
         var mark = Date()
         func took(_ what: String) {
             if let line = Measured.line(what, since: mark) { log(line) }
@@ -142,14 +127,12 @@ struct AnnotatePass {
                 log(String(format: "    %@ %.1f s", what, seconds))
             }
         }
-        // Failures are raised in a fixed order, whichever scan finished first.
+        // In a fixed order, whichever scan ended first.
         if let failure = scanned.repairFailure { throw failure }
         if let failure = scanned.barrierFailure { throw failure }
         if let failure = scanned.venueFailure { throw failure }
         for line in scanned.repairLines { log(line) }
 
-        // The traced contours, awaited only now, with every scan already done. A tracer
-        // that failed fails the pass.
         let contourFiles: [URL]
         if let contoursReady { contourFiles = try contoursReady() } else { contourFiles = contours }
 
@@ -162,8 +145,6 @@ struct AnnotatePass {
         return tally
     }
 
-    /// What the 3 scans of the extract brought back. Each scan writes only its own
-    /// fields, so the struct is filled from three threads without contention.
     private struct ScanResults {
         var plan = RepairPlan()
         var network = RoadNetwork()
@@ -177,12 +158,8 @@ struct AnnotatePass {
         var timings = ScanTimings()
     }
 
-    /// Three independent scans of the same extract, run at once: the road chain makes
-    /// the repair plan, the barrier scan tags the gates, the venue scan finds the
-    /// repeats. Blocks until all three are done.
     private func runScans() -> ScanResults {
-        // One box per scan, not fields of one shared struct: each scan writes its own
-        // once, when it is done, and never waits on another's.
+        // A lock per scan, so that none waits for another.
         let timings = ScanTimings()
 
         let repair = Locked<Result<(RoadNetwork, RepairPlan, [String]), Error>?>(nil)
@@ -236,9 +213,6 @@ struct AnnotatePass {
         return collected(repair: repair, barriers: barriers, venues: venues, timings: timings)
     }
 
-    /// The repair scan: load the road network, find the loose ends, plan the repairs.
-    ///
-    /// - Returns: the loaded network, the plan, and the log lines describing it.
     private func repairScan(
         timings: ScanTimings,
         idleness: Idleness,
@@ -250,13 +224,18 @@ struct AnnotatePass {
             step = Date()
         }
         func report(_ step: RepairStep) -> ProgressReport { progress.part(step, of: Self.repairCourse) }
-        let loaded = try RoadNetworkLoader(url: source, shouldStop: shouldStop, progress: report(.load)).load()
+        let loaded = try RoadNetworkLoader(
+            url: source,
+            shouldStop: shouldStop,
+            progress: report(.load),
+            inventedIDs: inventedIDs
+        )
+        .load()
         part("read the road network")
         let (found, loose) = RoadRepair(network: loaded, limit: repairRadius, progress: report(.find))
             .candidates()
         part("found the loose ends")
-        // Awaited only now, with the network loaded and the ends found.
-        // Already there, as on a rebuild: nothing is waited for, so nothing is shown waiting.
+        // Elevation that is ready, as on a rebuild, is not shown as a wait.
         let directories =
             try demReady.map { ready in
                 if let now = demAtHand?() { return now }
@@ -270,7 +249,7 @@ struct AnnotatePass {
             terrain: terrain,
             bridging: bridgeObstacles,
             limit: repairRadius,
-            inventedIDBase: inventedIDBase,
+            inventedIDBase: loaded.freeID,
             progress: report(.plan)
         )
         .plan(found, loose: loose)
@@ -280,7 +259,6 @@ struct AnnotatePass {
         return (loaded, made, Self.summary(of: made, found: found.count, radius: repairRadius))
     }
 
-    /// The rewriter that applies what the scans found, with this pass's choices.
     private func rewriter(for scanned: ScanResults, contours contourFiles: [URL]) -> PBFRewriter {
         var rewriter = PBFRewriter(
             url: source,
@@ -290,18 +268,19 @@ struct AnnotatePass {
         )
         rewriter.barriers = scanned.barriers
         rewriter.ferrataEnds = scanned.ferrataEnds
-        rewriter.tidyDescriptions = dropDuplicateDescriptions
-        rewriter.cleanLabels = cleanLabels
-        rewriter.keepsJoiners = keepsJoiners
-        rewriter.nameOrder = nameOrder
-        rewriter.codePage = codePage
+        rewriter.labels = LabelRules(
+            dropsRepeatedDescriptions: dropDuplicateDescriptions,
+            cleans: cleanLabels,
+            keepsJoiners: keepsJoiners,
+            nameOrder: nameOrder,
+            codePage: codePage
+        )
         rewriter.contours = contourFiles
-        rewriter.duplicateVenues = scanned.venues
+        rewriter.repeatedVenues = scanned.venues
         rewriter.shouldStop = shouldStop
         return rewriter
     }
 
-    /// The 3 scans' boxes read into one result.
     private func collected(
         repair: Locked<Result<(RoadNetwork, RepairPlan, [String]), Error>?>,
         barriers: Locked<Result<(barriers: [Int64: String], ferrataEnds: Set<Int64>), Error>>,
@@ -333,7 +312,6 @@ struct AnnotatePass {
         return results
     }
 
-    /// The repair plan's log lines: what was joined, then why the rest stayed.
     private static func summary(of made: RepairPlan, found: Int, radius: Double) -> [String] {
         let joined =
             (made.counts[RepairPlanner.Verdict.joined] ?? 0)
@@ -343,8 +321,7 @@ struct AnnotatePass {
             "joined \(joined) road end(s) no route could get through,"
                 + " of \(found)" + String(format: " within %.1f m", radius)
         ]
-        // Commonest first, and by name where two are equally common: a
-        // dictionary has no order of its own, and this list is compared.
+        // Ties by name, as a dictionary has no order.
         for (reason, count) in made.counts.sorted(by: {
             ($0.value, $1.key) > ($1.value, $0.key)
         }) where reason != RepairPlanner.Verdict.joined {
@@ -356,9 +333,8 @@ struct AnnotatePass {
         return lines
     }
 
-    /// The pass's closing summary: what was tagged, folded in, dropped and marked.
     private func report(
-        _ tally: PBFRewriter.Tally,
+        _ tally: RewriteTally,
         barriers: [Int64: String],
         contourFiles: [URL],
         log: (String) -> Void
@@ -366,7 +342,7 @@ struct AnnotatePass {
         var kinds: [String: Int] = [:]
         for kind in barriers.values { kinds[kind, default: 0] += 1 }
         log(
-            "annotated \(tally.tagged) barrier node(s): "
+            "annotated \(tally.barriers) barrier node(s): "
                 + kinds.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
                 .joined(separator: ", ")
         )
@@ -374,11 +350,11 @@ struct AnnotatePass {
         if tally.contourBlocks > 0 {
             log("folded \(contourFiles.count) contour file(s) in, \(tally.contourBlocks) block(s)")
         }
-        if tally.dropped > 0 {
-            log("dropped \(tally.dropped) description(s) that only repeated the name")
+        if tally.droppedDescriptions > 0 {
+            log("dropped \(tally.droppedDescriptions) description(s) that only repeated the name")
         }
-        if tally.marked > 0 {
-            log("marked \(tally.marked) area(s) that repeat an enclosing venue")
+        if tally.repeatedVenues > 0 {
+            log("marked \(tally.repeatedVenues) area(s) that repeat an enclosing venue")
         }
         if tally.renamed > 0 {
             log("named \(tally.renamed) object(s) another way: the code page has no letters for their own name")

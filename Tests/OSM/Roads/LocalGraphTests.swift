@@ -165,4 +165,13 @@ final class LocalGraphTests: XCTestCase {
         g.adopt(9, into: 1)
         XCTAssertEqual(g.detour(from: 2, to: (5, 5), cap: 10_000) ?? 0, 150, accuracy: 1)
     }
+
+    func testARouteToANodeThatIsGoneLeadsOverTheOneInItsPlace() {
+        var g = LocalGraph()
+        g.link(1, 2, 10)
+        g.link(3, 4, 10)
+        g.adopt(3, into: 2)
+        XCTAssertEqual(g.detour(from: 1, to: (3, 3), cap: 100), 10)
+        XCTAssertEqual(g.detour(from: 1, to: (4, 4), cap: 100), 20)
+    }
 }

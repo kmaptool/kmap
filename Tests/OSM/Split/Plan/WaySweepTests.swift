@@ -48,8 +48,8 @@ final class WaySweepTests: SplitTestCase {
         )
     }
 
-    private func relation(_ id: Int64, ways: [Int64]) -> PBFWriter.Relation {
-        PBFWriter.Relation(
+    private func relation(_ id: Int64, ways: [Int64]) -> PBFRelation {
+        PBFRelation(
             id: id,
             members: ways.map { .init(kind: 1, ref: $0, role: "outer") },
             tags: [("type", "multipolygon")]

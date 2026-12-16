@@ -1,15 +1,12 @@
 import Foundation
 
-/// Work over many items spread across the cores in lanes of consecutive items. Each lane
-/// writes only its own items, so nothing is locked, and the results come back in item
-/// order whatever order the lanes finish in.
+/// Work spread across the cores, the results in order.
 enum Lanes {
-    /// `item(at)` for every index below `count`, in order.
     static func map<T>(_ count: Int, lanes: Int = Machine.cores, _ item: @Sendable (Int) -> T) -> [T] {
         guard count > 0 else { return [] }
         let span = (count + max(1, min(lanes, count)) - 1) / max(1, min(lanes, count))
-        // As many lanes as the span needs: with the count not a multiple of the span, the
-        // last lanes asked for would start past the end.
+        // With the count not a multiple of the span, the last lanes asked for would start past the
+        // end.
         let lanes = (count + span - 1) / span
         return [T](unsafeUninitializedCapacity: count) { buffer, initialized in
             nonisolated(unsafe) let out = buffer
@@ -22,8 +19,7 @@ enum Lanes {
         }
     }
 
-    /// As above, with a scratch value each lane makes once and hands to every item it
-    /// reads, so buffers are allocated once per lane rather than once per item.
+    /// `scratch` is made once per lane.
     static func map<T, Scratch>(
         _ count: Int,
         lanes: Int = Machine.cores,
@@ -32,8 +28,6 @@ enum Lanes {
     ) -> [T] {
         guard count > 0 else { return [] }
         let span = (count + max(1, min(lanes, count)) - 1) / max(1, min(lanes, count))
-        // As many lanes as the span needs: with the count not a multiple of the span, the
-        // last lanes asked for would start past the end.
         let lanes = (count + span - 1) / span
         return [T](unsafeUninitializedCapacity: count) { buffer, initialized in
             nonisolated(unsafe) let out = buffer
@@ -45,5 +39,23 @@ enum Lanes {
             }
             initialized = count
         }
+    }
+
+    /// Throws the failure of the lowest index. `failures` is all nil, before and after.
+    static func each(_ count: Int, failures: inout [Error?], _ body: (Int) throws -> Void) throws {
+        guard count > 0 else { return }
+        withoutActuallyEscaping(body) { body in
+            failures.withUnsafeMutableBufferPointer { errors in
+                // `body` is to share nothing between 2 indices.
+                nonisolated(unsafe) let errors = errors
+                nonisolated(unsafe) let body = body
+                DispatchQueue.concurrentPerform(iterations: count) { i in
+                    do { try body(i) } catch { errors[i] = error }
+                }
+            }
+        }
+        guard let failure = failures[..<count].lazy.compactMap({ $0 }).first else { return }
+        for i in 0..<count { failures[i] = nil }
+        throw failure
     }
 }

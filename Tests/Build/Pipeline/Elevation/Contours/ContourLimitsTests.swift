@@ -37,9 +37,9 @@ final class ContourLimitsTests: ReliefTestCase {
         writer.header()
         let corners = [(34.4, 44.4), (34.6, 44.4), (34.6, 44.6), (34.4, 44.6)]
         writer.nodes(
-            corners.enumerated().map { PBFWriter.Node(id: Int64($0 + 1), lat: $1.1, lon: $1.0, tags: []) }
+            corners.enumerated().map { PBFNode(id: Int64($0 + 1), lat: $1.1, lon: $1.0, tags: []) }
         )
-        writer.ways([PBFWriter.Way(id: 1, refs: [1, 2, 3, 4, 1], tags: [("natural", "water")])])
+        writer.ways([PBFWay(id: 1, refs: [1, 2, 3, 4, 1], tags: [("natural", "water")])])
         try writer.finish()
         return url
     }

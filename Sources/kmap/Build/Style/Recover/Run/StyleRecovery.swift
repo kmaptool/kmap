@@ -34,10 +34,7 @@ struct StyleRecovery {
         for extract in extracts {
             guard FileTools.exists(extract) else { throw RecoveryTrouble.noSuchExtract(extract) }
             if let box = (try? PBFReader(url: extract).headerBBox()) ?? nil {
-                let bbox = BBox(minLon: box.minLon, minLat: box.minLat, maxLon: box.maxLon, maxLat: box.maxLat)
-                if !frame.sidesOf180.contains(where: { bbox.intersection($0).isValid }) {
-                    throw RecoveryTrouble.extractMissesMap(extract, frame)
-                }
+                if box.shared(with: frame).isEmpty { throw RecoveryTrouble.extractMissesMap(extract, frame) }
             }
         }
         return frame

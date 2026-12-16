@@ -2,10 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// Finding the areas that merely repeat a venue already on the map: a site and the
-/// building standing in it both carrying the same tag.
-///
-/// A style rule sees one object at a time, so the geometry is compared here instead.
 final class VenueScanTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -31,7 +27,7 @@ final class VenueScanTests: XCTestCase {
     }
 
     func testAConcaveRingIsNotFooledByItsBoundingBox() {
-        // An L: the corner cut out of the bounding box is outside the shape.
+        // An L, with a corner of its box outside the ring.
         let ell: [(x: Double, y: Double)] = [
             (0, 0), (10, 0), (10, 4), (4, 4), (4, 10),
             (0, 10), (0, 0)
@@ -67,8 +63,6 @@ final class VenueScanTests: XCTestCase {
         )
     }
 
-    /// A school building with a name of its own inside a named campus is another place,
-    /// not the campus mapped twice; a node named otherwise inside an area likewise.
     func testANestedPlaceNamedOtherwiseKeepsItsPoint() {
         let campus = area(1, (0, 0, 10, 10), tag: "amenity=hospital", named: true, name: "City Hospital")
         let wing = area(2, (2, 2, 4, 4), tag: "amenity=hospital", named: true, name: "Children's Hospital", seen: 1)
@@ -78,12 +72,11 @@ final class VenueScanTests: XCTestCase {
         XCTAssertTrue(
             VenueScan.mark([campus], nodes: [(tag: "amenity=hospital", x: 5, y: 5, name: "Clinic")]).isEmpty
         )
-        // An unnamed node of the same kind does not take the campus's name away.
+        // Marked for an unnamed node, the campus would lose its name.
         XCTAssertTrue(VenueScan.mark([campus], nodes: [(tag: "amenity=hospital", x: 5, y: 5, name: "")]).isEmpty)
     }
 
     func testTheInnerOfTwoAreasSayingTheSameThingIsMarked() {
-        // The outer area carries the name and the inner one is anonymous.
         let marked = VenueScan.mark(
             [
                 area(1, (0, 0, 10, 10), named: true),
@@ -95,7 +88,6 @@ final class VenueScanTests: XCTestCase {
     }
 
     func testTheNamedOneSurvivesWhereTheNamingRunsTheOtherWay() {
-        // A named inner area inside a larger unnamed one: the inner one is kept.
         let marked = VenueScan.mark(
             [
                 area(1, (0, 0, 10, 10), named: false),
@@ -140,7 +132,6 @@ final class VenueScanTests: XCTestCase {
     }
 
     func testAnAreaDrawnRoundAPOINodeThatAlreadySaysSoIsMarked() {
-        // The area's own point repeats the node already inside it.
         let marked = VenueScan.mark(
             [area(1, (0, 0, 10, 10))],
             nodes: [(tag: "amenity=cafe", x: 5, y: 5, name: "")]
@@ -148,8 +139,7 @@ final class VenueScanTests: XCTestCase {
         XCTAssertEqual(marked, [1])
     }
 
-    /// A named post office around an unnamed node of its own: the area carries the name,
-    /// and marking it would lose it.
+    /// Otherwise the name would be lost.
     func testANamedAreaIsKeptOverAnUnnamedNodeInsideIt() {
         XCTAssertTrue(
             VenueScan.mark(
@@ -195,7 +185,7 @@ final class VenueScanTests: XCTestCase {
     }
 
     func testTwoAreasOfTheSameSizeAreOrderedByWhereTheyStoodInTheFile() {
-        // The sort is not stable, so equal sizes are ordered by file position.
+        // The sort is not stable.
         let first = VenueScan.mark(
             [
                 area(1, (0, 0, 10, 10), seen: 0),
@@ -223,24 +213,24 @@ final class VenueScanTests: XCTestCase {
         let url = directory.appendingPathComponent("in.osm.pbf")
         let writer = try PBFWriter(to: url)
         writer.header()
-        // Four corners of the outer ring, four of the ring inside it.
+        // The outer ring, then the inner one.
         writer.nodes([
-            PBFWriter.Node(id: 1, lat: 44.0, lon: 33.0, tags: []),
-            PBFWriter.Node(id: 2, lat: 44.0, lon: 33.01, tags: []),
-            PBFWriter.Node(id: 3, lat: 44.01, lon: 33.01, tags: []),
-            PBFWriter.Node(id: 4, lat: 44.01, lon: 33.0, tags: []),
-            PBFWriter.Node(id: 5, lat: 44.002, lon: 33.002, tags: []),
-            PBFWriter.Node(id: 6, lat: 44.002, lon: 33.004, tags: []),
-            PBFWriter.Node(id: 7, lat: 44.004, lon: 33.004, tags: []),
-            PBFWriter.Node(id: 8, lat: 44.004, lon: 33.002, tags: [])
+            PBFNode(id: 1, lat: 44.0, lon: 33.0, tags: []),
+            PBFNode(id: 2, lat: 44.0, lon: 33.01, tags: []),
+            PBFNode(id: 3, lat: 44.01, lon: 33.01, tags: []),
+            PBFNode(id: 4, lat: 44.01, lon: 33.0, tags: []),
+            PBFNode(id: 5, lat: 44.002, lon: 33.002, tags: []),
+            PBFNode(id: 6, lat: 44.002, lon: 33.004, tags: []),
+            PBFNode(id: 7, lat: 44.004, lon: 33.004, tags: []),
+            PBFNode(id: 8, lat: 44.004, lon: 33.002, tags: [])
         ])
         writer.ways([
-            PBFWriter.Way(
+            PBFWay(
                 id: 100,
                 refs: [1, 2, 3, 4, 1],
                 tags: [("amenity", "school"), ("name", "Школа")]
             ),
-            PBFWriter.Way(id: 200, refs: [5, 6, 7, 8, 5], tags: [("amenity", "school")])
+            PBFWay(id: 200, refs: [5, 6, 7, 8, 5], tags: [("amenity", "school")])
         ])
         try writer.finish()
 
@@ -253,13 +243,13 @@ final class VenueScanTests: XCTestCase {
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(id: 1, lat: 44.0, lon: 33.0, tags: []),
-            PBFWriter.Node(id: 2, lat: 44.0, lon: 33.01, tags: []),
-            PBFWriter.Node(id: 3, lat: 44.01, lon: 33.01, tags: []),
-            PBFWriter.Node(id: 4, lat: 44.01, lon: 33.0, tags: [])
+            PBFNode(id: 1, lat: 44.0, lon: 33.0, tags: []),
+            PBFNode(id: 2, lat: 44.0, lon: 33.01, tags: []),
+            PBFNode(id: 3, lat: 44.01, lon: 33.01, tags: []),
+            PBFNode(id: 4, lat: 44.01, lon: 33.0, tags: [])
         ])
         writer.ways([
-            PBFWriter.Way(
+            PBFWay(
                 id: 100,
                 refs: [1, 2, 3, 4, 1],
                 tags: [("landuse", "meadow")]
@@ -269,10 +259,9 @@ final class VenueScanTests: XCTestCase {
         XCTAssertTrue(try VenueScan.duplicates(in: url).isEmpty)
     }
 
-    // MARK: The index against the sweep it replaced
+    // MARK: The index against a sweep
 
-    /// The unindexed reference implementation of `mark`: every pair of every group,
-    /// compared. The indexed answer must equal this one.
+    /// The reference for `mark`, without an index.
     private func markBySweeping(
         _ areas: [VenueScan.Area],
         nodes: [(tag: String, x: Double, y: Double, name: String)]
@@ -313,8 +302,7 @@ final class VenueScanTests: XCTestCase {
         return marked
     }
 
-    /// Areas shaped like the real input: mostly small, a few large, clustered together
-    /// with empty ground between the clusters.
+    /// As in an extract: mostly small areas, a few large, in clusters.
     private func scatter(
         _ count: Int,
         seed: UInt64,
@@ -331,7 +319,7 @@ final class VenueScanTests: XCTestCase {
         for i in 0..<count {
             let town = towns[Int(next() * Double(towns.count)) % towns.count]
             let x = town.0 + next() * 0.2, y = town.1 + next() * 0.2
-            // One area in twelve is large enough to enclose others.
+            // About 1 in 12 is large enough to enclose others.
             let size = next() < 0.08 ? next() * 0.15 + 0.02 : next() * 0.004 + 0.0002
             let tag = tags[i % tags.count]
             areas.append(
@@ -360,7 +348,7 @@ final class VenueScanTests: XCTestCase {
     }
 
     func testTheIndexedAnswerHoldsWhereTheGroupIsBigEnoughToIndex() {
-        // Past `leastWorthIndexing` the grid is built; below it the group is walked whole.
+        // A smaller group has no grid.
         for count in [
             VenueScan.Grid.leastWorthIndexing - 1,
             VenueScan.Grid.leastWorthIndexing,
@@ -376,14 +364,13 @@ final class VenueScanTests: XCTestCase {
     }
 
     func testAreasOfOneSizeAndOnePlaceStillAgree() {
-        // Identical boxes give the levelled grid one level and one cell.
+        // The grid has 1 level and 1 cell.
         var areas: [VenueScan.Area] = []
         for i in 0..<200 { areas.append(area(Int64(i + 1), (5, 5, 6, 6), seen: i)) }
         XCTAssertEqual(VenueScan.mark(areas, nodes: []), markBySweeping(areas, nodes: []))
     }
 
     func testABoxWithNoWidthDoesNotUpsetTheIndex() {
-        // A zero extent sets the grid's base cell size, and must not be divided by.
         var areas: [VenueScan.Area] = []
         for i in 0..<100 {
             areas.append(area(Int64(i + 1), (0, Double(i), 10, Double(i)), seen: i))
@@ -393,8 +380,7 @@ final class VenueScanTests: XCTestCase {
     }
 
     func testTwoAreasAContinentApartAgree() {
-        // The span needs more doublings than the grid keeps levels for, so the largest
-        // level absorbs the rest.
+        // The span needs more levels than the grid has.
         var areas: [VenueScan.Area] = []
         for i in 0..<80 {
             let x = Double(i) * 4
@@ -406,8 +392,6 @@ final class VenueScanTests: XCTestCase {
     }
 
     func testEveryAreaCoveringAPointIsOffered() {
-        // The grid's guarantee: asked about a point, it offers every area whose box holds
-        // that point.
         let (areas, _) = scatter(500, seed: 5)
         var group = areas.filter { $0.tag == "amenity=cafe" }
         group.sort { $0.size == $1.size ? $0.seen < $1.seen : $0.size > $1.size }

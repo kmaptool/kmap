@@ -3,25 +3,22 @@ import XCTest
 @testable import kmap
 
 final class RunBatchTests: XCTestCase {
-    private func run(_ ids: ClosedRange<Int64>, tag: String) -> PBFWriter.WayChunk {
-        var run = PBFWriter.WayChunk()
+    private func run(_ ids: ClosedRange<Int64>, tag: String) -> WayRun {
+        var run = WayRun()
         run.strings = ["unused", "name", tag]
         for id in ids {
-            run.ids.append(id)
-            run.refs += [id * 10, id * 10 + 1]
-            run.refEnds.append(Int32(run.refs.count))
             run.tags += [1, 2]
-            run.tagEnds.append(Int32(run.tags.count))
+            run.append(id, [id * 10, id * 10 + 1])
         }
         return run
     }
 
     func testBatchesAreCutAtTheLimitWhateverTheRuns() {
-        var batch = RunBatch<PBFWriter.WayChunk>(limit: 100)
-        var written: [[PBFWriter.Way]] = [], slices: [Int] = []
-        func write(_ batch: [RunBatch<PBFWriter.WayChunk>.Slice]) {
+        var batch = RunBatch<WayRun>(limit: 100)
+        var written: [[PBFWay]] = [], slices: [Int] = []
+        func write(_ batch: [RunBatch<WayRun>.Slice]) {
             slices.append(batch.count)
-            written.append(batch.flatMap { $0.chunk.ways($0.range) })
+            written.append(batch.flatMap { RunContents.ways($0.run, $0.range) })
         }
         // 2 small ones share a run, a large one is cut, and a small one is cut.
         let runs: [(ids: ClosedRange<Int64>, tag: String)] = [

@@ -25,17 +25,17 @@ class MatchTestCase: XCTestCase {
     func ground(
         nodes: [Int64],
         ways: [(id: Int64, refs: [Int64], tags: [(String, String)])],
-        relations: [PBFWriter.Relation] = []
+        relations: [PBFRelation] = []
     ) throws -> GroundIndex {
         let url = folder.appendingPathComponent("ground.osm.pbf")
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes(
             nodes.map {
-                PBFWriter.Node(id: $0, lat: spot($0).lat, lon: spot($0).lon, tags: [])
+                PBFNode(id: $0, lat: spot($0).lat, lon: spot($0).lon, tags: [])
             }
         )
-        writer.ways(ways.map { PBFWriter.Way(id: $0.id, refs: $0.refs, tags: $0.tags) })
+        writer.ways(ways.map { PBFWay(id: $0.id, refs: $0.refs, tags: $0.tags) })
         writer.relations(relations)
         try writer.finish()
         return try GroundIndex(

@@ -6,25 +6,19 @@ final class TileWriterTests: SplitTestCase {
     func testSmallRunsGatheredByTheWriterWriteTheSameBytesAsSingles() throws {
         // Small runs among large ones, past a batch's end.
         let words = ["highway", "track", "name", "Лес", "", "barrier", "gate"]
-        var nodeRuns: [PBFWriter.NodeChunk] = []
-        var wayRuns: [PBFWriter.WayChunk] = []
+        var nodeRuns: [NodeRun] = []
+        var wayRuns: [WayRun] = []
         var nextNode: Int64 = 1, nextWay: Int64 = 1
         for size in [1, 2, 300, 1, 3, 17_000, 2, 1, 64, 63] {
-            var nodes = PBFWriter.NodeChunk()
+            var nodes = NodeRun()
             nodes.strings = words
-            var ways = PBFWriter.WayChunk()
+            var ways = WayRun()
             ways.strings = words.reversed()
             for i in 0..<size {
-                nodes.ids.append(nextNode)
-                nodes.lats.append(Double(nextNode % 90))
-                nodes.lons.append(Double(nextNode % 180))
                 if i % 3 == 0 { nodes.tags += [Int32(i % 7), Int32((i + 2) % 7)] }
-                nodes.tagEnds.append(Int32(nodes.tags.count))
-                ways.ids.append(nextWay)
-                ways.refs += [nextNode, nextNode + 1]
-                ways.refEnds.append(Int32(ways.refs.count))
+                nodes.append(nextNode, Double(nextNode % 90), Double(nextNode % 180))
                 if i % 2 == 0 { ways.tags += [Int32((i + 1) % 7), Int32(i % 7)] }
-                ways.tagEnds.append(Int32(ways.tags.count))
+                ways.append(nextWay, [nextNode, nextNode + 1])
                 nextNode += 1
                 nextWay += 1
             }
@@ -40,7 +34,7 @@ final class TileWriterTests: SplitTestCase {
         try runs.finish()
         let singles = try TileWriter(url: bySingles, area: area)
         for chunk in nodeRuns { for node in chunk.nodes(0..<chunk.count) { singles.add(node) } }
-        for chunk in wayRuns { for way in chunk.ways(0..<chunk.count) { singles.add(way) } }
+        for chunk in wayRuns { for way in RunContents.ways(chunk, 0..<chunk.count) { singles.add(way) } }
         try singles.finish()
         XCTAssertEqual(try Data(contentsOf: byRuns), try Data(contentsOf: bySingles))
     }
@@ -48,13 +42,10 @@ final class TileWriterTests: SplitTestCase {
     func testNodesAcrossTheSeamAreContinuedPastItOneByOneAndInRuns() throws {
         let half = MapUnits.halfCircle
         let seam = area(0, half - 8192, 8192, half)
-        var run = PBFWriter.NodeChunk()
-        run.ids = [1]
-        run.lats = [0.01]
-        run.lons = [-179.99]
-        run.tagEnds = [0]
+        var run = NodeRun()
+        run.append(1, 0.01, -179.99)
         let single = try TileWriter(url: path("single.osm.pbf"), area: seam)
-        single.add(PBFWriter.Node(id: 1, lat: 0.01, lon: -179.99, tags: []))
+        single.add(PBFNode(id: 1, lat: 0.01, lon: -179.99, tags: []))
         try single.finish()
         let runs = try TileWriter(url: path("runs.osm.pbf"), area: seam)
         runs.add(nodes: run)
@@ -92,8 +83,8 @@ final class TileWriterTests: SplitTestCase {
             }
         }
         let writer = try TileWriter(url: path("order.osm.pbf"), area: sideBySide[0])
-        for id in Int64(1)...10 { writer.add(PBFWriter.Way(id: id, refs: [1], tags: [])) }
-        for id in Int64(1)...5000 { writer.add(PBFWriter.Relation(id: id, members: [], tags: [])) }
+        for id in Int64(1)...10 { writer.add(PBFWay(id: id, refs: [1], tags: [])) }
+        for id in Int64(1)...5000 { writer.add(PBFRelation(id: id, members: [], tags: [])) }
         try writer.finish()
         var order = Order()
         try PBFReader(url: path("order.osm.pbf")).read(into: &order)

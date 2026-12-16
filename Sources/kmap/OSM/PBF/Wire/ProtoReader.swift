@@ -1,15 +1,11 @@
 import Foundation
 
-/// Reads the protobuf subset an OSM PBF uses: varints, zigzag varints, length-delimited
-/// bytes, packed repeats and 32-bit fixed. Works on raw memory and allocates nothing per
-/// field. Input is untrusted: a declared length is clamped to the buffer, so a corrupt
-/// message yields nonsense but never reads outside it.
+/// Reads protobuf in place. A damaged message gives wrong values, but nothing is read outside it.
 struct ProtoReader {
-    let bytes: UnsafeRawBufferPointer
-    var index: Int
-
-    /// Seven bits per byte, so 64 bits take at most ten.
     private static let maxVarintBytes = 10
+
+    private(set) var index: Int
+    private let bytes: UnsafeRawBufferPointer
 
     init(_ bytes: UnsafeRawBufferPointer, from: Int = 0) {
         self.bytes = bytes
@@ -18,7 +14,6 @@ struct ProtoReader {
 
     var isAtEnd: Bool { index >= bytes.count }
 
-    /// The next field's number and wire type, or nil at the end of the message.
     mutating func nextField() -> (number: Int, wire: Int)? {
         guard index < bytes.count else { return nil }
         let key = varint()
@@ -26,7 +21,6 @@ struct ProtoReader {
     }
 
     mutating func varint() -> UInt64 {
-        // Field keys, lengths and small numbers: 1 byte, read without the loop.
         if index < bytes.count, bytes[index] < Wire.varintContinuation {
             index += 1
             return UInt64(bytes[index - 1])
@@ -42,31 +36,30 @@ struct ProtoReader {
             if byte & Wire.varintContinuation == 0 { return result }
             shift += Wire.varintPayloadBits
         }
-        // Truncated or over-long: step past the remaining continuation bytes so the
-        // reader stops at a definite position.
+        // Cut short or too long.
         while index < bytes.count, bytes[index] & Wire.varintContinuation != 0 { index += 1 }
         if index < bytes.count { index += 1 }
         return result
     }
 
-    /// A zigzag varint: the sign is the low bit. OSM stores deltas and coordinates so.
-    mutating func zigzag() -> Int64 {
-        let raw = varint()
-        return Int64(bitPattern: raw >> 1) ^ -Int64(bitPattern: raw & 1)
-    }
+    mutating func zigzag() -> Int64 { Wire.unzigzag(varint()) }
 
-    /// A length-delimited field as a window on the same memory, without copying. The
-    /// declared length is clamped to the bytes available.
     mutating func lengthDelimited() -> UnsafeRawBufferPointer {
         let declared = varint()
-        let start = min(index, bytes.count)
+        let start = index
         let available = bytes.count - start
         let count = declared > UInt64(available) ? available : Int(declared)
         index = start + count
         return UnsafeRawBufferPointer(rebasing: bytes[start..<index])
     }
 
-    /// Skips the current field. An unknown wire type gives up on the message.
+    /// The bytes of a repeated number: the format allows a field per value too.
+    @inline(__always)
+    mutating func packed(wire: Int) -> UnsafeRawBufferPointer {
+        wire == Wire.lengthDelimited ? lengthDelimited() : single(wire: wire)
+    }
+
+    /// An unknown type ends the message.
     mutating func skip(wire: Int) {
         switch wire {
         case Wire.varint: _ = varint()
@@ -77,7 +70,14 @@ struct ProtoReader {
         }
     }
 
-    /// Advances by a fixed width, never past the end of the buffer.
+    /// Not inlined, as no usual tool writes it.
+    @inline(never)
+    private mutating func single(wire: Int) -> UnsafeRawBufferPointer {
+        let start = index
+        skip(wire: wire)
+        return UnsafeRawBufferPointer(rebasing: bytes[start..<(wire == Wire.varint ? index : start)])
+    }
+
     private mutating func advance(by count: Int) {
         index = index > bytes.count - count ? bytes.count : index + count
     }

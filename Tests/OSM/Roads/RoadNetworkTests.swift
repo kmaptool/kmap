@@ -2,10 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// Reading an extract into the flat arrays the repair pass works on.
-///
-/// Classification carries most of the weight: a fence and a kerb are both `barrier=*` in
-/// OSM and mean opposite things to a router.
 final class RoadNetworkTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -24,7 +20,7 @@ final class RoadNetworkTests: XCTestCase {
     // MARK: Which deck a way is on
 
     func testLevelFoldsLayerBridgeAndTunnelIntoOneNumber() {
-        // Two ends meet only if the level matches, so each tag must move the number.
+        // Only ends of the same level meet.
         let ground = RoadNetworkLoader.level(layer: "0", bridge: "no", tunnel: "no")
         XCTAssertEqual(ground, 0)
         XCTAssertNotEqual(RoadNetworkLoader.level(layer: "1", bridge: "no", tunnel: "no"), ground)
@@ -38,7 +34,7 @@ final class RoadNetworkTests: XCTestCase {
     }
 
     func testAnAbsurdLayerValueIsClampedRatherThanOverflowing() {
-        // layer is free text; taginfo has values past any deck count.
+        // `layer` is free text.
         let high = RoadNetworkLoader.level(layer: "999999999", bridge: "no", tunnel: "no")
         let low = RoadNetworkLoader.level(layer: "-999999999", bridge: "no", tunnel: "no")
         XCTAssertEqual(high, RoadNetworkLoader.level(layer: "1000", bridge: "no", tunnel: "no"))
@@ -47,7 +43,6 @@ final class RoadNetworkTests: XCTestCase {
     }
 
     func testANonsenseLayerReadsAsTheGround() {
-        // A layer value that is not a number falls back to the ground.
         XCTAssertEqual(
             RoadNetworkLoader.level(layer: "ground floor", bridge: "no", tunnel: "no"),
             RoadNetworkLoader.level(layer: "0", bridge: "no", tunnel: "no")
@@ -77,7 +72,6 @@ final class RoadNetworkTests: XCTestCase {
     }
 
     func testAPlotBoundaryIsAFenceAndACrossableOneIsNot() {
-        // A fence is impassable; a crossable barrier is not.
         XCTAssertEqual(kind(barrier: "fence"), .fence)
         XCTAssertEqual(kind(barrier: "wall"), .fence)
         XCTAssertEqual(kind(barrier: "hedge"), .fence)
@@ -87,7 +81,6 @@ final class RoadNetworkTests: XCTestCase {
     }
 
     func testAnUnknownBarrierIsStillABarrier() {
-        // An unlisted barrier value is crossable rather than ignored.
         XCTAssertEqual(kind(barrier: "something_new_in_2027"), .barrier)
     }
 
@@ -99,7 +92,7 @@ final class RoadNetworkTests: XCTestCase {
         XCTAssertEqual(kind(natural: "sinkhole"), .ravine)
         XCTAssertEqual(kind(waterway: "river"), .water)
         XCTAssertEqual(kind(waterway: "canal"), .water)
-        // A stream is crossable and so is not an obstacle.
+        // A stream can be crossed.
         XCTAssertNil(kind(waterway: "stream"))
         XCTAssertNil(kind(waterway: "ditch"))
         XCTAssertEqual(kind(manMade: "embankment"), .embankment)
@@ -114,7 +107,7 @@ final class RoadNetworkTests: XCTestCase {
     }
 
     func testABarrierTagWinsOverEverythingElseOnTheSameWay() {
-        // `barrier` is tested first, then `natural`, then `building`.
+        // The order is `barrier`, `natural`, `building`.
         XCTAssertEqual(kind(barrier: "fence", natural: "cliff"), .fence)
         XCTAssertEqual(kind(barrier: "kerb", building: true), .barrier)
         XCTAssertEqual(kind(natural: "cliff", building: true), .cliff)
@@ -130,7 +123,7 @@ final class RoadNetworkTests: XCTestCase {
 
     // MARK: Reading a file
 
-    /// Writes an extract holding the given ways, with the nodes laid out along a line.
+    /// The nodes are along a line.
     private func extract(
         _ name: String,
         ways: [(
@@ -144,10 +137,10 @@ final class RoadNetworkTests: XCTestCase {
         writer.header()
         writer.nodes(
             nodes.map {
-                PBFWriter.Node(id: $0, lat: 44.5 + Double($0) * 1e-4, lon: 33.5, tags: [])
+                PBFNode(id: $0, lat: 44.5 + Double($0) * 1e-4, lon: 33.5, tags: [])
             }
         )
-        writer.ways(ways.map { PBFWriter.Way(id: $0.id, refs: $0.refs, tags: $0.tags) })
+        writer.ways(ways.map { PBFWay(id: $0.id, refs: $0.refs, tags: $0.tags) })
         try writer.finish()
         return url
     }
@@ -166,45 +159,43 @@ final class RoadNetworkTests: XCTestCase {
         XCTAssertLessThan(network.lat[0], network.lat[1])
     }
 
-    /// A passage through a building runs at street level: it meets the street, as a tunnel
-    /// under it does not.
     func testABuildingPassageIsAtStreetLevel() {
         let street = RoadNetworkLoader.level(layer: "0", bridge: "no", tunnel: "no")
         XCTAssertEqual(RoadNetworkLoader.level(layer: "0", bridge: "no", tunnel: "building_passage"), street)
         XCTAssertNotEqual(RoadNetworkLoader.level(layer: "0", bridge: "no", tunnel: "yes"), street)
     }
 
-    /// A dead end mapped as one is read with the roads, so the repair leaves it loose.
+    /// The repair does not join it.
     func testANodeTaggedNoExitIsRead() throws {
         let url = path("noexit.osm.pbf")
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(id: 10, lat: 44.5, lon: 33.5, tags: [("noexit", "yes")]),
-            PBFWriter.Node(id: 11, lat: 44.6, lon: 33.5, tags: [("noexit", "no")]),
-            PBFWriter.Node(id: 12, lat: 44.7, lon: 33.5, tags: [("highway", "crossing")])
+            PBFNode(id: 10, lat: 44.5, lon: 33.5, tags: [("noexit", "yes")]),
+            PBFNode(id: 11, lat: 44.6, lon: 33.5, tags: [("noexit", "no")]),
+            PBFNode(id: 12, lat: 44.7, lon: 33.5, tags: [("highway", "crossing")])
         ])
-        writer.ways([PBFWriter.Way(id: 1, refs: [10, 11, 12], tags: [("highway", "track")])])
+        writer.ways([PBFWay(id: 1, refs: [10, 11, 12], tags: [("highway", "track")])])
         try writer.finish()
         XCTAssertEqual(try RoadNetworkLoader(url: url).load().noExit, [10])
     }
 
-    /// A gate mapped as a node of the road is read with it, so the repair joins nothing there.
+    /// The repair does not join it.
     func testANodeTaggedAsAGateIsRead() throws {
         let url = path("gates.osm.pbf")
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(id: 10, lat: 44.5, lon: 33.5, tags: [("barrier", "gate")]),
-            PBFWriter.Node(id: 11, lat: 44.6, lon: 33.5, tags: [("barrier", "bollard")]),
-            PBFWriter.Node(id: 12, lat: 44.7, lon: 33.5, tags: [("barrier", "lift_gate")])
+            PBFNode(id: 10, lat: 44.5, lon: 33.5, tags: [("barrier", "gate")]),
+            PBFNode(id: 11, lat: 44.6, lon: 33.5, tags: [("barrier", "bollard")]),
+            PBFNode(id: 12, lat: 44.7, lon: 33.5, tags: [("barrier", "lift_gate")])
         ])
-        writer.ways([PBFWriter.Way(id: 1, refs: [10, 11, 12], tags: [("highway", "track")])])
+        writer.ways([PBFWay(id: 1, refs: [10, 11, 12], tags: [("highway", "track")])])
         try writer.finish()
         XCTAssertEqual(try RoadNetworkLoader(url: url).load().gates, [10, 12])
     }
 
-    /// Past the 255 obstacle words a byte can number, a word is no word, never the first.
+    /// A byte has numbers for 255 words.
     func testAnObstacleWordPastTheLastNumberIsNoWordRatherThanAnother() throws {
         let words = (0..<300).map { "kind\($0)" }
         let url = try extract(
@@ -220,7 +211,7 @@ final class RoadNetworkTests: XCTestCase {
     }
 
     func testAWayNamingNodesTheExtractDoesNotHoldKeepsTheRest() throws {
-        // An extract is cut out of a larger one, and the cut runs through ways.
+        // The cut of an extract runs through ways.
         let url = try extract(
             "cut.osm.pbf",
             ways: [(1, [10, 999, 11, 12], [("highway", "path")])],
@@ -232,8 +223,6 @@ final class RoadNetworkTests: XCTestCase {
     }
 
     func testAWayLeftWithOneNodeIsDroppedEntirely() throws {
-        // A way left with one node is dropped rather than filled in from whatever the
-        // node lookup landed on.
         let url = try extract(
             "stub.osm.pbf",
             ways: [
@@ -349,8 +338,7 @@ final class RoadNetworkTests: XCTestCase {
     }
 
     func testManyWaysAndNodesAllArriveWithTheRightPlaces() throws {
-        // More ways than the reader's internal batch, with the ids interleaved so a
-        // lookup walking in step with the file has to keep up.
+        // More than a batch, with interleaved ids.
         var ways: [(id: Int64, refs: [Int64], tags: [(String, String)])] = []
         var nodes: [Int64] = []
         for i in Int64(0)..<5_000 {
@@ -367,5 +355,26 @@ final class RoadNetworkTests: XCTestCase {
             XCTAssertEqual(network.refs[range.lowerBound], Int64(way) * 2 + 1)
             XCTAssertGreaterThan(network.lat[range.lowerBound], 44.5)
         }
+    }
+
+    func testAWayThroughABuildingIsAPassage() throws {
+        let url = try extract(
+            "passage.osm.pbf",
+            ways: [
+                (1, [10, 11], [("highway", "footway"), ("tunnel", "building_passage")]),
+                (2, [11, 12], [("highway", "footway"), ("tunnel", "yes")])
+            ],
+            nodes: [10, 11, 12]
+        )
+        XCTAssertEqual(try RoadNetworkLoader(url: url).load().passages, [1])
+    }
+
+    func testAWayWithBarrierNoIsNoObstacle() throws {
+        let url = try extract(
+            "no-barrier.osm.pbf",
+            ways: [(1, [10, 11], [("barrier", "no")]), (2, [10, 11], [("barrier", "wall")])],
+            nodes: [10, 11]
+        )
+        XCTAssertEqual(try RoadNetworkLoader(url: url).load().obstacleCount, 1)
     }
 }

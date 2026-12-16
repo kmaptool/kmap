@@ -100,15 +100,15 @@ final class TileSplitterTests: SplitTestCase {
         ]
         writer.nodes(
             points.enumerated().map {
-                PBFWriter.Node(id: Int64($0 + 1), lat: degrees($1.0), lon: degrees($1.1), tags: [])
+                PBFNode(id: Int64($0 + 1), lat: degrees($1.0), lon: degrees($1.1), tags: [])
             }
         )
         writer.ways([
-            PBFWriter.Way(id: 10, refs: [1, 2, 3], tags: []), PBFWriter.Way(id: 11, refs: [3, 4, 1], tags: []),
-            PBFWriter.Way(id: 12, refs: [5, 6, 7, 5], tags: [("natural", "wood")])
+            PBFWay(id: 10, refs: [1, 2, 3], tags: []), PBFWay(id: 11, refs: [3, 4, 1], tags: []),
+            PBFWay(id: 12, refs: [5, 6, 7, 5], tags: [("natural", "wood")])
         ])
         writer.relations([
-            PBFWriter.Relation(
+            PBFRelation(
                 id: 20,
                 members: [.init(kind: 1, ref: 10, role: "outer"), .init(kind: 1, ref: 11, role: "outer")],
                 tags: [("type", "multipolygon")]
@@ -158,11 +158,11 @@ final class TileSplitterTests: SplitTestCase {
         func region(_ name: String, at lon: Double, ids: ClosedRange<Int64>) throws -> URL {
             let url = path(name)
             let writer = try PBFWriter(to: url)
-            writer.header(bbox: (minLat: 43, minLon: lon, maxLat: 45, maxLon: lon + 3))
+            writer.header(bbox: BBox(minLon: lon, minLat: 43, maxLon: lon + 3, maxLat: 45))
             writer.nodes(
                 ids.map {
                     let step = Double($0 - ids.lowerBound) / Double(ids.count)
-                    return PBFWriter.Node(id: $0, lat: 43.1 + step * 1.8, lon: lon + 0.1 + step * 2.8, tags: [])
+                    return PBFNode(id: $0, lat: 43.1 + step * 1.8, lon: lon + 0.1 + step * 2.8, tags: [])
                 }
             )
             try writer.finish()
@@ -236,7 +236,7 @@ final class TileSplitterTests: SplitTestCase {
         }
     }
 
-    /// SplitObjects of up to 3 versions, spread over 3 overlapping files.
+    /// Objects of up to 3 versions, spread over 3 overlapping files.
     func testOverlappingFilesSplitAsTheirFirstCopiesWouldInOneFile() throws {
         var random = SplitMix64(state: 20_261_207)
         for round in 0..<60 {
@@ -313,12 +313,12 @@ final class TileSplitterTests: SplitTestCase {
         for id in Int64(1)...12 where Int.random(in: 0..<4, using: &random) > 0 {
             var version = versions(200 + id)
             let type = ["multipolygon", "boundary", "restriction", "route"].randomElement(using: &version)!
-            let members = (0..<Int.random(in: 1...4, using: &version)).map { _ -> PBFWriter.Relation.Member in
+            let members = (0..<Int.random(in: 1...4, using: &version)).map { _ -> PBFMember in
                 let kind = Int32.random(in: 0...2, using: &version)
                 let last: Int64 = kind == 0 ? 60 : kind == 1 ? 30 : 12
                 return .init(kind: kind, ref: .random(in: 1...last, using: &version), role: "")
             }
-            made.relations[id] = PBFWriter.Relation(id: id, members: members, tags: [("type", type)])
+            made.relations[id] = PBFRelation(id: id, members: members, tags: [("type", type)])
         }
         return made
     }
@@ -329,7 +329,7 @@ final class TileSplitterTests: SplitTestCase {
         writer.header()
         writer.nodes(
             objects.nodes.sorted { $0.key < $1.key }.map {
-                PBFWriter.Node(
+                PBFNode(
                     id: $0.key,
                     lat: MapUnits.degrees($0.value.lat),
                     lon: MapUnits.degrees($0.value.lon),
@@ -338,10 +338,23 @@ final class TileSplitterTests: SplitTestCase {
             }
         )
         writer.ways(
-            objects.ways.sorted { $0.key < $1.key }.map { PBFWriter.Way(id: $0.key, refs: $0.value, tags: []) }
+            objects.ways.sorted { $0.key < $1.key }.map { PBFWay(id: $0.key, refs: $0.value, tags: []) }
         )
         writer.relations(objects.relations.values.sorted { $0.id < $1.id })
         try writer.finish()
         return url
+    }
+
+    func testTheMembersOfARelationKeepTheirRoles() throws {
+        let members = [PBFMember(kind: 1, ref: 10, role: "outer"), PBFMember(kind: 1, ref: 11, role: "inner")]
+        let input = try extract(
+            "roles.osm.pbf",
+            nodes: [(1, 1000), (2, 3000)],
+            ways: [(10, [1, 2]), (11, [1, 2])],
+            relations: [PBFRelation(id: 20, members: members, tags: [("type", "multipolygon")])]
+        )
+        for tile in try splitTiles(inputs: [input], areas: sideBySide) {
+            XCTAssertEqual(tile.roles, [20: ["outer", "inner"]])
+        }
     }
 }

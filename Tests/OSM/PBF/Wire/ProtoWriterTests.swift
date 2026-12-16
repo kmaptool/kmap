@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// The writer: fields, nesting, and the zeros the PBF schema requires.
 final class ProtoWriterTests: XCTestCase {
     private func read<T>(_ bytes: [UInt8], _ body: (inout ProtoReader) -> T) -> T {
         var storage = bytes
@@ -18,7 +17,6 @@ final class ProtoWriterTests: XCTestCase {
         return writer.bytes
     }
 
-    /// Zero goes on the wire: every field kmap writes is required.
     func testVarintFieldWritesZero() {
         XCTAssertEqual(written { $0.varintField(1, 0) }, [0x08, 0x00])
     }
@@ -27,7 +25,7 @@ final class ProtoWriterTests: XCTestCase {
         XCTAssertEqual(written { $0.zigzagField(1, 0) }, [0x08, 0x00])
     }
 
-    /// Zigzag puts -n next to n: small values of either sign take one byte.
+    /// -n is next to n, so small values take 1 byte.
     func testZigzagFieldInterleavesTheSigns() {
         XCTAssertEqual(written { $0.zigzagField(1, -1) }, [0x08, 0x01])
         XCTAssertEqual(written { $0.zigzagField(1, 1) }, [0x08, 0x02])
@@ -43,9 +41,8 @@ final class ProtoWriterTests: XCTestCase {
     }
 
     func testNegativeVarintFieldsUseTheFullTenBytes() {
-        // A plain int64 field is not zigzagged, so -1 is every bit set.
         let bytes = written { $0.varintField(1, -1) }
-        XCTAssertEqual(bytes.count, 11)  // one key byte, ten of value
+        XCTAssertEqual(bytes.count, 11)  // 1 byte of key, 10 of value
         let value = read(bytes) { reader -> Int64 in
             _ = reader.nextField()
             return Int64(bitPattern: reader.varint())
@@ -95,7 +92,6 @@ final class ProtoWriterTests: XCTestCase {
     }
 
     func testMessagesNestToDepthWithoutLosingTheirLengths() {
-        // Ten deep, each level carrying its own number, unpacked back out again.
         func build(_ depth: Int, into w: inout ProtoWriter) {
             guard depth > 0 else {
                 w.varintField(15, 123)

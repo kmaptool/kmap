@@ -62,7 +62,7 @@ final class ElementMatcherTests: MatchTestCase {
         // A forest multipolygon: a bare outer ring, a lake as its inner.
         let outer: [Int64] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1]
         let lake: [Int64] = [31, 32, 33, 34, 35, 36, 31]
-        let forest = PBFWriter.Relation(
+        let forest = PBFRelation(
             id: 100,
             members: [.init(kind: 1, ref: 10, role: "outer"), .init(kind: 1, ref: 11, role: "inner")],
             tags: [("type", "multipolygon"), ("landuse", "forest")]

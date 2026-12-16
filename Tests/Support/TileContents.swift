@@ -7,5 +7,7 @@ struct TileContents {
     var lons: [Int64: Double] = [:]
     var ways: [Int64: [Int64]] = [:]
     var relations: Set<Int64> = []
+    /// Of the members, by the id of the relation.
+    var roles: [Int64: [String]] = [:]
     var written = 0
 }

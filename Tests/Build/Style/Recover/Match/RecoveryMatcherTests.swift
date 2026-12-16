@@ -30,8 +30,8 @@ final class RecoveryMatcherTests: XCTestCase {
         for n in 1...6 { spots.append((Int64(n), 44.5 + Double(n) * 0.001, 34.5 + Double(n) * 0.0007)) }
         let writer = try PBFWriter(to: url)
         writer.header()
-        writer.nodes(spots.map { PBFWriter.Node(id: $0.id, lat: $0.lat, lon: $0.lon, tags: []) })
-        writer.ways([PBFWriter.Way(id: 10, refs: spots.map { $0.id }, tags: [("highway", "path")])])
+        writer.nodes(spots.map { PBFNode(id: $0.id, lat: $0.lat, lon: $0.lon, tags: []) })
+        writer.ways([PBFWay(id: 10, refs: spots.map { $0.id }, tags: [("highway", "path")])])
         try writer.finish()
 
         var dump = ElementDump()
@@ -62,7 +62,7 @@ final class RecoveryMatcherTests: XCTestCase {
         writer.header()
         writer.nodes(
             villages.map {
-                PBFWriter.Node(id: $0, lat: 44.5 + Double($0) * 0.001, lon: 34.5, tags: [("place", "village")])
+                PBFNode(id: $0, lat: 44.5 + Double($0) * 0.001, lon: 34.5, tags: [("place", "village")])
             }
         )
         try writer.finish()

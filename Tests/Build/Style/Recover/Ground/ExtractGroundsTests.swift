@@ -77,8 +77,8 @@ final class ExtractGroundsTests: GroundTestCase {
     ) throws -> URL {
         let url = directory.appendingPathComponent(name)
         let writer = try PBFWriter(to: url)
-        writer.header(bbox: header.map { (minLat: $0[1], minLon: $0[0], maxLat: $0[3], maxLon: $0[2]) })
-        writer.nodes(nodes.enumerated().map { PBFWriter.Node(id: Int64($0 + 1), lat: $1.lat, lon: $1.lon, tags: []) })
+        writer.header(bbox: header.map { BBox(minLon: $0[0], minLat: $0[1], maxLon: $0[2], maxLat: $0[3]) })
+        writer.nodes(nodes.enumerated().map { PBFNode(id: Int64($0 + 1), lat: $1.lat, lon: $1.lon, tags: []) })
         try writer.finish()
         return url
     }
@@ -104,5 +104,19 @@ final class ExtractGroundsTests: GroundTestCase {
             file: file,
             line: line
         )
+    }
+
+    func testAnExtractWithTheSidesOfItsBoxSwappedIsMeasuredFromTheNodes() throws {
+        let url = try extract("swapped.osm.pbf", header: [23, 54, 20, 56], nodes: [(54.5, 21), (55, 22)])
+        assertGround(try XCTUnwrap(try measured([(url, nil)], named: true).grounds.first), [21, 54.5, 22, 55])
+    }
+
+    func testABoxOver180HasTheGroundOfBothSides() throws {
+        let url = try extract("past.osm.pbf", header: [178, -18, 182, -16])
+        let frame = BBox(minLon: 177, minLat: -19, maxLon: 183, maxLat: -15)
+        let found = try ExtractGrounds(extracts: [(url, nil)], frame: frame, named: true, log: Log()).measured()
+        XCTAssertEqual(found.grounds.count, 2)
+        assertGround(found.grounds[0], [178, -18, 180, -16])
+        assertGround(found.grounds[1], [-180, -18, -178, -16])
     }
 }

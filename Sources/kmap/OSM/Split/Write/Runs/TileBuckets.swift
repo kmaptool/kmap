@@ -19,7 +19,6 @@ struct TileBuckets<Run: ElementRun> {
         }
         if isNew { strings[at].open(for: block) }
         fill(&runs[at], &strings[at])
-        runs[at].tagEnds.append(Int32(runs[at].tags.count))
     }
 
     func forEachRun(_ body: (_ tile: Int, _ run: Run) -> Void) {

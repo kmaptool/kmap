@@ -65,7 +65,7 @@ struct BBox: Codable, Equatable {
         return (maxLon - minLon) * (maxLat - minLat)
     }
 
-    /// `.empty` where the boxes only touch or miss.
+    /// `.empty` where the boxes miss each other.
     func intersection(_ other: BBox) -> BBox {
         let box = BBox(
             minLon: Swift.max(minLon, other.minLon),
@@ -74,6 +74,11 @@ struct BBox: Codable, Equatable {
             maxLat: Swift.min(maxLat, other.maxLat)
         )
         return box.isValid ? box : .empty
+    }
+
+    /// The ground in both, on each side of 180 deg. Empty where they miss.
+    func shared(with other: BBox) -> [BBox] {
+        sidesOf180.flatMap { side in other.sidesOf180.map { side.intersection($0) } }.filter(\.isValid)
     }
 
     /// Within -180...180: 1 box, or 2 where it crosses 180 deg.

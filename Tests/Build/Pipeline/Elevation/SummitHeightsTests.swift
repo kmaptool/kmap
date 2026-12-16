@@ -48,7 +48,7 @@ final class SummitHeightsTests: ReliefTestCase {
         let url = try scratchFolder().appendingPathComponent("in.osm.pbf"), writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(id: 1, lat: 44.5, lon: 34.5, tags: [("natural", "peak"), ("ele", height)])
+            PBFNode(id: 1, lat: 44.5, lon: 34.5, tags: [("natural", "peak"), ("ele", height)])
         ])
         try writer.finish()
         return url

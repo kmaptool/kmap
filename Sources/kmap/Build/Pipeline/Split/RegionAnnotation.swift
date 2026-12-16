@@ -65,8 +65,7 @@ struct RegionAnnotation: BuildStep {
         pass.onHeld = { [board] held in
             if held { board.beginWaiting(.split) } else { board.endWaiting(.split) }
         }
-        // A range per region, or the ids collide in the splitter.
-        pass.inventedIDBase = (1 << 40) + Int64(index) << 32
+        pass.inventedIDs = InventedIDs.slice(ofRegion: index)
         return pass
     }
 

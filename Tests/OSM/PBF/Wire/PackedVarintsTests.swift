@@ -2,10 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// The packed decoders against `ProtoReader`: the same values out of every stream,
-/// well formed or not, at every tier of vector code the machine has.
+/// The same values as by `ProtoReader`, at every tier of vector code on the machine.
 final class PackedVarintsTests: XCTestCase {
-    /// What `ProtoReader` gives, value by value, which is the definition.
     private func reference(_ bytes: [UInt8]) -> [UInt64] {
         bytes.withUnsafeBytes { raw in
             var out: [UInt64] = []
@@ -28,7 +26,9 @@ final class PackedVarintsTests: XCTestCase {
             XCTAssertEqual(Array(plain[0..<n]), expected.map(zigzag), note)
 
             var sums = [Int64](repeating: 0, count: bytes.count + 1)
-            let m = sums.withUnsafeMutableBufferPointer { PackedVarints.zigzagSums(raw, into: $0.baseAddress!) }
+            let m = sums.withUnsafeMutableBufferPointer {
+                PackedVarints.zigzagSums(raw, after: 0, into: $0.baseAddress!)
+            }
             var running: Int64 = 0
             XCTAssertEqual(
                 Array(sums[0..<m]),
@@ -61,7 +61,7 @@ final class PackedVarintsTests: XCTestCase {
         XCTAssertEqual(tiers, tiers.sorted(by: >), "from the machine's own tier down")
         XCTAssertEqual(tiers.last, 0, "the lowest is no vector code at all")
         XCTAssertEqual(tiers.count, Int(tiers[0]) + 1, "no tier skipped on the way down")
-        // A build given KMAP_NO_VECTOR has the lowest tier and no other.
+        // With KMAP_NO_VECTOR there is only the lowest tier.
         guard tiers != [0] else { return }
         #if arch(arm64)
         XCTAssertEqual(tiers, [1, 0], "NEON, then none")
@@ -87,7 +87,7 @@ final class PackedVarintsTests: XCTestCase {
         for size in [1, 2, 9, 10, 11, 19, 20, 21, 100, 5000] {
             var stream: [UInt8] = []
             for _ in 0..<size {
-                // Mostly short, as node deltas are, with a long one now and then.
+                // As the steps of node ids: short, with a long one now and then.
                 let bits =
                     Int.random(in: 0..<20, using: &random) == 0
                     ? Int.random(in: 1...64, using: &random) : Int.random(in: 1...21, using: &random)
@@ -97,9 +97,8 @@ final class PackedVarintsTests: XCTestCase {
         }
     }
 
-    /// The vector decoder picks its way by the lengths ahead: 16 values of 1 byte, up
-    /// to 4 of up to 4 bytes, up to 2 of up to 8, or 1 alone. Every mix of them here,
-    /// at every offset into a 64-byte chunk.
+    /// The vector decoder takes 16 values of 1 byte, up to 4 of 4 bytes, up to 2 of 8 or 1 alone.
+    /// Every mix of them, at every place in 64 bytes.
     func testLongFieldsOfEveryMixOfLengthsAgree() {
         var random = SplitMix64(state: 20_261_005)
         func value(bytes: Int) -> [UInt8] {
@@ -121,8 +120,7 @@ final class PackedVarintsTests: XCTestCase {
                 check(stream, "lengths \(mix) after \(lead) single bytes")
             }
         }
-        // The longest varints and the over-long, in the middle of a long field and at
-        // each place in a chunk: 8 to 13 continuation bytes, then a byte that ends them.
+        // 8 to 13 continuation bytes, at each place in 64 bytes.
         for lead in 0..<70 {
             for run in 8...13 {
                 var stream: [UInt8] = []
@@ -135,8 +133,6 @@ final class PackedVarintsTests: XCTestCase {
     }
 
     func testMalformedStreamsAgreeWithTheReaderByteForByte() {
-        // Truncated in the middle of a varint, over-long, all continuation bytes, noise:
-        // the fast path hands these to the reader, so the answers are the reader's.
         check([0x80], "a continuation byte and no more")
         check([0x81, 0x82, 0x83], "truncated")
         check([UInt8](repeating: 0xFF, count: 9), "9 continuation bytes")
@@ -146,11 +142,23 @@ final class PackedVarintsTests: XCTestCase {
         check([0x05] + [UInt8](repeating: 0xFF, count: 30), "a value, then a run with no end")
         var random = SplitMix64(state: 20_261_004)
         for _ in 0..<4000 {
-            // Past 64 bytes a field goes through the vector decoder first.
+            // The vector decoder starts at 64 bytes.
             let count = Int.random(in: 0...200, using: &random)
-            // 1 byte in 2 continues, so runs of every length turn up, the over-long too.
+            // 1 byte in 2 continues, so there are runs of every length.
             let noise = (0..<count).map { _ in UInt8.random(in: 0...255, using: &random) }
             check(noise, "noise \(noise)")
         }
+    }
+
+    /// The byte after the field would end the long varint with another value.
+    func testNothingPastTheFieldIsRead() {
+        let bytes: [UInt8] = [2] + [UInt8](repeating: 0x80, count: 9) + [1]
+        var out = [Int64](repeating: -1, count: 16)
+        let count = bytes.withUnsafeBytes { raw in
+            out.withUnsafeMutableBufferPointer {
+                PackedVarints.zigzag(UnsafeRawBufferPointer(rebasing: raw[..<10]), into: $0.baseAddress!)
+            }
+        }
+        XCTAssertEqual(Array(out[..<count]), [1, 0])
     }
 }

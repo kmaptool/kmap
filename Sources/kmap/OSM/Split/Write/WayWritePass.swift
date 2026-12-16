@@ -3,15 +3,15 @@ import Foundation
 struct WayWritePass: OSMSink {
     let wantedParts: OSMParts = [.ways, .relations]
     /// For 1 input.
-    private(set) var buckets: TileBuckets<PBFWriter.WayChunk>
+    private(set) var buckets: TileBuckets<WayRun>
     /// For several inputs, where repeats are dropped 1 by 1.
-    private(set) var singles: [(way: PBFWriter.Way, target: WayTarget)] = []
+    private(set) var singles: [(way: PBFWay, target: WayTarget)] = []
     /// `set` is a number in the plan.
-    private(set) var relations: [(relation: PBFWriter.Relation, set: Int)] = []
+    private(set) var relations: [(relation: PBFRelation, set: Int)] = []
 
     private let nodes: NodeAreas
     private let plan: SplitPlan
-    /// Answers for most ways, which the plan does not name.
+    /// Rules out most ways, which are not in the plan.
     private let plannedWays: IDFilter
     private let isBucketed: Bool
 
@@ -38,7 +38,7 @@ struct WayWritePass: OSMSink {
     ) {
         guard let target = target(of: id, refs: refs) else { return }
         guard isBucketed else {
-            let way = PBFWriter.Way(id: id, refs: refs.exactly, tags: Self.tags(keys, values, block))
+            let way = PBFWay(id: id, refs: refs.exactly, tags: Self.tags(keys, values, block))
             singles.append((way, target))
             return
         }
@@ -64,9 +64,9 @@ struct WayWritePass: OSMSink {
         guard let set = plan.relationTiles[id] else { return }
         let roles = memberRoles.map { block.text(Int($0)) }
         let members = zip(memberKinds, memberIDs).enumerated().map { at, member in
-            PBFWriter.Relation.Member(kind: member.0, ref: member.1, role: at < roles.count ? roles[at] : "")
+            PBFMember(kind: member.0, ref: member.1, role: at < roles.count ? roles[at] : "")
         }
-        let relation = PBFWriter.Relation(id: id, members: members, tags: Self.tags(keys, values, block))
+        let relation = PBFRelation(id: id, members: members, tags: Self.tags(keys, values, block))
         relations.append((relation, Int(set)))
     }
 
@@ -92,13 +92,11 @@ struct WayWritePass: OSMSink {
         to tile: UInt16
     ) {
         buckets.add(to: tile, from: block) { run, strings in
-            run.ids.append(id)
-            run.refs.append(contentsOf: refs)
-            run.refEnds.append(Int32(run.refs.count))
             for (key, value) in zip(keys, values) {
                 run.tags.append(strings.number(of: key, in: block, among: &run.strings))
                 run.tags.append(strings.number(of: value, in: block, among: &run.strings))
             }
+            run.append(id, refs)
         }
     }
 

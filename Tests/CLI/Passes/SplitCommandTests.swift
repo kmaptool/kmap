@@ -24,10 +24,10 @@ final class SplitCommandTests: XCTestCase {
     func testTheNumberAndTheSizeOfTheTilesAreThoseAsked() throws {
         let folder = try scratchFolder(), extract = folder.appendingPathComponent("a.osm.pbf")
         let writer = try PBFWriter(to: extract)
-        writer.header(bbox: (minLat: 44, minLon: 34, maxLat: 46, maxLon: 36))
-        let nodes = (0..<4000).map { index -> PBFWriter.Node in
+        writer.header(bbox: BBox(minLon: 34, minLat: 44, maxLon: 36, maxLat: 46))
+        let nodes = (0..<4000).map { index -> PBFNode in
             let lat = 44.1 + Double(index / 80) * 0.035, lon = 34.1 + Double(index % 80) * 0.022
-            return PBFWriter.Node(id: Int64(index + 1), lat: lat, lon: lon, tags: [])
+            return PBFNode(id: Int64(index + 1), lat: lat, lon: lon, tags: [])
         }
         writer.nodes(nodes)
         try writer.finish()

@@ -18,9 +18,9 @@ final class GroundIndexTests: MatchTestCase {
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
-            PBFWriter.Node(id: 1, lat: -17, lon: 179, tags: [("place", "village")]),
-            PBFWriter.Node(id: 2, lat: -17, lon: -179, tags: [("place", "village")]),
-            PBFWriter.Node(id: 3, lat: -17, lon: -170, tags: [("place", "village")])
+            PBFNode(id: 1, lat: -17, lon: 179, tags: [("place", "village")]),
+            PBFNode(id: 2, lat: -17, lon: -179, tags: [("place", "village")]),
+            PBFNode(id: 3, lat: -17, lon: -170, tags: [("place", "village")])
         ])
         try writer.finish()
         let seam = BBox(minLon: 177, minLat: -20, maxLon: 182, maxLat: -15)
@@ -37,12 +37,12 @@ final class GroundIndexTests: MatchTestCase {
     }
 
     func testABorderSharedByTwoDistrictsIsIndexed() throws {
-        let west = PBFWriter.Relation(
+        let west = PBFRelation(
             id: 100,
             members: [.init(kind: 1, ref: 10, role: "outer")],
             tags: [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "6")]
         )
-        let east = PBFWriter.Relation(
+        let east = PBFRelation(
             id: 101,
             members: [.init(kind: 1, ref: 10, role: "outer")],
             tags: [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "4")]
@@ -57,12 +57,12 @@ final class GroundIndexTests: MatchTestCase {
     }
 
     func testAWaySharedByAWoodAndABorderIsNobodys() throws {
-        let wood = PBFWriter.Relation(
+        let wood = PBFRelation(
             id: 100,
             members: [.init(kind: 1, ref: 10, role: "outer")],
             tags: [("type", "multipolygon"), ("landuse", "forest")]
         )
-        let border = PBFWriter.Relation(
+        let border = PBFRelation(
             id: 101,
             members: [.init(kind: 1, ref: 10, role: "outer")],
             tags: [("type", "boundary"), ("boundary", "administrative")]
@@ -88,7 +88,7 @@ final class GroundIndexTests: MatchTestCase {
         let url = folder.appendingPathComponent("places.osm.pbf")
         let writer = try PBFWriter(to: url)
         writer.header()
-        writer.nodes([PBFWriter.Node(id: 1, lat: 44.5, lon: 34.5, tags: [("place", "village")])])
+        writer.nodes([PBFNode(id: 1, lat: 44.5, lon: 34.5, tags: [("place", "village")])])
         try writer.finish()
         return url
     }

@@ -36,5 +36,6 @@ struct TileContentsReader: OSMSink {
     ) {
         tile.written += 1
         tile.relations.insert(id)
+        tile.roles[id] = memberRoles.map { block.text(Int($0)) }
     }
 }
