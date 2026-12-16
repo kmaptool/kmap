@@ -1,14 +1,13 @@
 import Foundation
 
-/// Works out what is written beyond the tile it lies in.
-///
-/// A class so that its gigabytes of tables can be freed on another thread.
+/// Plans what is written beyond its own tile. A class, so that its gigabytes of tables can be freed
+/// on another thread.
 final class SplitPlanner {
     private enum Step { case sweep, refs, rings, fill, spread, place }
 
-    /// Weighted by seconds on Germany.
+    /// Weighted by seconds on the Netherlands and Belgium.
     private static let course = ProgressCourse<Step>([
-        (.sweep, 8.7), (.refs, 7.6), (.rings, 1.4), (.fill, 1.3), (.spread, 12.2), (.place, 1.5)
+        (.sweep, 4.8), (.refs, 3.7), (.rings, 0.7), (.fill, 0.3), (.spread, 3.0), (.place, 0.3)
     ])
 
     private let inputs: SplitInputs
@@ -76,7 +75,7 @@ final class SplitPlanner {
         )
         var plan = SplitPlan()
         plan.wayTiles = swept.takeSpanning()
-        var extra = ExtraTilesBuilder()
+        var members: [NodeClaim] = []
 
         refs = try readRefs(spanning: plan.wayTiles, report: step(.refs))
         clock.took("read the way refs")
@@ -87,14 +86,14 @@ final class SplitPlanner {
         carried.claim(ringClaims())
         clock.took("filled the rings")
 
-        carryMembers(into: &plan.wayTiles, and: &extra)
+        carryMembers(into: &plan.wayTiles, and: &members)
         step(.fill)(1)
         clock.took("carried the members")
 
         plan.nodeTiles = NodeSpread.spread(
             plan.wayTiles,
             refs: refs,
-            adding: &extra,
+            members: members,
             naming: &swept.sets,
             report: step(.spread)
         )
@@ -137,7 +136,7 @@ final class SplitPlanner {
         ).tiles(of: carried.filling)
     }
 
-    private func carryMembers(into wayTiles: inout [Int64: Int32], and extra: inout ExtraTilesBuilder) {
+    private func carryMembers(into wayTiles: inout [Int64: Int32], and members: inout [NodeClaim]) {
         for id in carried.ids {
             guard let record = swept.relations[id], let tiles = carried.tiles[id], !tiles.isEmpty else { continue }
             let set = swept.sets.intern(tiles)
@@ -145,7 +144,7 @@ final class SplitPlanner {
                 let had = wayTiles[way] ?? set
                 wayTiles[way] = had == set ? set : swept.sets.intern(tiles.union(swept.sets[had]))
             }
-            for node in record.memberNodes { extra.add(node, set: set) }
+            members.append(NodeClaim(nodes: record.memberNodes, set: set))
         }
     }
 

@@ -163,10 +163,10 @@ final class SplitPlannerTests: SplitTestCase {
         )
         let plan = try self.plan([input])
         XCTAssertEqual(plan.wayTiles.mapValues { Array(plan.sets[Int($0)]) }, [11: [0, 1]])
-        var at = 0
-        XCTAssertNil(plan.nodeTiles.set(of: 1, walking: &at))
-        XCTAssertEqual(plan.nodeTiles.set(of: 2, walking: &at).map { Array(plan.sets[$0]) }, [0, 1])
-        XCTAssertEqual(plan.nodeTiles.set(of: 3, walking: &at).map { Array(plan.sets[$0]) }, [0, 1])
+        let cursor = plan.nodeTiles.cursor()
+        XCTAssertNil(cursor.index(of: 1))
+        XCTAssertEqual(cursor.index(of: 2).map { Array(plan.sets[plan.nodeTiles.set(at: $0)]) }, [0, 1])
+        XCTAssertEqual(cursor.index(of: 3).map { Array(plan.sets[plan.nodeTiles.set(at: $0)]) }, [0, 1])
         XCTAssertTrue(plan.relationTiles.isEmpty)
     }
 
@@ -247,8 +247,12 @@ final class SplitPlannerTests: SplitTestCase {
         try writer.finish()
         let plan = try self.plan([url], areas: row)
         XCTAssertEqual(plan.wayTiles.mapValues { Array(plan.sets[Int($0)]) }, [10: [0, 1, 2], 11: [0, 1], 12: [0, 2]])
-        var at = 0
-        XCTAssertEqual(plan.nodeTiles.set(of: 1, walking: &at).map { Array(plan.sets[$0]) }, [0, 1, 2])
-        XCTAssertEqual(plan.nodeTiles.set(of: 4, walking: &at).map { Array(plan.sets[$0]) }, [0, 1], "a member node")
+        let cursor = plan.nodeTiles.cursor()
+        XCTAssertEqual(cursor.index(of: 1).map { Array(plan.sets[plan.nodeTiles.set(at: $0)]) }, [0, 1, 2])
+        XCTAssertEqual(
+            cursor.index(of: 4).map { Array(plan.sets[plan.nodeTiles.set(at: $0)]) },
+            [0, 1],
+            "a member node"
+        )
     }
 }

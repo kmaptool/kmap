@@ -15,13 +15,14 @@ final class IDTableTests: XCTestCase {
     func testTheNodeTableGivesBackWhatWasPutIn() {
         let table = IDTable(expecting: 100)
         for id in Int64(1)...100 { table.append(id, UInt16(id % 3)) }
+        table.seal()
         for id in Int64(1)...100 { XCTAssertEqual(table.value(for: id), UInt16(id % 3)) }
         XCTAssertNil(table.value(for: 101))
         XCTAssertNil(table.value(for: 0))
     }
 
     func testTheBatchedSearchFindsWhatTheSingleOneFinds() {
-        // Sparse ids over many fences; asked in any order, absent ones included.
+        // Sparse ids over many blocks, searched for in any order, with missing ones.
         let table = IDTable(expecting: 50000)
         var generator = SplitMix64(state: 11)
         var id: Int64 = 1000
@@ -32,23 +33,45 @@ final class IDTableTests: XCTestCase {
         table.seal()
         let asked = (0..<20000).map { _ in Int64.random(in: -10...(id + 10), using: &generator) }
         var found = [Int64](repeating: 0, count: asked.count)
-        let batched = asked.withUnsafeBufferPointer { ids in
+        asked.withUnsafeBufferPointer { ids in
             found.withUnsafeMutableBufferPointer { table.indices(of: ids, into: $0.baseAddress!) }
         }
-        XCTAssertTrue(batched, "a sealed table of one run has fences")
         for (at, id) in asked.enumerated() {
             XCTAssertEqual(found[at] >= 0 ? Int(found[at]) : nil, table.index(of: id), "id \(id)")
         }
-        let unsorted = IDTable(expecting: 10)
-        for id in Int64(100)...110 { unsorted.append(id, 1) }
-        for id in Int64(1)...10 { unsorted.append(id, 2) }
-        unsorted.seal()
-        var none = [Int64](repeating: 0, count: 1)
-        XCTAssertFalse(
-            [Int64(5)].withUnsafeBufferPointer { ids in
-                none.withUnsafeMutableBufferPointer { unsorted.indices(of: ids, into: $0.baseAddress!) }
-            }
-        )
+    }
+
+    func testTheBatchedSearchFindsTheIDsOfEveryFile() {
+        // 3 files over the same numbers, each of many blocks, with ids in 2 or 3 of them.
+        var generator = SplitMix64(state: 12)
+        let files = (0..<3).map { file in
+            (Int64(1)...40_000).filter { _ in Int.random(in: 0..<3, using: &generator) == 0 }
+                .map { $0 + Int64(file) * 5000 }
+        }
+        let table = table(files: files)
+        table.seal()
+        let held = Set(files.joined())
+        let asked = (0..<20_000).map { _ in Int64.random(in: -10...60_000, using: &generator) } + files[0] + files[2]
+        var found = [Int64](repeating: -7, count: asked.count)
+        asked.withUnsafeBufferPointer { ids in
+            found.withUnsafeMutableBufferPointer { table.indices(of: ids, into: $0.baseAddress!) }
+        }
+        for (at, id) in asked.enumerated() {
+            XCTAssertEqual(found[at] >= 0, held.contains(id), "id \(id)")
+            XCTAssertEqual(found[at] >= 0 ? Int(found[at]) : nil, table.index(of: id), "id \(id)")
+        }
+    }
+
+    func testAnEmptyTableHoldsNothing() {
+        let table = IDTable(expecting: 0)
+        table.endFile()
+        table.seal()
+        XCTAssertNil(table.index(of: 1))
+        var found: [Int64] = [5, 5]
+        [Int64(1), 2].withUnsafeBufferPointer { ids in
+            found.withUnsafeMutableBufferPointer { table.indices(of: ids, into: $0.baseAddress!) }
+        }
+        XCTAssertEqual(found, [-1, -1])
     }
 
     func testRunsOfConsecutiveIDsAreFoundAsTheSingleSearchFindsThem() {
@@ -77,14 +100,12 @@ final class IDTableTests: XCTestCase {
             }
         }
         asked += [Int64.max - 1, Int64.max, Int64.min, Int64.min + 1, -1, 0, 1]
-        for count in [asked.count, 1, 15, 16, 17, 33] {
+        for count in [asked.count, 1, 63, 64, 65, 129] {
             let part = Array(asked.prefix(count))
             var found = [Int64](repeating: -7, count: part.count)
-            XCTAssertTrue(
-                part.withUnsafeBufferPointer { ids in
-                    found.withUnsafeMutableBufferPointer { table.indices(of: ids, into: $0.baseAddress!) }
-                }
-            )
+            part.withUnsafeBufferPointer { ids in
+                found.withUnsafeMutableBufferPointer { table.indices(of: ids, into: $0.baseAddress!) }
+            }
             for (at, id) in part.enumerated() {
                 XCTAssertEqual(
                     found[at] >= 0 ? Int(found[at]) : nil,
@@ -100,6 +121,7 @@ final class IDTableTests: XCTestCase {
         for id in Int64(100)...110 { table.append(id, 1) }
         for id in Int64(1)...10 { table.append(id, 2) }
         for id in Int64(200)...210 { table.append(id, 3) }
+        table.seal()
         XCTAssertEqual(table.value(for: 105), 1)
         XCTAssertEqual(table.value(for: 5), 2)
         XCTAssertEqual(table.value(for: 205), 3)
@@ -119,6 +141,20 @@ final class IDTableTests: XCTestCase {
         XCTAssertLessThan(growth, TimeGrowth.mostOfLinear)
     }
 
+    func testTheTimeOfFilesWithAStepDownEachGrowsWithTheirNumber() {
+        let growth = TimeGrowth.over4Times(70) { (files: Int) -> IDTable in
+            let table = IDTable(expecting: files * 400)
+            for file in 0..<files {
+                for _ in 0..<2 { table.append(ids: (0..<200).map { Int64($0 * 7 + file) }, values: Array(0..<200)) }
+                table.endFile()
+            }
+            return table
+        } work: {
+            $0.seal()
+        }
+        XCTAssertLessThan(growth, TimeGrowth.mostOfLinear, "each run against every other")
+    }
+
     func testAFileInNoOrderAtAllIsSortedOnceRatherThanMergedRunByRun() {
         // Shuffled: a run at every step down.
         var random = SplitMix64(state: 20_261_001)
@@ -134,13 +170,12 @@ final class IDTableTests: XCTestCase {
             XCTAssertEqual(table.value(for: id), (id - 3) % 1000 == 0 ? 99 : UInt16(id % 7), "id \(id)")
         }
         XCTAssertNil(table.value(for: 60_001))
-        let cursor = IDTableCursor(table)
-        XCTAssertEqual(cursor.value(for: 3), 99)
-        XCTAssertEqual(cursor.value(for: 59_999), UInt16(59_999 % 7))
+        let cursor = table.cursor()
+        XCTAssertEqual(cursor.index(of: 3).map(table.value(at:)), 99)
+        XCTAssertEqual(cursor.index(of: 59_999).map(table.value(at:)), UInt16(59_999 % 7))
     }
 
     func testALargeTableFindsEveryIDAndNoOther() {
-        // Past 4096 entries the table is fenced.
         var random = SplitMix64(state: 20_261_002)
         var ids: [Int64] = []
         var id: Int64 = 100
@@ -170,7 +205,8 @@ final class IDTableTests: XCTestCase {
         let table = IDTable(expecting: 4)
         table.append(7, 1)
         table.append(9, 1)
-        table.append(7, 2)  // a new run, and the newer answer
+        table.append(7, 2)  // a new run, and the last value
+        table.seal()
         XCTAssertEqual(table.value(for: 7), 2)
     }
 
@@ -183,13 +219,14 @@ final class IDTableTests: XCTestCase {
         table.endFile()
         table.seal()
         XCTAssertEqual(table.value(for: 7), 1)
-        XCTAssertEqual(IDTableCursor(table).value(for: 7), 1)
+        XCTAssertEqual(table.cursor().index(of: 7).map(table.value(at:)), 1)
     }
 
     func testNegativeAndVeryLargeIDsAreHeld() {
         let table = IDTable(expecting: 4)
         let ids: [Int64] = [Int64.min, -1, 0, 1, Int64.max]
         for (index, id) in ids.enumerated() { table.append(id, UInt16(index)) }
+        table.seal()
         for (index, id) in ids.enumerated() {
             XCTAssertEqual(table.value(for: id), UInt16(index), "\(id)")
         }
@@ -198,7 +235,7 @@ final class IDTableTests: XCTestCase {
     func testAnUnsortedFileRaisesTheFallbackSignal() {
         let sorted = table(files: [[10, 20, 30], [15, 25, 35]])
         XCTAssertTrue(sorted.filesAscend)
-        XCTAssertEqual(sorted.fileEnds, [3, 6])
+        XCTAssertEqual(sorted.files, 2)
 
         let unsorted = table(files: [[10, 20, 30], [25, 15, 35]])
         XCTAssertFalse(unsorted.filesAscend)
@@ -223,6 +260,7 @@ final class IDTableTests: XCTestCase {
         let table = IDTable(expecting: 2)
         table.append(ids: [1, 2], values: [7, 8])
         table.replaceValue(at: 1, with: 9)
+        table.seal()
         XCTAssertEqual(table.value(at: 1), 9)
         XCTAssertEqual(table.value(for: 2), 9)
     }
@@ -240,6 +278,74 @@ final class IDTableTests: XCTestCase {
             }
             XCTAssertEqual(Set(table.seal()), [50, 100, 150, 200, 250, 300], "shuffled: \(shuffled)")
             XCTAssertEqual(table.value(for: 50), 0, "the first stands")
+        }
+    }
+
+    func testACursorBeforeAFileSeesTheEarlierOnesAlone() {
+        // The 3rd goes on where the 2nd ended, and the 2nd is empty.
+        let table = table(files: [[10, 20], [], [15, 25], [30, 40, 50]])
+        table.seal()
+        let asked: [Int64] = [10, 15, 20, 25, 30, 50, 60]
+        let expected: [[Int?]] = [
+            [nil, nil, nil, nil, nil, nil, nil], [0, nil, 1, nil, nil, nil, nil], [0, nil, 1, nil, nil, nil, nil],
+            [0, 2, 1, 3, nil, nil, nil], [0, 2, 1, 3, 4, 6, nil]
+        ]
+        for file in 0...4 {
+            XCTAssertEqual(asked.map(table.cursor(before: file).index(of:)), expected[file], "\(file)")
+        }
+        XCTAssertEqual(asked.map(table.cursor().index(of:)), expected[4])
+        XCTAssertEqual(asked.map(table.index(of:)), expected[4])
+    }
+
+    func testAFileAscendsWhateverTheOnesBeforeItDo() {
+        let table = IDTable(expecting: 6)
+        var ascends: [Bool] = []
+        for ids in [[1, 2], [5, 3], [4, 6], [6, 6], []] as [[Int64]] {
+            table.append(ids: ids, values: ids.map { _ in 0 })
+            ascends.append(table.endFile())
+        }
+        XCTAssertEqual(ascends, [true, false, true, false, true])
+        XCTAssertFalse(table.filesAscend)
+    }
+
+    func testStepsDownInSeveralFilesKeepTheFirstCopy() {
+        // Few steps in each file. In all the files, fewer and more than the limit of the merge.
+        for (files, steps) in [(3, 5), (4, 40), (200, 1)] {
+            let table = IDTable(expecting: 0)
+            var first: [Int64: UInt16] = [:], differing: Set<Int64> = []
+            for file in 0..<files {
+                for run in 0...steps {
+                    let ids = (0..<30).map { Int64($0 * 11 + (file + run) % 7) }
+                    let value = UInt16((file * 31 + run) % 1000)
+                    table.append(ids: ids, values: ids.map { _ in value })
+                    for id in ids where first[id, default: value] != value { differing.insert(id) }
+                    for id in ids where first[id] == nil { first[id] = value }
+                }
+                XCTAssertFalse(table.endFile())
+            }
+            XCTAssertEqual(Set(table.seal()), differing, "\(files) files")
+            for id in Int64(-1)...340 { XCTAssertEqual(table.value(for: id), first[id], "id \(id), \(files) files") }
+        }
+    }
+
+    func testManyStepsDownAreSettledAsAFewAre() {
+        // Around the number of steps after which the ids are sorted.
+        for steps in [1, 63, 64, 65, 200] {
+            let table = IDTable(expecting: 0)
+            var last: [Int64: UInt16] = [:]
+            for run in 0...steps {
+                let ids = (0..<20).map { Int64($0 * 7 + run % 5) }
+                let values = ids.map { _ in UInt16(run) }
+                if run % 2 == 0 {
+                    table.append(ids: ids, values: values)
+                } else {
+                    for (id, value) in zip(ids, values) { table.append(id, value) }
+                }
+                for id in ids { last[id] = UInt16(run) }
+            }
+            XCTAssertFalse(table.endFile())
+            table.seal()
+            for id in Int64(-1)...150 { XCTAssertEqual(table.value(for: id), last[id], "id \(id), \(steps) steps") }
         }
     }
 }

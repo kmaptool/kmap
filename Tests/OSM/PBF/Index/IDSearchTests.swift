@@ -8,10 +8,8 @@ final class IDSearchTests: XCTestCase {
         ids.withUnsafeBufferPointer { ids in
             XCTAssertEqual(IDSearch.lowerBound(of: 4, in: ids, within: 0..<5), 2)
             XCTAssertEqual(IDSearch.lowerBound(of: 10, in: ids, within: 0..<5), 5)
-            XCTAssertEqual(IDSearch.index(of: 7, in: ids, within: 0..<5), 3)
-            XCTAssertNil(IDSearch.index(of: 7, in: ids, within: 0..<3), "past the range")
-            XCTAssertNil(IDSearch.index(of: 4, in: ids, within: 0..<5))
-            XCTAssertNil(IDSearch.index(of: 1, in: ids, within: 0..<0))
+            XCTAssertEqual(IDSearch.lowerBound(of: 7, in: ids, within: 0..<3), 3, "past the range")
+            XCTAssertEqual(IDSearch.lowerBound(of: 1, in: ids, within: 0..<0), 0)
         }
     }
 }

@@ -1,12 +1,10 @@
 import Foundation
 
 struct NodePlaces {
-    /// The fences of any file fit the cache.
-    private static let fenceStride = 4096
     private static let idsPerLane = 1 << 14
 
     private let wanted: [Int64]
-    private let fences: IDFences
+    private let index: IDIndex
     private(set) var lat: [Double]
     private(set) var lon: [Double]
     private(set) var known: [Bool]
@@ -20,8 +18,7 @@ struct NodePlaces {
         lat = [Double](repeating: 0, count: wanted.count)
         lon = [Double](repeating: 0, count: wanted.count)
         known = [Bool](repeating: false, count: wanted.count)
-
-        fences = IDFences(over: wanted, stride: Self.fenceStride)
+        index = IDIndex(wanted)
     }
 
     mutating func take(_ block: BlockNodes) {
@@ -43,23 +40,19 @@ struct NodePlaces {
     }
 
     func index(of id: Int64) -> Int? {
-        wanted.withUnsafeBufferPointer { ids in
-            fences.window(of: id, among: ids.count).flatMap { IDSearch.index(of: id, in: ids, within: $0) }
-        }
+        index.index(of: id)
     }
 
     /// The index of each id in `lat` and `lon`, or -1.
     func slots(of ids: UnsafeBufferPointer<Int64>, into out: UnsafeMutablePointer<Int64>) {
-        wanted.withUnsafeBufferPointer { wanted in
-            known.withUnsafeBufferPointer { known in
-                // The stretches of `out` do not overlap.
-                nonisolated(unsafe) let wanted = wanted, known = known, ids = ids, out = out
-                let perLane = Self.idsPerLane
-                DispatchQueue.concurrentPerform(iterations: (ids.count + perLane - 1) / perLane) { lane in
-                    let range = lane * perLane..<min(ids.count, (lane + 1) * perLane)
-                    fences.find(UnsafeBufferPointer(rebasing: ids[range]), in: wanted, into: out + range.lowerBound)
-                    for i in range where out[i] >= 0 && !known[Int(out[i])] { out[i] = -1 }
-                }
+        known.withUnsafeBufferPointer { known in
+            // The stretches of `out` do not overlap.
+            nonisolated(unsafe) let known = known, ids = ids, out = out
+            let perLane = Self.idsPerLane
+            DispatchQueue.concurrentPerform(iterations: (ids.count + perLane - 1) / perLane) { lane in
+                let range = lane * perLane..<min(ids.count, (lane + 1) * perLane)
+                index.indices(of: UnsafeBufferPointer(rebasing: ids[range]), into: out + range.lowerBound)
+                for i in range where out[i] >= 0 && !known[Int(out[i])] { out[i] = -1 }
             }
         }
     }

@@ -1,19 +1,15 @@
 import CVector
 import Foundation
 
-/// Where the ring nodes are, filled by every reader at once. `@unchecked Sendable`: a slot is
-/// written atomically.
+/// The places of the ring nodes, filled by all the readers at once. A slot is written atomically,
+/// so there is no lock.
 final class RingCoords: @unchecked Sendable {
-    private static let fenceStride = 64
-
-    private let ids: [Int64]
-    private let fences: IDFences
+    private let ids: IDIndex
     private let slots: UnsafeMutablePointer<UInt64>
     private let conflict = Locked(false)
 
     init(ids: [Int64]) {
-        self.ids = ids
-        fences = IDFences(over: ids, stride: Self.fenceStride)
+        self.ids = IDIndex(ids)
         slots = .allocate(capacity: max(1, ids.count))
         slots.initialize(repeating: 0, count: max(1, ids.count))
     }
@@ -21,10 +17,10 @@ final class RingCoords: @unchecked Sendable {
     deinit { slots.deallocate() }
 
     subscript(id: Int64) -> MapPoint? {
-        rank(of: id).flatMap { RingPlace(word: slots[$0]) }?.point
+        ids.index(of: id).flatMap { RingPlace(word: slots[$0]) }?.point
     }
 
-    /// The first to arrive stands.
+    /// The first point stands.
     func put(_ point: MapPoint, at rank: Int, file: Int) {
         let word = RingPlace(point: point, file: file).word
         let held = kmap_claim_slot(slots + rank, word)
@@ -32,7 +28,7 @@ final class RingCoords: @unchecked Sendable {
         conflict.withLock { $0 = true }
     }
 
-    /// Whether a file held a node at 2 places since last asked.
+    /// Whether a file had a node at 2 places since the last call.
     func takeConflict() -> Bool {
         conflict.withLock { held in
             defer { held = false }
@@ -41,18 +37,12 @@ final class RingCoords: @unchecked Sendable {
     }
 
     func forget(file: Int) {
-        for rank in ids.indices where RingPlace(word: slots[rank])?.file == file { slots[rank] = 0 }
+        for rank in 0..<ids.count where RingPlace(word: slots[rank])?.file == file { slots[rank] = 0 }
     }
 
-    /// For 1 reader in order: the first copy stands, or the file's last.
+    /// For 1 reader, in file order. The first copy stands, or the last one with `lastStands`.
     func settle(_ point: MapPoint, at rank: Int, file: Int, lastStands: Bool) {
         guard lastStands || slots[rank] == 0 else { return }
         slots[rank] = RingPlace(point: point, file: file).word
-    }
-
-    private func rank(of id: Int64) -> Int? {
-        ids.withUnsafeBufferPointer { ids in
-            fences.window(of: id, among: ids.count).flatMap { IDSearch.index(of: id, in: ids, within: $0) }
-        }
     }
 }

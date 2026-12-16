@@ -11,9 +11,6 @@ struct TileOutput {
     let plan: SplitPlan
     let log: (String) -> Void
 
-    /// Repeats between several inputs are dropped 1 by 1.
-    private var isBucketed: Bool { inputs.count == 1 }
-
     func write(
         _ areas: [TileArea],
         to directory: URL,
@@ -43,15 +40,16 @@ struct TileOutput {
     }
 
     private func writeNodes(into writers: [TileWriter], report: ProgressReport) throws {
-        var repeats = NodeRepeats(nodes.table, inputs: inputs.count)
-        let isBucketed = isBucketed
+        var seen: Set<Int64> = []
         for index in inputs.indices {
-            repeats.start(file: index)
             try inputs.reader(index, reporting: report).readInOrder(
-                make: { NodeWritePass(nodes: nodes, plan: plan, tiles: writers.count, isBucketed: isBucketed) }
+                make: {
+                    let repeats = NodeRepeats(nodes.table, file: index)
+                    return NodeWritePass(nodes: nodes, plan: plan, tiles: writers.count, repeats: repeats)
+                }
             ) { pass in
                 pass.buckets.forEachRun { writers[$0].add(nodes: $1) }
-                for (node, target) in pass.singles where !repeats.isRepeat(node.id) {
+                for (node, target) in pass.singles where seen.insert(node.id).inserted {
                     switch target {
                     case .one(let tile): writers[Int(tile)].add(node)
                     case .span(let span): for tile in pass.spans[Int(span)] { writers[Int(tile)].add(node) }
@@ -64,7 +62,8 @@ struct TileOutput {
 
     private func writeWaysAndRelations(into writers: [TileWriter], report: ProgressReport) throws {
         let plannedWays = IDFilter(Array(plan.wayTiles.keys))
-        let isBucketed = isBucketed
+        // Ways and relations repeated between several inputs are dropped 1 by 1.
+        let isBucketed = inputs.count == 1
         var seenWays: Set<Int64> = [], seenRelations: Set<Int64> = []
         for index in inputs.indices {
             try inputs.reader(index, reporting: report).readInOrder(

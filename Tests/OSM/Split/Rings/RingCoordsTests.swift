@@ -63,6 +63,9 @@ final class RingCoordsTests: XCTestCase {
         table.forget(file: 1)
         XCTAssertNil(table[9], "the file's own places are gone")
         XCTAssertEqual(table[5]?.lat, 1, "another file's stay")
+        table.forget(file: 0)
+        XCTAssertNil(table[5])
+        table.put(MapPoint(lat: 1, lon: 1), at: 0, file: 0)
         // 1 input.
         table.settle(MapPoint(lat: 3, lon: 3), at: 1, file: 1, lastStands: true)
         table.settle(MapPoint(lat: 4, lon: 4), at: 1, file: 1, lastStands: true)

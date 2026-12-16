@@ -1,6 +1,6 @@
 import Foundation
 
-/// The tiles 1 block's ways touch, and its relations.
+/// The tiles of the ways of a block, and its relations.
 struct WayScan: OSMSink {
     /// A triangle and its first node again.
     private static let leastRingRefs = 4
@@ -69,24 +69,25 @@ struct WayScan: OSMSink {
 
     mutating func end(_ block: OSMBlock) {
         guard !held.isEmpty else { return }
-        // 1 batch, so the searches wait on memory together.
+        // In 1 batch, so that the cache misses overlap.
         if found.count < heldRefs.count { found = [Int64](repeating: 0, count: heldRefs.count) }
-        let isBatched = heldRefs.withUnsafeBufferPointer { refs in
+        heldRefs.withUnsafeBufferPointer { refs in
             found.withUnsafeMutableBufferPointer { nodes.table.indices(of: refs, into: $0.baseAddress!) }
         }
         var start = 0
         for (id, isShape, end) in held {
-            record(id, claims(of: start..<end, isShape: isShape, isBatched: isBatched))
+            record(id, claims(of: start..<end, isShape: isShape))
             start = end
         }
         held.removeAll(keepingCapacity: true)
         heldRefs.removeAll(keepingCapacity: true)
     }
 
-    private func claims(of refs: Range<Int>, isShape: Bool, isBatched: Bool) -> TileClaims {
+    private func claims(of refs: Range<Int>, isShape: Bool) -> TileClaims {
         var claims = TileClaims()
         for at in refs {
-            guard let value = isBatched ? batchedValue(at) : nodes.table.value(for: heldRefs[at]) else { continue }
+            guard found[at] >= 0 else { continue }
+            let value = nodes.table.value(at: Int(found[at]))
             if value == AreaNames.outside {
                 claims.leavesTheMap = true
             } else if AreaNames.isSingle(value) {
@@ -98,10 +99,6 @@ struct WayScan: OSMSink {
             }
         }
         return claims
-    }
-
-    private func batchedValue(_ at: Int) -> UInt16? {
-        found[at] >= 0 ? nodes.table.value(at: Int(found[at])) : nil
     }
 
     private mutating func record(_ id: Int64, _ claims: TileClaims) {

@@ -125,6 +125,31 @@ final class TileOutputTests: SplitTestCase {
         }
     }
 
+    func testNodesOutOfOrderAreWrittenOnceFromSeveralInputsAndAsTheyAreFromOne() throws {
+        func file(_ name: String, _ blocks: [[(id: Int64, lon: Int32)]]) throws -> URL {
+            try nodeFile(name, blocks.map { $0.map { ($0.id, degrees(scaled(1024)), degrees(scaled($0.lon))) } })
+        }
+        // The first copy of each counts. Node 4 lies in the other tile in the 2nd file.
+        let first = try file("a.osm.pbf", [[(3, 300)], [(1, 100), (3, 300), (4, 400)]])
+        let second = try file("b.osm.pbf", [[(1, 100), (2, 200), (4, 3900)]])
+        func written(_ inputs: [URL]) throws -> [[Int64]] {
+            let tiles = try TileOutput(
+                inputs: SplitInputs(inputs),
+                nodes: try placed(inputs, in: sideBySide),
+                plan: SplitPlan(),
+                log: { _ in }
+            ).write(sideBySide, to: directory, mapID: 700)
+            return try tiles.map {
+                var nodes = BlockNodes()
+                try PBFReader(url: path("\($0.mapID).osm.pbf")).read(into: &nodes)
+                return nodes.ids.sorted()
+            }
+        }
+        XCTAssertEqual(try written([first, second]), [[1, 2, 3, 4], []])
+        XCTAssertEqual(try written([second, first]), [[1, 2, 3], [4]])
+        XCTAssertEqual(try written([first]), [[1, 3, 3, 4], []])
+    }
+
     #if !os(Windows)
     /// Windows does not remove an open file.
     func testATileThatCannotBeFinishedTakesTheOthersWithIt() throws {

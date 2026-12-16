@@ -87,7 +87,7 @@ final class NodePlacesTests: XCTestCase {
         XCTAssertEqual(places.place(of: 5)?.lat, 50)
     }
 
-    /// With fences and without.
+    /// Of 1 block and of many.
     func testLookingUpManyAtOnceAnswersAsOneAtATime() {
         var random = SplitMix64(state: 86)
         for size in [50, 100_003] {
@@ -131,7 +131,7 @@ final class NodePlacesTests: XCTestCase {
         XCTAssertNil(places.index(of: 1))
     }
 
-    func testTheLookupIsRightWhetherOrNotTheFenceTableWasBuilt() {
+    func testTheLookupIsRightWithAnyNumberOfIDs() {
         for count in [10, 4096, 4097, 20_000] {
             let wanted = (0..<count).map { Int64($0) * 3 }
             var places = NodePlaces(wanted: wanted)
@@ -151,7 +151,7 @@ final class NodePlacesTests: XCTestCase {
     }
 
     func testAnIdSittingExactlyOnAFenceIsFound() {
-        // The fences are at every 4096th id.
+        // There is a fence at every 4096th id.
         let wanted = (0..<20_000).map { Int64($0) * 7 }
         var places = NodePlaces(wanted: wanted)
         places.take(block(wanted.map { ($0, Self.degrees($0), 0) }))

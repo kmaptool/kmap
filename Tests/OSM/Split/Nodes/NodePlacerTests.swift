@@ -48,7 +48,7 @@ final class NodePlacerTests: SplitTestCase {
     func testEveryFileEndIsMarked() throws {
         let first = try extract("a.osm.pbf", nodes: [(1, 100), (2, 200)])
         let second = try extract("b.osm.pbf", nodes: [(2, 200), (3, 300), (4, 400)])
-        XCTAssertEqual(try placer([first, second]).place(counted: nil).table.fileEnds.count, 2)
+        XCTAssertEqual(try placer([first, second]).place(counted: nil).table.files, 2)
     }
 
     func testAnInputOutOfOrderIsSaid() throws {

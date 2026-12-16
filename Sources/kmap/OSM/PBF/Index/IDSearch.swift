@@ -11,10 +11,4 @@ enum IDSearch {
         }
         return low
     }
-
-    @inline(__always)
-    static func index(of id: Int64, in ids: UnsafeBufferPointer<Int64>, within range: Range<Int>) -> Int? {
-        let at = lowerBound(of: id, in: ids, within: range)
-        return at < range.upperBound && ids[at] == id ? at : nil
-    }
 }

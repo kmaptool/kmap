@@ -2,27 +2,30 @@ import Foundation
 
 struct NodeWritePass: OSMSink {
     let wantedParts: OSMParts = .nodes
-    /// For 1 input.
+    /// Without the nodes of earlier inputs. Empty where `repeats` is nil.
     private(set) var buckets: TileBuckets<NodeRun>
-    /// For several inputs, where repeats are dropped 1 by 1.
+    /// Where `repeats` is nil: the repeats are still to be dropped.
     private(set) var singles: [(node: PBFNode, target: TileTarget)] = []
     private(set) var spans: [[UInt16]] = []
 
     private let nodes: NodeAreas
     private let plan: SplitPlan
-    private let isBucketed: Bool
-    private let cursor: IDTableCursor
-    private var planned = 0
+    private let repeats: NodeRepeats?
+    private let places: IDCursor
+    private let planned: IDCursor
     /// For `gatherTiles`, between nodes.
     private var spare: [UInt16] = []
 
-    init(nodes: NodeAreas, plan: SplitPlan, tiles: Int, isBucketed: Bool) {
+    init(nodes: NodeAreas, plan: SplitPlan, tiles: Int, repeats: NodeRepeats?) {
         self.nodes = nodes
         self.plan = plan
-        self.isBucketed = isBucketed
-        cursor = IDTableCursor(nodes.table)
-        buckets = TileBuckets(tiles: isBucketed ? tiles : 0)
+        self.repeats = repeats
+        places = nodes.table.cursor()
+        planned = plan.nodeTiles.cursor()
+        buckets = TileBuckets(tiles: repeats != nil ? tiles : 0)
     }
+
+    private var isBucketed: Bool { repeats != nil }
 
     mutating func begin(_ block: OSMBlock) {
         buckets.clear()
@@ -31,11 +34,9 @@ struct NodeWritePass: OSMSink {
     }
 
     mutating func node(id: Int64, lat: Double, lon: Double, tags: ArraySlice<Int32>, block: OSMBlock) {
-        let value = cursor.value(for: id)
-        // A local: passing `planned` inout would retain the plan's table every node.
-        var at = planned
-        let extra = plan.nodeTiles.isEmpty ? nil : plan.nodeTiles.set(of: id, walking: &at)
-        planned = at
+        if repeats?.isRepeat(id) == true { return }
+        let value = places.index(of: id).map { nodes.table.value(at: $0) }
+        let extra = planned.index(of: id).map { plan.nodeTiles.set(at: $0) }
 
         // Most nodes.
         if extra == nil, let value, AreaNames.isSingle(value) {
