@@ -7,9 +7,7 @@ import Foundation
 import Glibc
 #endif
 
-/// A small HTTP/1.1 server on 127.0.0.1 for the downloader's tests. Each connection gets
-/// 1 answer from `respond` and is closed; an answer may stop part-way through its body,
-/// as a dropped connection does.
+/// An HTTP/1.1 server on 127.0.0.1. Each connection gets 1 reply and is closed.
 final class LoopbackServer: Sendable {
     struct Request {
         let method: String
@@ -23,7 +21,7 @@ final class LoopbackServer: Sendable {
         var status: Int
         var headers: [(String, String)] = []
         var body = Data()
-        /// Body bytes sent before the connection is dropped; nil sends them all.
+        /// The bytes of the body sent before the connection is dropped, or nil for all.
         var cut: Int?
     }
 
@@ -60,7 +58,11 @@ final class LoopbackServer: Sendable {
         let accepting = Thread { [respond] in
             while true {
                 let connection = accept(fd, nil, nil)
-                if connection < 0 { return }
+                if connection < 0 {
+                    // A signal, such as the end of a child process, interrupts the wait.
+                    if errno == EINTR { continue }
+                    return
+                }
                 DispatchQueue.global().async { Self.serve(connection, respond) }
             }
         }
@@ -84,6 +86,7 @@ final class LoopbackServer: Sendable {
         var buffer = [UInt8](repeating: 0, count: 4096)
         while received.range(of: Data("\r\n\r\n".utf8)) == nil {
             let count = recv(connection, &buffer, buffer.count, 0)
+            if count < 0, errno == EINTR { continue }
             if count <= 0 { return }
             received.append(contentsOf: buffer[0..<count])
         }
@@ -111,6 +114,7 @@ final class LoopbackServer: Sendable {
                 #else
                 let count = send(connection, bytes.baseAddress! + sent, bytes.count - sent, 0)
                 #endif
+                if count < 0, errno == EINTR { continue }
                 if count <= 0 { return }
                 sent += count
             }
