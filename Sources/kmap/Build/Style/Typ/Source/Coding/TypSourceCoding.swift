@@ -1,21 +1,20 @@
 import Foundation
 
-/// Reading a text TYP: the tolerant parser that keeps the file verbatim while
-/// indexing its sections.
+/// Reading a text TYP. The file is kept verbatim, its sections indexed.
 extension TypSource {
     static func read(_ url: URL) -> TypSource? {
         guard let text = text(of: url) else { return nil }
         return parse(text)
     }
 
-    /// The line that tells mkgmap a text TYP is UTF-8, as kmap writes its own.
+    /// Declares a text TYP UTF-8 for mkgmap, as in the files of kmap.
     static let codingLine = "; -*- coding: UTF-8 -*-"
 
     /// A text TYP's characters, read as mkgmap reads it: UTF-8 behind a byte-order mark or
     /// a coding line saying so; otherwise UTF-8 where the bytes are, and else the code
     /// page its CodePage line names, as TYPViewer saves.
     static func text(of url: URL) -> String? {
-        // A TYP source is kilobytes; a file of gigabytes named like 1 is not read whole.
+        // A TYP source is kilobytes, so a large file is not read.
         guard FileTools.size(of: url) <= 64 << 20, let data = try? Data(contentsOf: url) else { return nil }
         return decodeText([UInt8](data))
     }
@@ -43,7 +42,7 @@ extension TypSource {
             let named = cleanCharset(raw)
             if named.isEmpty { continue }
             // A name mkgmap would refuse over bytes that are UTF-8 is a slip of the label: the
-            // text is UTF-8, and kmap's copy says so.
+            // text is UTF-8, and the copy kmap writes declares it.
             if !javaReadsCharset(raw), !javaReadsCharset(named), past, let text = String(bytes: bytes, encoding: .utf8)
             {
                 return (text, false)
@@ -59,13 +58,13 @@ extension TypSource {
             return (CodePage.latin1(bytes), past)
         }
         if let text = String(bytes: bytes, encoding: .utf8) { return (text, false) }
-        let named = TextLines.of(CodePage.latin1(bytes)).lazy.compactMap { line -> Int? in
+        let named = TextLines.of(CodePage.latin1(bytes)).firstResult { line -> Int? in
             let parts = line.split(separator: "=", maxSplits: 1)
             guard parts.count == 2, parts[0].trimmingCharacters(in: .whitespaces).lowercased() == "codepage" else {
                 return nil
             }
             return probedPage(stripComment(String(parts[1])))
-        }.first
+        }
         let page = named ?? CodePage.westernEuropean
         return (CodePage.decodeLenient(bytes, codePage: page), past && !CodePage.supported.contains(page))
     }
@@ -100,7 +99,7 @@ extension TypSource {
 
     /// Whether mkgmap's charset probe fails on `text`: failing a coding line in the first 2
     /// lines it takes the first `CodePage=` line for a charset, and a note behind the number,
-    /// or a page of 0, names none Java has. kmap's own copy then says UTF-8 first.
+    /// or a page of 0, names none Java has. The copy kmap writes then declares UTF-8 first.
     static func codePageTripsMkgmap(_ text: String) -> Bool {
         for (number, line) in TextLines.of(text).enumerated() {
             if number < 2, let name = codingName(in: line) { return !javaReadsCharset(name) }
@@ -124,7 +123,7 @@ extension TypSource {
     }
 
     /// Pages any Java reads as `cpN`, which is how mkgmap asks for them. Another may read
-    /// too: it costs only a copy that says UTF-8.
+    /// too: it costs only a copy that declares UTF-8.
     private static let javaPages = Set(
         [437, 737, 775, 850, 852, 855, 857, 858, 862, 866, 874, 65001] + Array(1250...1258)
     )
@@ -182,7 +181,7 @@ extension TypSource {
     ]
 
     /// `text` with its first coding line as mkgmap's probe can take it: the cleaned name,
-    /// or none where even that is no charset Java reads. A copy kept byte for byte says
+    /// or none where even that is no charset Java reads. A copy kept byte for byte declares
     /// no UTF-8 of its own, so the line must read.
     static func mendedCodingLine(_ text: String) -> String {
         var lines = TextLines.keepingTrailingBlank(text)
@@ -226,7 +225,7 @@ extension TypSource {
         var lines = TextLines.keepingTrailingBlank(text)
         let head = lines.prefix(2)
         // The first coding line is the one mkgmap takes.
-        if let first = head.lazy.compactMap(codingName).first, ["utf-8", "utf8"].contains(first) { return text }
+        if let first = head.firstResult(codingName), ["utf-8", "utf8"].contains(first) { return text }
         if let at = head.firstIndex(where: coding) { lines.remove(at: at) }
         return ([codingLine] + lines).joined(separator: text.contains("\r\n") ? "\r\n" : "\n")
     }

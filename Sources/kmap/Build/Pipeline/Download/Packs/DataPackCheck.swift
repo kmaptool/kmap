@@ -1,9 +1,10 @@
 import Foundation
 
-/// As often as Settings says. An unreachable mirror leaves the build the pack it has.
+/// As often as set in Settings. With an unreachable mirror the build keeps the pack it has.
 struct DataPackCheck: BuildStep {
     let context: BuildContext
     let packs: [DataPack]
+    var news: @Sendable (DataPack) async throws -> DataPackNews? = { try await DataPackMirror.news(of: $0) }
 
     func run() async -> [DataPackUpdate] {
         let installed = packs.filter(\.isInstalled)
@@ -16,19 +17,24 @@ struct DataPackCheck: BuildStep {
         var updates: [DataPackUpdate] = []
         var asked: [String: Date] = [:]
         for pack in installed where !Task.isCancelled && !control.isCancelled {
-            guard !cadence.stillGood(checked: settings.settings.dataChecked[pack.id]) else {
+            guard !cadence.stillGood(checked: settings.settings.dataChecked[pack.id.rawValue]) else {
                 log.append("\(pack.what) was checked recently — asking again \(cadence.title)")
                 continue
             }
             board.detail(.preflight, t("checking for newer data"))
-            let news = await pack.newer()
-            asked[pack.id] = Date()
-            guard let news else {
-                log.append("\(pack.what) is current")
-                continue
+            do {
+                if let found = try await news(pack) {
+                    updates.append(DataPackUpdate(pack: pack, news: found))
+                    log.append("\(pack.what): a newer pack was published — \(found.describedShortly)")
+                } else {
+                    log.append("\(pack.what): nothing newer found")
+                }
+            } catch {
+                if Task.isCancelled || control.isCancelled { break }
+                log.append("\(pack.what): server not reached")
             }
-            updates.append(DataPackUpdate(pack: pack, news: news))
-            log.append("\(pack.what): a newer pack was published — \(news.describedShortly)")
+            // Also where the server is down: it would hold up every build.
+            asked[pack.id.rawValue] = Date()
         }
         guard !asked.isEmpty else { return updates }
         settings.update { stored in

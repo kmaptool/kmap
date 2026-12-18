@@ -45,7 +45,7 @@ final class BuildLocksTests: XCTestCase {
         let locks = BuildLocks(context(try scratchFolder(), try scratchFolder()))
         try await locks.take()
         XCTAssertNil(HeldLock(trying: CacheClearing.inUseLock(elevation: false)))
-        XCTAssertNil(HeldLock(trying: Toolchain.inUseLock))
+        XCTAssertNil(HeldLock(trying: ToolSwap.inUseLock))
         locks.release()
     }
 

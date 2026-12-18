@@ -70,20 +70,19 @@ final class SelectionContrastTests: XCTestCase {
 
     /// A tool of each state, so the rows are drawn rather than the probe's wait.
     private func fakeTools() {
-        let states: [ToolStatus.State] = [.ready, .missing, .broken, .ready]
+        let tools: [(ToolID, Bool)] = [(.java, true), (.mkgmap, false), (.sea, true)]
         ctx.useForTesting(
-            tools: states.enumerated().map { at, state in
-                var tool = ToolStatus(
-                    id: "tool-\(at)",
-                    name: "tool \(at)",
+            tools: tools.map { id, isReady in
+                ToolStatus(
+                    id: id,
+                    name: "tool \(id.rawValue)",
                     detail: "used for this",
-                    state: state,
+                    isReady: isReady,
+                    path: isReady ? "/usr/local/bin/tool" : nil,
+                    version: isReady ? "1.0" : nil,
                     installable: true,
-                    isOptional: at == 3
+                    isOptional: id == .sea
                 )
-                tool.path = state == .ready ? "/usr/local/bin/tool" : nil
-                tool.version = state == .ready ? "1.0" : nil
-                return tool
             }
         )
     }

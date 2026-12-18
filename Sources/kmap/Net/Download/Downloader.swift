@@ -9,8 +9,11 @@ import FoundationNetworking
 final class Downloader: Sendable {
     static let lockPrefix = "download-"
 
-    /// Consecutive retries allowed per part. Any byte that arrives resets the count, so
-    /// this bounds a dead connection rather than a slow one.
+    /// Where the settings have no say.
+    static let connections = 4
+
+    /// Retries in a row per part. A byte that arrives resets the count, so a slow connection is not
+    /// given up.
     private static let retriesPerPart = 8
 
     /// Tries of a part answered without its range before the server is taken to ignore them.
@@ -33,7 +36,6 @@ final class Downloader: Sendable {
         session = RangeSession(progress: progress)
     }
 
-    /// Whether `cancel()` has been called.
     var wasCancelled: Bool { session.isCancelled }
 
     /// The file the lock on `destination`'s download is held on. Named with its folder
@@ -45,9 +47,8 @@ final class Downloader: Sendable {
         )
     }
 
-    /// Whether `error` is transient: a 5xx status, or a connection-level `URLError`. A
-    /// 4xx, a checksum failure, a full disk and a cancellation are all final. Asked by
-    /// domain and code: on Linux the error is an NSError that need not cast to URLError.
+    /// A 5xx status, 429, or a connection error of `URLError`. By domain and code: on Linux the
+    /// error is an NSError that may not cast to URLError.
     static func worthRetrying(_ error: Error) -> Bool {
         if case DownloadError.badStatus(let code) = error { return code == 429 || (500...599).contains(code) }
         let found = error as NSError
@@ -73,12 +74,9 @@ final class Downloader: Sendable {
 
     func cancel() { session.cancel() }
 
-    /// Downloads `url` to `destination`, resuming any `.partN` files left by a previous
-    /// run.
-    ///
-    /// - Parameter lockHeld: the caller holds `holdingDownload(of:)` already, for longer
-    ///   than the download: a second hold in 1 process would wait on itself.
-    /// - Returns: The bytes fetched over the network this time.
+    /// Resumes the `.partN` files of a previous run. With `lockHeld` the caller has
+    /// `holdingDownload(of:)` already: a 2nd hold would wait on itself. Returns the bytes fetched
+    /// now.
     @discardableResult
     func download(url: URL, to destination: URL, connections: Int, lockHeld: Bool = false) async throws -> Int64 {
         let lock = lockHeld ? nil : try await holdingDownload(of: destination)
@@ -86,8 +84,7 @@ final class Downloader: Sendable {
         do {
             return try await restartingIfChanged(url: url, to: destination, connections: connections)
         } catch DownloadError.rangesIgnored {
-            // HEAD promised ranges and GET ignored them, so the parts were laid out for
-            // ranges that will not be served: start over on one connection.
+            // GET ignored the ranges that HEAD promised: start over on 1 connection.
             log.warn("server ignored the range request — starting over on one connection")
             let files = PartFiles(destination: destination)
             files.removeParts()
@@ -110,7 +107,9 @@ final class Downloader: Sendable {
         while true {
             if let lock = HeldLock(trying: file) { return lock }
             if !told {
-                log.step("another kmap is downloading \(destination.lastPathComponent) — waiting for it")
+                log.step(
+                    "\(destination.lastPathComponent) is being downloaded by another kmap process — on hold until it ends"
+                )
                 told = true
             }
             if wasCancelled { throw DownloadError.cancelled }
@@ -118,11 +117,8 @@ final class Downloader: Sendable {
         }
     }
 
-    /// Downloads bytes `start..<start + count` of `url`, resuming a part file. The server
-    /// must serve ranges.
-    ///
-    /// - Parameter locking: false where no other kmap writes `destination`, or the caller
-    ///   holds a lock over it.
+    /// Bytes `start..<start + count`, resuming a part file. The server must serve ranges. `locking`
+    /// is false where nobody else writes `destination`.
     func download(url: URL, from start: Int64, count: Int64, to destination: URL, locking: Bool = true) async throws {
         // A range a damaged index names: its end would overflow.
         guard start >= 0, count > 0, start <= Int64.max - count else {
@@ -133,7 +129,7 @@ final class Downloader: Sendable {
         let lock = locking ? try await holdingDownload(of: destination) : nil
         defer { withExtendedLifetime(lock) {} }
         if FileTools.size(of: destination) == count { return }
-        let part = RangeSession.Part(
+        let part = RangeSessionPart(
             index: 0,
             start: start,
             end: start + count - 1,
@@ -193,12 +189,12 @@ final class Downloader: Sendable {
 
         // Contiguous ranges, the last one taking the remainder.
         let chunk = info.size / Int64(partCount)
-        var plan: [RangeSession.Part] = []
+        var plan: [RangeSessionPart] = []
         for i in 0..<partCount {
             let start = Int64(i) * chunk
             let end = (i == partCount - 1) ? info.size - 1 : start + chunk - 1
             plan.append(
-                RangeSession.Part(
+                RangeSessionPart(
                     index: i,
                     start: start,
                     end: end,
@@ -248,18 +244,18 @@ final class Downloader: Sendable {
     }
 
     /// Fetches one part, resuming where it stopped for as long as it makes progress.
-    private func fetch(part: RangeSession.Part, from url: URL, ranged: Bool) async throws {
+    private func fetch(part: RangeSessionPart, from url: URL, ranged: Bool) async throws {
         var failures = 0
-        // A mirror's proxies can differ, 1 ignoring ranges: asked again before every part
-        // is thrown away for it.
+        // Proxies of a mirror may differ, 1 ignoring ranges: asked again before the part is
+        // dropped.
         var ignored = 0
         var fruitless = 0
         while true {
             let before = part.written
             do {
                 try await session.fetch(part, from: url, ranged: ranged)
-                // A clean answer can end short, a proxy capping what it relays: asked again
-                // from there while answers bring bytes. The assembly reports one still short.
+                // A proxy may cut a clean answer short: asked again from there while bytes arrive.
+                // The assembly reports a part still short.
                 guard ranged, part.written < part.length else { return }
                 // Bytes arrived, so both counts start again.
                 if part.written > before {
@@ -284,8 +280,8 @@ final class Downloader: Sendable {
                 // Bytes arrived before the drop, so the count starts again; not without
                 // ranges, where the next try starts over from the top.
                 if ranged, written > before { failures = 0 }
-                // A redirect loop too: a mirror's proxies can disagree, one looping while
-                // the next serves the file.
+                // A redirect loop too: of the proxies of a mirror, 1 may loop and the next serve
+                // the file.
                 let passing = Self.worthRetrying(error) || (error as? URLError)?.code == .httpTooManyRedirects
                 guard failures < Self.retriesPerPart, passing else { throw error }
                 failures += 1

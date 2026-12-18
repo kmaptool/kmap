@@ -12,7 +12,7 @@ final class ScreenKeysTests: XCTestCase {
     override func setUpWithError() throws {
         // `setUp` is nonisolated on Linux.
         try MainActor.assumeIsolated {
-            ctx = AppContext()
+            ctx = AppContext(packs: PackNewsCheck(packs: [], ask: { _ in nil }))
 
             let originals = TypLibrary.originalsDirectory()
             let before = Set(
@@ -458,39 +458,38 @@ final class ScreenKeysTests: XCTestCase {
         _ = screen.handle(.esc, ctx: ctx)
 
         for field in [
-            SettingsScreen.Field.connections, .toolchainUpdates, .heap,
+            SettingsField.connections, .toolchainUpdates, .heap,
             .maxNodes, .keepWork
         ] {
             XCTAssertNotNil(
-                SettingsScreen().dropdown(field, ctx),
+                SettingsValues(screen: SettingsScreen()).dropdown(field, ctx),
                 "\(field) should offer a list"
             )
         }
-        XCTAssertNil(SettingsScreen().dropdown(.output, ctx))
-        XCTAssertNil(SettingsScreen().dropdown(.mkgmapJar, ctx))
+        XCTAssertNil(SettingsValues(screen: SettingsScreen()).dropdown(.output, ctx))
+        XCTAssertNil(SettingsValues(screen: SettingsScreen()).dropdown(.mkgmapJar, ctx))
     }
 
     func testUpdatingSomethingThatIsNotADataPackSaysSo() async {
         let screen = knownToolchain()
-        ctx.useForTesting(packNews: [:])
-        guard let mkgmap = ctx.tools.firstIndex(where: { $0.id == "mkgmap" }) else {
+        guard let mkgmap = ctx.tools.firstIndex(where: { $0.id == .mkgmap }) else {
             return XCTFail("the toolchain list always names mkgmap")
         }
         select(screen, steps: mkgmap)
         _ = screen.handle(.char("u"), ctx: ctx)
-        XCTAssertEqual(screen.messageForTesting, t("%@ is not something kmap updates", "mkgmap"))
+        XCTAssertEqual(screen.installs.message, t("%@ is not something kmap updates", "mkgmap"))
     }
 
     func testUpdatingAPackWithNoNewsFetchesNothing() async throws {
         try installFakeSeaPack()
         let screen = knownToolchain()
-        ctx.useForTesting(packNews: [:])
-        let row = try XCTUnwrap(ctx.tools.firstIndex { $0.id == "sea" })
+        await expectSettled { self.ctx.packs.isDone }
+        let row = try XCTUnwrap(ctx.tools.firstIndex { $0.id == .sea })
         select(screen, steps: row)
         _ = screen.handle(.char("u"), ctx: ctx)
-        XCTAssertTrue(screen.runningForTesting.isEmpty, "nothing to fetch")
+        XCTAssertTrue(screen.installs.queue.running.isEmpty, "nothing to fetch")
         XCTAssertEqual(
-            screen.messageForTesting,
+            screen.installs.message,
             t(
                 "%@ is already the published one",
                 ctx.tools[row].name
@@ -500,17 +499,13 @@ final class ScreenKeysTests: XCTestCase {
 
     func testUpdatingAPackWithNewsStartsTheFetch() async throws {
         try installFakeSeaPack()
-        let screen = knownToolchain()
-        ctx.useForTesting(packNews: [
-            "sea": DataPack.News(
-                size: 343_858_019,
-                lastModified: nil,
-                published: Date()
-            )
-        ])
-        let row = try XCTUnwrap(ctx.tools.firstIndex { $0.id == "sea" })
+        let news = DataPackNews(size: 343_858_019, lastModified: nil, published: Date())
+        ctx = AppContext(packs: PackNewsCheck(ask: { $0.id == .sea ? news : nil }))
+        _ = knownToolchain()
+        await expectSettled { self.ctx.packs.isDone }
+        let row = try XCTUnwrap(ctx.tools.firstIndex { $0.id == .sea })
         // The key itself would fetch 344 MB.
-        XCTAssertEqual(screen.updateAction(for: ctx.tools[row], ctx), .fetch)
+        XCTAssertEqual(ToolUpdateAction(for: ctx.tools[row], ctx), .fetch)
     }
 
     func testChoosingFromTheListSetsTheValue() async {
@@ -518,15 +513,15 @@ final class ScreenKeysTests: XCTestCase {
         let settings = ctx.settings
         addTeardownBlock { @MainActor in settings.update { $0 = stored } }
 
-        settings.update { $0.maxNodesPerTile = SettingsScreen.nodeChoices[0] }
-        let screen = SettingsScreen()
+        settings.update { $0.maxNodesPerTile = SettingsValues.nodeChoices[0] }
+        let screen = SettingsValues(screen: SettingsScreen())
         XCTAssertEqual(
             screen.dropdown(.maxNodes, ctx)?.at,
             0,
             "the list opens on the value in force"
         )
         screen.choose(.maxNodes, at: 3, ctx)
-        XCTAssertEqual(ctx.settings.settings.maxNodesPerTile, SettingsScreen.nodeChoices[3])
+        XCTAssertEqual(ctx.settings.settings.maxNodesPerTile, SettingsValues.nodeChoices[3])
 
         settings.update { $0.toolchainUpdates = .monthly }
         XCTAssertEqual(screen.dropdown(.toolchainUpdates, ctx)?.labels.count, 6)
@@ -548,7 +543,7 @@ final class ScreenKeysTests: XCTestCase {
             "a heap of nothing reads as automatic, with the size it worked out"
         )
         screen.choose(.heap, at: 4, ctx)
-        XCTAssertEqual(ctx.settings.settings.javaHeapGB, SettingsScreen.heapChoices[4])
+        XCTAssertEqual(ctx.settings.settings.javaHeapGB, SettingsValues.heapChoices[4])
 
         screen.choose(.keepWork, at: 1, ctx)
         XCTAssertTrue(ctx.settings.settings.keepWorkFiles)
@@ -912,18 +907,15 @@ final class ScreenKeysTests: XCTestCase {
 
     /// A probe runs every tool for its version, which takes seconds.
     private func knownToolchain() -> ToolchainScreen {
-        func tool(_ id: String, _ name: String) -> ToolStatus {
-            ToolStatus(id: id, name: name, detail: "", state: .ready, installable: true)
+        func tool(_ id: ToolID, _ name: String) -> ToolStatus {
+            ToolStatus(id: id, name: name, detail: "", isReady: true, installable: true)
         }
         ctx.useForTesting(tools: [
-            tool("java", "Java"),
-            tool("mkgmap", "mkgmap"),
-            tool("sea", "coastlines"),
-            tool("bounds", "boundaries")
+            tool(.java, "Java"),
+            tool(.mkgmap, "mkgmap"),
+            tool(.sea, "coastlines"),
+            tool(.bounds, "boundaries")
         ])
-        // Before the first tick, which asks the mirrors: a probe in flight at exit crashes the
-        // process.
-        ctx.useForTesting(packNews: [:])
         let screen = ToolchainScreen()
         screen.tick(ctx)
         return screen

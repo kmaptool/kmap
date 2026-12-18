@@ -6,7 +6,7 @@ final class BuildControl: Sendable {
     var wasCancelled: Bool { state.withLock { $0.cancelled } }
 
     /// Also while kmap is leaving.
-    var isCancelled: Bool { wasCancelled || ChildProcess.isLeaving }
+    var isCancelled: Bool { wasCancelled || RunningTools.shared.isLeaving }
 
     /// For work on its own threads, which task cancellation misses.
     var stopAsked: @Sendable () -> Bool {
@@ -39,9 +39,7 @@ final class BuildControl: Sendable {
     }
 
     func rethrowIfCancelled(_ error: Error) throws {
-        if error is CancellationError || Self.isKilledTool(error) || (error as? URLError)?.code == .cancelled
-            || isCancelled || Task.isCancelled
-        {
+        if error.isStop || (error as? URLError)?.code == .cancelled || isCancelled || Task.isCancelled {
             throw CancellationError()
         }
     }
@@ -65,10 +63,5 @@ final class BuildControl: Sendable {
         let downloader = Downloader(log: log)
         onCancel { downloader.cancel() }
         return downloader
-    }
-
-    private static func isKilledTool(_ error: Error) -> Bool {
-        if case ProcessRunError.cancelled = error { return true }
-        return false
     }
 }

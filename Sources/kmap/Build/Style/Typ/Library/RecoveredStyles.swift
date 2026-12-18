@@ -1,7 +1,7 @@
 import Foundation
 
-/// Saves recovered styles in the library. A style edited there is kept, and the recovered one becomes
-/// a new style.
+/// Saves recovered styles in the library. A style edited there is kept, and the recovered one
+/// becomes a new style.
 struct RecoveredStyles {
     var library = TypLibrary.directory
 
@@ -53,7 +53,7 @@ struct RecoveredStyles {
             let decoded = try? TypBinary.read(original)
         else { return nil }
         let lines = TextLines.of(TypSource.decoding([UInt8](bytes)).text)
-        let origin = lines.lazy.compactMap(TypDecompiler.origin(inHeaderLine:)).first
+        let origin = lines.firstResult(TypDecompiler.origin(inHeaderLine:))
         return TypSource.bytesOfWritten(TypDecompiler.source(decoded, origin: origin), codePage: decoded.codePage)
     }
 

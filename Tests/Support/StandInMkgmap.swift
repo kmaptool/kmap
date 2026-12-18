@@ -4,7 +4,7 @@ import XCTest
 
 @testable import kmap
 
-/// A script in place of Java: it answers as mkgmap does and leaves whole files of the right names.
+/// A script in place of Java: it prints as mkgmap does and leaves whole files of the right names.
 final class StandInMkgmap {
     let folder: URL
     let settings = SettingsStore()
@@ -44,11 +44,11 @@ final class StandInMkgmap {
     private static func patch(_ jar: URL) throws {
         guard Archive.isAvailable, let zip = Platform.which("zip") else { throw XCTSkip("no zip on this machine") }
         let folder = jar.deletingLastPathComponent()
-        let marker = folder.appendingPathComponent(Toolchain.patchMarker)
-        try FileTools.write("patch-version: \(Toolchain.patchVersion)\n", to: marker)
+        let marker = folder.appendingPathComponent(PatchMarker.name)
+        try FileTools.write("patch-version: \(MkgmapPatch.version)\n", to: marker)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: zip)
-        process.arguments = ["-q", jar.path, Toolchain.patchMarker]
+        process.arguments = ["-q", jar.path, PatchMarker.name]
         process.currentDirectoryURL = folder
         try process.run()
         process.waitUntilExit()
@@ -80,7 +80,7 @@ final class StandInMkgmap {
         echo "$PHASE $*" >> "$D/runs"
         [ -f "$D/on-$PHASE" ] && . "$D/on-$PHASE"
         case $PHASE in
-            probe) echo 'mkgmap-r4924'; [ -n "$RECORD" ] && echo trial > "$RECORD" ;;
+            probe) echo 'Mkgmap version 4924'; [ -n "$RECORD" ] && echo trial > "$RECORD" ;;
             assemble) echo cache > "$CACHE" ;;
             compile)
                 while read -r key value; do

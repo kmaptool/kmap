@@ -82,8 +82,7 @@ enum POSIXConsole: ConsoleBackend {
         }
     }
 
-    /// Waits with `poll` rather than relying on the driver's `VTIME`, which some drivers
-    /// ignore and block until a key arrives.
+    /// `poll`, as some drivers ignore `VTIME` and block until a key arrives.
     static func waitForInput(milliseconds: Int32) -> Readiness {
         var descriptor = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
         guard poll(&descriptor, 1, milliseconds) > 0 else { return .nothingYet }
@@ -97,14 +96,13 @@ enum POSIXConsole: ConsoleBackend {
 
     static func onInterrupt(_ handler: @escaping () -> Void) {
         interrupted = handler
-        // Taken on a queue rather than in the handler, so the tools a build runs can be
-        // stopped first: in groups of their own, a closed terminal's hang-up misses them.
-        // The screen is kept until they are gone, so no frame lands on the shell's.
+        // On a queue, not in the handler, so that the tools of a build are stopped first: in groups
+        // of their own, they miss the hang-up. The screen is kept until they end.
         for number in [SIGINT, SIGTERM, SIGHUP] {
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
             source.setEventHandler {
-                ChildProcess.leave()
+                ProgramEnd.clear()
                 POSIXConsole.interrupted?()
                 _exit(128 + number)
             }
@@ -112,9 +110,8 @@ enum POSIXConsole: ConsoleBackend {
             leavingSources.append(source)
         }
         signal(SIGPIPE, SIG_IGN)
-        // On a fatal signal the terminal is restored, then the signal is re-raised under
-        // the action it had before, the runtime's own crash report where there is one, so
-        // the reason is printed on the screen the user sees again.
+        // A fatal signal restores the terminal and is raised again under its previous action, as
+        // the crash report of the runtime, so that the reason is on the visible screen.
         let crashing: @convention(c) (Int32) -> Void = { sig in
             POSIXConsole.interrupted?()
             if sig >= 0, sig < POSIXConsole.signalCount {
@@ -135,11 +132,9 @@ enum POSIXConsole: ConsoleBackend {
         }
     }
 
-    /// Held here because a C function pointer cannot capture anything. Set once, before
-    /// the handlers that call it are installed, and called from them: no lock, as above.
+    /// A C function pointer captures nothing. Set once, before the handlers: no lock, as above.
     nonisolated(unsafe) private static var interrupted: (() -> Void)?
-    /// The actions the fatal signals had before kmap's, by number: put back before the
-    /// signal is raised again.
+    /// The previous actions of the fatal signals, by number.
     private static let signalCount = 32
     nonisolated(unsafe) private static let previousActions: UnsafeMutablePointer<sigaction> = {
         let actions = UnsafeMutablePointer<sigaction>.allocate(capacity: signalCount)

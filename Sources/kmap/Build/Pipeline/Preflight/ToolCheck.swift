@@ -3,23 +3,39 @@ import Foundation
 struct ToolCheck: BuildStep {
     let context: BuildContext
 
+    private var reason: String {
+        let patch = PatchedJar.state(of: MkgmapPatch.jar)
+        if patch.isPresent, !patch.isCurrent { return "is from an older kmap" }
+        return patch.isTooNew(for: toolchain.findJava()?.major)
+            ? "is built for a newer Java than this one" : "does not run"
+    }
+
     /// Also renews a stale mkgmap patch.
     func run() async throws {
-        guard toolchain.findJava() != nil else { throw BuildError.noJava }
-        guard toolchain.findMkgmap() != nil else { throw BuildError.noMkgmap }
-        if toolchain.patchIsStale {
+        guard let java = toolchain.findJava() else { throw BuildError.noJava }
+        guard let mkgmap = toolchain.findMkgmap() else { throw BuildError.noMkgmap }
+        warnOfSettings(java, mkgmap)
+        guard toolchain.patchIsStale else { return }
+        if PatchRenewal.shared.failure == nil {
             board.detail(.preflight, t("rebuilding the mkgmap patch"))
-            let older = Toolchain.patchState(of: Toolchain.patchedMkgmapURL).version < Toolchain.patchVersion
-            log.step(
-                older
-                    ? "the mkgmap patch is from an older kmap, rebuilding it"
-                    : "the mkgmap patch is built for a newer Java than this one, rebuilding it"
+            log.step("the mkgmap patch \(reason), rebuilding it")
+        }
+        if await PatchRenewal.shared.run(toolchain, log: log) {
+            log.ok("the mkgmap patch is rebuilt")
+        } else {
+            log.warn("building without the patch, as with the stock mkgmap")
+        }
+    }
+
+    private func warnOfSettings(_ java: JavaRuntime, _ mkgmap: MkgmapJar) {
+        let named = toolchain.javaSearch.configured
+        if !named.isEmpty, named != java.path {
+            log.warn("java in the settings, \(named), does not work - using \(java.path)")
+        }
+        if let jar = toolchain.mkgmapSearch.configured, jar != mkgmap.url {
+            log.warn(
+                "mkgmap.jar in the settings, \(Paths.display(jar)), does not work - using \(Paths.display(mkgmap.url))"
             )
-            if await toolchain.renewStalePatch(log: log) {
-                log.ok("the mkgmap patch is rebuilt")
-            } else {
-                log.warn("building without the patch, as with the stock mkgmap")
-            }
         }
     }
 }

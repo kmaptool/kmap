@@ -68,4 +68,59 @@ final class OutputPlacementTests: XCTestCase {
             ["p1.img", "p2.img", "fresh-1.img"]
         )
     }
+
+    private func placement(_ unfinished: UnfinishedFiles = UnfinishedFiles()) -> OutputPlacement {
+        OutputPlacement(
+            context: PipelineFixture.context(),
+            unfinished: unfinished,
+            isSameDisk: { _, _ in false }
+        )
+    }
+
+    func testAMapIsCopiedToAnotherDiskAndItsSourceRemoved() throws {
+        let folder = try scratchFolder()
+        let (fresh, output) = (folder.appendingPathComponent("fresh.img"), folder.appendingPathComponent("map.img"))
+        try FileTools.write("map", to: fresh)
+        _ = try placement().place([(fresh, output)])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["map.img"])
+        XCTAssertEqual(try String(contentsOf: output, encoding: .utf8), "map")
+    }
+
+    func testAFailedCopyLeavesNothingAndKeepsTheSources() throws {
+        let folder = try scratchFolder()
+        let fresh = folder.appendingPathComponent("fresh.img")
+        try FileTools.write("map", to: fresh)
+        let gone = folder.appendingPathComponent("gone.img")
+        let outputs = ["p1.img", "p2.img"].map { folder.appendingPathComponent($0) }
+        XCTAssertThrowsError(try placement().place([(fresh, outputs[0]), (gone, outputs[1])]))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["fresh.img"])
+    }
+
+    func testACopyTheProgramEndsUnderIsNotMade() throws {
+        let folder = try scratchFolder()
+        let fresh = folder.appendingPathComponent("fresh.img")
+        try FileTools.write("map", to: fresh)
+        let unfinished = UnfinishedFiles()
+        unfinished.removeAll()
+        XCTAssertThrowsError(
+            try placement(unfinished).place([(fresh, folder.appendingPathComponent("map.img"))])
+        ) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["fresh.img"])
+    }
+
+    #if !os(Windows)
+    /// On the same disk a map of any size is moved, not copied.
+    func testAMapIsMovedWithinADisk() throws {
+        let folder = try scratchFolder()
+        let (fresh, output) = (folder.appendingPathComponent("fresh.img"), folder.appendingPathComponent("map.img"))
+        try FileTools.write("map", to: fresh)
+        func number(_ file: URL) throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: file.path)[.systemFileNumber] as? Int
+        }
+        let before = try number(fresh)
+        _ = try OutputPlacement(context: PipelineFixture.context()).place([(fresh, output)])
+        XCTAssertEqual(try number(output), before)
+        XCTAssertFalse(FileTools.exists(fresh))
+    }
+    #endif
 }

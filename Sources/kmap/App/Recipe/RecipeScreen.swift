@@ -132,7 +132,7 @@ final class RecipeScreen: Screen {
         }
         // A new install has no Java and no mkgmap: they are offered, and then the build.
         guard ctx.toolchain.canBuild else {
-            let missing = Toolchain.missingRequirements(in: ctx.tools)
+            let missing = ToolStatus.missing(in: ctx.tools)
             guard !missing.isEmpty else {
                 form.message = t("the toolchain is incomplete — open Toolchain to finish setting it up")
                 return .none

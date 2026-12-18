@@ -150,7 +150,7 @@ final class DownloaderTests: XCTestCase {
     func testAPartKnowsItsLengthAndReadsItsProgressOffTheDisk() throws {
         // The file is the record: nothing else counts what a part has fetched.
         let url = directory.appendingPathComponent("region.osm.pbf.part2")
-        let part = RangeSession.Part(index: 2, start: 100, end: 199, url: url)
+        let part = RangeSessionPart(index: 2, start: 100, end: 199, url: url)
         XCTAssertEqual(part.length, 100, "both ends are inside the range")
         XCTAssertEqual(part.written, 0, "no file yet")
         try FileTools.write(Data(count: 40), to: url)
@@ -163,7 +163,7 @@ final class DownloaderTests: XCTestCase {
         XCTAssertFalse(session.isCancelled)
         session.cancel()
         XCTAssertTrue(session.isCancelled)
-        let part = RangeSession.Part(
+        let part = RangeSessionPart(
             index: 0,
             start: 0,
             end: 9,

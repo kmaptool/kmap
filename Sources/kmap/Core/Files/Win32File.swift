@@ -2,44 +2,26 @@
 import Foundation
 import WinSDK
 
-/// Files on Windows through the Win32 API itself, where the error codes are the system's
-/// own and a handle can be held from the first byte to the rename.
-///
-/// Two things Windows does that the Unixes do not: any process may open a file so that
-/// nobody else can replace, rename or delete it, and the programs watching the file
-/// system do exactly that to a fresh file for a moment. So the temporary file behind an
-/// atomic write is opened once, shared with nobody, written and renamed on that one
-/// handle; and a rename, a move or a delete that the system refuses because the file is
-/// held is tried again through `FileRetry`.
+/// Files by the Win32 API, with the error codes of the system. Any process may lock a file against
+/// replacing, renaming and deleting, and scanners do so to a new file for a moment. So an atomic
+/// write keeps 1 unshared handle to the rename, and a refused change is tried again.
 enum Win32File {
-    struct Failure: Error, CustomStringConvertible, LocalizedError {
-        let operation: String
-        let path: String
-        let code: DWORD
-
-        var description: String { "\(operation) \(path): Windows error \(code)" }
-        var errorDescription: String? { description }
-    }
-
     /// Bytes handed to one `WriteFile`; the call takes a 32-bit count.
     private static let writeChunk = 1 << 30
 
     // MARK: What passes
 
-    /// The codes that say another process holds the file, which passes: held so that it
-    /// may not be shared, held so that it may not be deleted, locked in part, or mapped
-    /// into memory.
+    /// Another process has the file for a moment: unshared, undeletable, locked in part or mapped.
     static func isTransient(_ code: DWORD) -> Bool {
         code == DWORD(ERROR_SHARING_VIOLATION) || code == DWORD(ERROR_ACCESS_DENIED)
             || code == DWORD(ERROR_LOCK_VIOLATION) || code == DWORD(ERROR_USER_MAPPED_FILE)
     }
 
     static func isTransient(_ error: Error) -> Bool {
-        (error as? Failure).map { isTransient($0.code) } ?? false
+        (error as? Win32FileFailure).map { isTransient($0.code) } ?? false
     }
 
-    /// The same question of an error Foundation raised: it keeps the system's code in
-    /// the underlying error, whatever domain it files it under.
+    /// For an error of Foundation, which keeps the code of the system in the underlying error.
     static func foundationErrorIsTransient(_ error: Error) -> Bool {
         if isTransient(error) { return true }
         let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
@@ -69,7 +51,7 @@ enum Win32File {
             )
         }
         guard let handle, handle != INVALID_HANDLE_VALUE else {
-            throw Failure(operation: "create", path: temporary, code: GetLastError())
+            throw Win32FileFailure(operation: "create", path: temporary, code: GetLastError())
         }
         var landed = false
         defer {
@@ -91,16 +73,15 @@ enum Win32File {
                 let chunk = DWORD(min(writeChunk, bytes.count - written))
                 var wrote: DWORD = 0
                 guard WriteFile(handle, base.advanced(by: written), chunk, &wrote, nil), wrote > 0 else {
-                    throw Failure(operation: "write", path: path, code: GetLastError())
+                    throw Win32FileFailure(operation: "write", path: path, code: GetLastError())
                 }
                 written += Int(wrote)
             }
         }
     }
 
-    /// Renames the open file to `path`, replacing what is there. POSIX semantics first,
-    /// which replaces even a file someone has open for reading; the classic rename where
-    /// the volume knows no better, which is an SD card.
+    /// Replaces what is at `path`. POSIX semantics first, which replace even a file open for
+    /// reading; the classic rename where the volume has none, as on an SD card.
     private static func rename(_ handle: HANDLE, to path: String) throws {
         let name = Array(path.utf16)
         let nameBytes = name.count * MemoryLayout<WCHAR>.size
@@ -126,12 +107,12 @@ enum Win32File {
                 code == DWORD(ERROR_NOT_SUPPORTED) || code == DWORD(ERROR_INVALID_PARAMETER)
                     || code == DWORD(ERROR_FILE_SYSTEM_LIMITATION)
             else {
-                throw Failure(operation: "replace", path: path, code: code)
+                throw Win32FileFailure(operation: "replace", path: path, code: code)
             }
             info.pointee.Flags = 0
             info.pointee.ReplaceIfExists = 1
             guard SetFileInformationByHandle(handle, FileRenameInfo, info, DWORD(size)) else {
-                throw Failure(operation: "replace", path: path, code: GetLastError())
+                throw Win32FileFailure(operation: "replace", path: path, code: GetLastError())
             }
         }
     }
@@ -184,18 +165,15 @@ enum Win32File {
 
     // MARK: Moving
 
-    /// Moves a file or a directory, as `FileManager.moveItem` does: it fails where the
-    /// destination exists. A file crosses volumes by copying, which `MoveFileExW` does
-    /// itself; a directory it refuses to, answering ERROR_ACCESS_DENIED rather than a code
-    /// that says why, so a directory bound for another volume is copied and then removed
-    /// here before `MoveFileExW` is asked at all.
+    /// As `FileManager.moveItem`: fails where the destination exists. `MoveFileExW` copies a file
+    /// to another volume but refuses a directory with ERROR_ACCESS_DENIED, so a directory is copied
+    /// and removed here.
     static func move(_ source: URL, to destination: URL) throws {
         let from = source.nativePath
         let to = destination.nativePath
         if isDirectory(from), volume(of: from) != volume(of: destination.deletingLastPathComponent().nativePath) {
             try copyTree(from, to: to)
-            // The copy is whole and is the move; a source that will not all go is left
-            // behind, rather than the move failed and the half-emptied source copied again.
+            // The copy is the move. What remains of the source is left, not copied again.
             try? removeTree(from)
             return
         }
@@ -205,20 +183,22 @@ enum Win32File {
                     MoveFileExW(wideFrom, wideTo, DWORD(MOVEFILE_COPY_ALLOWED))
                 }
             }
-            guard moved else { throw Failure(operation: "move", path: to, code: GetLastError()) }
+            guard moved else { throw Win32FileFailure(operation: "move", path: to, code: GetLastError()) }
         }
     }
 
     /// Renames within one volume: no copy, so a directory bound elsewhere fails.
-    static func rename(_ source: URL, to destination: URL) throws {
+    /// - Parameter waiting: try again while another process holds it.
+    static func rename(_ source: URL, to destination: URL, waiting: Bool = true) throws {
         let from = source.nativePath
         let to = destination.nativePath
-        try FileRetry.attempt(isTransient: isTransient) {
+        func rename() throws {
             let moved = from.withCString(encodedAs: UTF16.self) { wideFrom in
                 to.withCString(encodedAs: UTF16.self) { wideTo in MoveFileExW(wideFrom, wideTo, 0) }
             }
-            guard moved else { throw Failure(operation: "rename", path: to, code: GetLastError()) }
+            guard moved else { throw Win32FileFailure(operation: "rename", path: to, code: GetLastError()) }
         }
+        if waiting { try FileRetry.attempt(isTransient: isTransient, rename) } else { try rename() }
     }
 
     private static func isDirectory(_ path: String) -> Bool {
@@ -247,7 +227,7 @@ enum Win32File {
             let copied = from.withCString(encodedAs: UTF16.self) { wideFrom in
                 to.withCString(encodedAs: UTF16.self) { wideTo in CopyFileW(wideFrom, wideTo, true) }
             }
-            guard copied else { throw Failure(operation: "copy", path: to, code: GetLastError()) }
+            guard copied else { throw Win32FileFailure(operation: "copy", path: to, code: GetLastError()) }
         }
     }
 
@@ -255,7 +235,7 @@ enum Win32File {
     /// takes the partial copy away again.
     private static func copyTree(_ from: String, to: String) throws {
         let made = to.withCString(encodedAs: UTF16.self) { CreateDirectoryW($0, nil) }
-        guard made else { throw Failure(operation: "copy", path: to, code: GetLastError()) }
+        guard made else { throw Win32FileFailure(operation: "copy", path: to, code: GetLastError()) }
         do {
             for entry in entries(in: from) {
                 let landing = to + "\\" + entry.name
@@ -266,7 +246,7 @@ enum Win32File {
                 let copied = entry.path.withCString(encodedAs: UTF16.self) { wideFrom in
                     landing.withCString(encodedAs: UTF16.self) { wideTo in CopyFileW(wideFrom, wideTo, true) }
                 }
-                guard copied else { throw Failure(operation: "copy", path: landing, code: GetLastError()) }
+                guard copied else { throw Win32FileFailure(operation: "copy", path: landing, code: GetLastError()) }
             }
         } catch {
             try? removeTree(to)
@@ -282,23 +262,41 @@ enum Win32File {
         try removeTree(url.nativePath)
     }
 
-    private static func removeTree(_ path: String) throws {
+    /// With 1 wait for all of those held open, not 1 each.
+    static func remove(_ urls: [URL]) {
+        var left = urls
+        try? FileRetry.attempt(isTransient: isTransient) {
+            var refusal: Error?
+            left = left.filter { url in
+                do { try removeTree(url.nativePath, waiting: false) } catch {
+                    guard isTransient(error) else { return false }
+                    refusal = error
+                    return true
+                }
+                return false
+            }
+            if let refusal { throw refusal }
+        }
+    }
+
+    private static func removeTree(_ path: String, waiting: Bool = true) throws {
         let attributes = path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
         guard attributes != INVALID_FILE_ATTRIBUTES else {
-            throw Failure(operation: "remove", path: path, code: GetLastError())
+            throw Win32FileFailure(operation: "remove", path: path, code: GetLastError())
         }
         let isDirectory = attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
         let isLink = attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0
         if isDirectory && !isLink {
-            for entry in entries(in: path) { try removeTree(entry.path) }
+            for entry in entries(in: path) { try removeTree(entry.path, waiting: waiting) }
         }
         if attributes & DWORD(FILE_ATTRIBUTE_READONLY) != 0 { _ = clearReadOnly(path) }
-        try FileRetry.attempt(isTransient: isTransient) {
+        func remove() throws {
             let removed = path.withCString(encodedAs: UTF16.self) {
                 isDirectory ? RemoveDirectoryW($0) : DeleteFileW($0)
             }
-            guard removed else { throw Failure(operation: "remove", path: path, code: GetLastError()) }
+            guard removed else { throw Win32FileFailure(operation: "remove", path: path, code: GetLastError()) }
         }
+        if waiting { try FileRetry.attempt(isTransient: isTransient, remove) } else { try remove() }
     }
 
     // MARK: Walking

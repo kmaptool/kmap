@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Which of the four machines this is.
-///
-/// Detection answers from the compiler, so each platform can only check its own case.
-/// Everything the answer decides is passed a platform instead and is tested anywhere.
+/// Detection is fixed at compile time, so each platform checks only its own case.
 final class PlatformTests: XCTestCase {
     #if !canImport(Darwin) && !os(Windows)
     func testTheVariableWslSetsForEveryShellIsEnough() {
@@ -62,8 +59,7 @@ final class PlatformTests: XCTestCase {
 
     #if os(Windows)
     func testWindowsIsWindowsAndNotTheLinuxThatMightBeUnderIt() {
-        // `cmd.exe` started from a WSL session inherits WSL's variables and is still
-        // Windows.
+        // `cmd.exe` started from WSL inherits its variables and is Windows.
         XCTAssertEqual(
             Platform.detect(
                 environment: ["WSL_DISTRO_NAME": "Ubuntu"],
@@ -75,13 +71,17 @@ final class PlatformTests: XCTestCase {
     #endif
 
     func testOnlyWindowsSpellsPathsTheWindowsWay() {
-        // Under WSL the desktop is Windows, but the paths this process opens are
-        // Linux's.
+        // Under WSL the desktop is of Windows, the paths of this process of Linux.
         XCTAssertTrue(Platform.windows.usesWindowsPaths)
         XCTAssertFalse(Platform.wsl.usesWindowsPaths)
         XCTAssertFalse(Platform.linux.usesWindowsPaths)
         XCTAssertFalse(Platform.macOS.usesWindowsPaths)
         XCTAssertTrue(Platform.wsl.isWSL)
         XCTAssertFalse(Platform.windows.isWSL)
+    }
+
+    func testAListOfPathsIsSeparatedAsJavaSeparatesIt() {
+        XCTAssertEqual([Platform.macOS, .linux, .wsl].map(\.listSeparator), [":", ":", ":"])
+        XCTAssertEqual(Platform.windows.listSeparator, ";")
     }
 }

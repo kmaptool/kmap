@@ -4,8 +4,8 @@ import Foundation
 import WinSDK
 #endif
 
-/// Ctrl+C, SIGTERM and a closed terminal cancel the work; a second Ctrl+C leaves at once. On
-/// Windows a closed console ends kmap at once.
+/// Ctrl+C, SIGTERM and a closed terminal cancel the work; a 2nd Ctrl+C ends kmap at
+/// once, see `ProgramEnd`. On Windows the system ends it with a closed console.
 enum Interrupts {
     private static let state = Locked<(action: (@Sendable () -> Void)?, asked: Bool)>((nil, false))
 
@@ -21,7 +21,7 @@ enum Interrupts {
             return (state.action, state.asked)
         }
         if again, forcing {
-            ChildProcess.leave(grace: 0)
+            ProgramEnd.clear(grace: 0)
             ConsoleCodePage.restoreFound()
             exit(CLIExit.cancelled)
         }

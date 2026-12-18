@@ -3,7 +3,7 @@ import XCTest
 @testable import kmap
 
 final class DataPackStageTests: XCTestCase {
-    private let news = DataPack.News(size: 10, lastModified: nil, published: nil)
+    private let news = DataPackNews(size: 10, lastModified: nil, published: nil)
 
     private var folder: URL!
 
@@ -71,7 +71,7 @@ final class DataPackStageTests: XCTestCase {
     private func pack(at url: String = "https://kmap.invalid/pack.zip", bytes: Int? = nil) throws -> DataPack {
         let file = folder.appendingPathComponent("pack.zip")
         if let bytes { try Data(count: bytes).write(to: file) }
-        return DataPack(id: "test", url: try XCTUnwrap(URL(string: url)), file: file, what: "test pack")
+        return DataPack(id: .sea, url: try XCTUnwrap(URL(string: url)), file: file, what: "test pack", withoutIt: "")
     }
 
     /// - Returns: the stage as the board has it after.

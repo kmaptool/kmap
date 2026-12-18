@@ -18,21 +18,25 @@ final class BlobStream {
     /// An unfinished file is not to pass for whole.
     private let partial: URL
     private let file: BlobFile
+    private let unfinished: UnfinishedFiles
     private let queue: DispatchQueue
     private let inFlight = DispatchGroup()
     private var tickets = 0
     private var isFinished = false
 
-    init(to url: URL) throws {
+    init(to url: URL, unfinished: UnfinishedFiles = .shared) throws {
         try FileTools.refuseFolder(at: url)
         self.url = url
         partial = Self.aside(url, "partial")
         file = try BlobFile(partial)
+        self.unfinished = unfinished
+        unfinished.add(partial)
         queue = DispatchQueue(label: "kmap.pbf.\(url.lastPathComponent)")
     }
 
     /// Waits, as a batch may be writing to the file.
     deinit {
+        defer { unfinished.forget(partial) }
         guard !landed else { return }
         inFlight.wait()
         try? file.close()
@@ -68,6 +72,7 @@ final class BlobStream {
         queue.sync { file.flush() }
         if let failure { throw failure }
         try file.close()
+        guard unfinished.forget(partial) else { throw CancellationError() }
         try FileTools.replace(url, with: partial) { Self.aside($0, "old") }
         landed = true
     }

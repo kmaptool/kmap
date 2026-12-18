@@ -18,7 +18,7 @@ final class BuildLocks: BuildStep {
         held.withLock { $0 = [work, output] }
         // Taken only while an install swaps a tool or a cache is cleared.
         for lock in [
-            Toolchain.inUseLock, CacheClearing.inUseLock(elevation: false), CacheClearing.inUseLock(elevation: true)
+            ToolSwap.inUseLock, CacheClearing.inUseLock(elevation: false), CacheClearing.inUseLock(elevation: true)
         ] {
             if let free = HeldLock(trying: lock, shared: true) {
                 held.withLock { $0.append(free) }

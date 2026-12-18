@@ -30,7 +30,7 @@ enum Strings {
         "%d to install": "установить: %d",
         "did not finish": "не завершилось",
         "try again": "повторить",
-        "kmap needs a couple of things first": "сначала kmap нужно кое-что доустановить",
+        "some tools are not installed yet": "не все инструменты установлены",
         "A map is compiled by mkgmap, which is a Java program, so both have to be on this machine. kmap fetches them into %@ and changes nothing else.":
             "Карту собирает mkgmap — программа на Java, поэтому нужны обе. kmap скачает их в %@ и больше ничего на машине не изменит.",
         "something is still missing": "чего-то всё ещё не хватает",
@@ -42,16 +42,16 @@ enum Strings {
         "checking the download": "проверка загруженного файла",
         "unpacking": "распаковка",
         "Java ready — %@": "Java готова — %@",
-        "removing the Java kmap installed": "удаление Java, установленной kmap",
-        "kmap installed no Java of its own": "kmap не устанавливал свою Java",
-        "removed": "удалено",
         "no Java build is published for this kind of machine":
             "для этой платформы сборки Java не публикуются",
         "Adoptium listed no Java %d build for this machine":
             "Adoptium не предлагает сборку Java %d для этой машины",
         "the download does not match its published checksum (expected %1$@, got %2$@)":
             "загруженный файл не сходится с опубликованной контрольной суммой (ожидалось %1$@, получено %2$@)",
-        "the downloaded archive holds no java": "в загруженном архиве нет java",
+        "the java in the downloaded archive does not run on this machine":
+            "java из загруженного архива не запускается на этой машине",
+        "tar not found — it is needed to unpack the downloaded JDK":
+            "не найден tar — он нужен для распаковки загруженного JDK",
         "%@ is already installed": "%@ уже установлен",
         "%@ is back as it was imported": "%@ вернулся к тому, что было при импорте",
         "%@ is a folder — name a file in it": "%@ — это папка, нужно указать файл в ней",
@@ -250,13 +250,19 @@ enum Strings {
         "the reassignment sheet %@ cannot be read": "лист переназначений %@ не удалось прочитать",
         "%@ is not kmap's work: if an earlier kmap left it, remove it; otherwise pick another work folder":
             "%@ не похожа на рабочую папку kmap: если её оставил прежний kmap, удалите её, иначе выберите другую рабочую папку",
+        "java from the settings does not work — not used": "java из настроек не работает — не используется",
+        "mkgmap.jar from the settings does not work — not used": "mkgmap.jar из настроек не работает — не используется",
         "mkgmap is being installed or rebuilt — wait for it to end":
             "mkgmap сейчас устанавливается или пересобирается — дождитесь окончания",
         "%@ is not a full path — start it at the root or with ~": "%@ — не полный путь: начните его с корня или с ~",
-        "another kmap is installing Java — wait for it to end":
-            "другой kmap уже устанавливает Java — дождитесь окончания",
-        "builds go on with %1$@, which is as new": "сборки продолжатся на %1$@: она не старее удалённой",
-        "builds go on with %1$@, which you named": "сборки продолжатся на %1$@: её указали вы",
+        "Java is being installed by another kmap process — wait for it to end":
+            "Java уже устанавливается другим процессом kmap — дождитесь окончания",
+        "rebuild failed: %@ — next attempt at the next start, or Enter here":
+            "пересборка не удалась: %@ — повтор при следующем запуске или по Enter",
+        "builds use mkgmap.jar from the settings — clear that path to use the patch":
+            "сборки используют mkgmap.jar из настроек — для патча очистите этот путь",
+        "builds go on with %1$@, which is as new": "сборки по-прежнему используют %1$@ — она не старее установленной",
+        "builds go on with %1$@, which you named": "сборки по-прежнему используют %1$@ — её указали вы",
         "a build or a patch rebuild is using these tools — try again once it ends":
             "эти инструменты заняты сборкой или пересборкой патча — повторите, когда она закончится",
         "the output folder %@ is not writable — choose another in Settings or with --out":
@@ -391,11 +397,13 @@ enum Strings {
             "патч от прежней версии — kmap пересоберёт его сам при запуске или сборке",
         "the answer to the Java lookup is not Adoptium's list — a proxy or a network page in the way?":
             "ответ на поиск Java — не список Adoptium: мешает прокси или страница сети?",
+        "does not run — kmap rebuilds it at the next start or build":
+            "не запускается — kmap пересоберёт его сам при запуске или сборке",
         "built for a newer Java — kmap rebuilds it at the next start or build":
             "собран под более новую Java — kmap пересоберёт его сам при запуске или сборке",
         "rebuilding the mkgmap patch": "пересборка патча mkgmap",
-        "kmap is rebuilding the patch on its own — a moment":
-            "kmap пересобирает патч — подождите немного",
+        "the patch is being rebuilt — wait a moment":
+            "патч пересобирается — подождите немного",
         "and %d more": "и ещё %d",
         "applied (v%d)": "применён (v%d)",
         "apply": "применить",
@@ -528,7 +536,7 @@ enum Strings {
             "переведён на %1$@ вместе с профилями, которые его используют (%2$d) — строки снова как в стиле",
         "kmap cannot open its lock files in %@, so it cannot tell whether a build writes there":
             "kmap не может открыть свои файлы блокировок в %@, поэтому не может определить, пишет ли туда сборка",
-        "kmap is checking the patch — a moment": "kmap проверяет патч — подождите немного",
+        "the patch is being checked — wait a moment": "патч проверяется — подождите немного",
         "that is the type it has already": "этот тип уже назначен",
         "the extracts kmap holds around this map do not cover what it draws (%@)":
             "имеющиеся у kmap выгрузки вокруг этой карты не покрывают всё, что она рисует (%@)",
@@ -536,12 +544,12 @@ enum Strings {
             "Будут удалены тайлы рельефа (%@). Сборка загрузит их снова, это может занять часы.",
         "%@ of downloaded extracts will be deleted. A build downloads them again.":
             "Будут удалены загруженные выгрузки (%@). Сборка загрузит их снова.",
-        "mkgmap knows no code page %d — pick another for this map or its profile":
-            "mkgmap не поддерживает кодовую страницу %d — выберите другую для карты или её профиля",
+        "code page %d is not supported by mkgmap — choose another for the map or its profile":
+            "кодовая страница %d не поддерживается mkgmap — выберите другую для карты или её профиля",
         "no elevation source called %@ — pick another for this map or its profile":
             "источника рельефа %@ нет — выберите другой для карты или её профиля",
-        "%@ is not the file kmap knows (SHA-256 %@) — refused":
-            "%@ — не тот файл, который знает kmap (SHA-256 %@), отклонён",
+        "%@ does not match the expected checksum (SHA-256 %@) — rejected":
+            "%@ не совпадает с ожидаемой контрольной суммой (SHA-256 %@) — отклонён",
         "the patch is built for mkgmap r%@ only, and this mkgmap is r%@":
             "патч собирается только для mkgmap r%@, а здесь r%@",
         "%@ is not UTF-8 text, so it is left as it is": "%@ — не текст в UTF-8, файл оставлен как есть",
@@ -732,13 +740,13 @@ enum Strings {
             "%@: %d скрываемых объектов по %d ключам",
         "install %@ with this machine's package manager": "установите %@ пакетным менеджером этой машины",
         "download %@ from %@": "скачайте %@ с %@",
-        "no package manager kmap knows was found — install %@ by hand":
-            "не нашёлся ни один известный kmap пакетный менеджер — установите %@ вручную",
-        "%1$@ has no name for %2$@ that kmap knows": "kmap не знает, как %2$@ называется в %1$@",
-        "this needs a root password, which kmap cannot ask for from here. Run:  %@":
-            "нужен пароль root, а спросить его отсюда kmap не может. Выполните:  %@",
+        "no supported package manager found — install %@ by hand":
+            "поддерживаемый пакетный менеджер не найден — установите %@ вручную",
+        "no %1$@ package listed for %2$@": "для %2$@ нет названия пакета в %1$@",
+        "a root password is required and cannot be entered here. Run:  %@":
+            "нужен пароль root, ввести его здесь нельзя. Выполните:  %@",
         "installing %1$@ with %2$@": "установка %1$@ через %2$@",
-        "%@ is not where it said it was": "%@ не найден там, где только что был",
+        "%@ is no longer at the path where it was found": "%@ больше нет по пути, найденному ранее",
         "kmap can install this": "kmap может установить это сам",
         "installing %@": "установка %@",
         "joins ends within %d m that block a route": "сшивает концы ближе %d м там, где без этого нет маршрута",
@@ -748,9 +756,9 @@ enum Strings {
         "kept until you change it · applies to the map and to the custom POI file":
             "хранится, пока не поменяете · действует и на карту, и на файл своих POI",
         "labels: %@": "подписи: %@",
-        "leave empty and kmap finds it on its own": "оставьте пустым — kmap найдёт его сам",
-        "experimental — hides the seams between tiles and decides what covers what":
-            "экспериментальный — убирает швы между тайлами и задаёт, что чем перекрывается",
+        "leave empty to locate it automatically": "оставьте пустым — путь определится автоматически",
+        "experimental — removes tile seams and sets the order of overlapping areas":
+            "экспериментальный — убирает швы тайлов и задаёт порядок наложения площадей",
         "nothing was imported": "ничего не импортировано",
         "only a style in your library can be copied": "копировать можно только стиль из своей библиотеки",
         "only a style in your library can be restored": "восстановить можно только стиль из своей библиотеки",
@@ -760,8 +768,10 @@ enum Strings {
         "restore": "вернуть",
         "restore the original": "вернуть оригинал",
         "take an icon from a file": "взять иконку из файла",
+        "the patched mkgmap does not run": "пропатченный mkgmap не запускается",
         "the patched mkgmap is not there": "mkgmap с патчем не установлен",
         "removing the patched mkgmap": "удаление патча mkgmap",
+        "removed": "удалено",
         "removed — builds will use the stock mkgmap":
             "удалён — сборка будет использовать обычный mkgmap",
         "library": "библиотека",
@@ -838,13 +848,13 @@ enum Strings {
         "not a type this kind of element can take": "этот тип недопустим для элементов этого вида",
         "not downloadable": "не скачивается",
         "not found": "не найден",
+        "installed, not used": "установлен, не используется",
         "not installed": "не установлен",
         "not styled by this TYP — the device draws its own": "этот TYP его не оформляет — прибор рисует своё",
         "note": "заметка",
         "nothing": "ничего",
         "nothing found — press ⇥ and type a path instead": "ничего не нашлось — нажмите ⇥ и введите путь",
         "nothing here — the rule set has not been unpacked yet": "здесь пусто — набор правил ещё не распакован",
-        "nothing known about \"%@\"": "про «%@» ничего не известно",
         "nothing left to install": "устанавливать больше нечего",
         "nothing matches \"%@\"": "ничего не нашлось по «%@»",
         "nothing matches — press ⇥ to type a code instead": "ничего не нашлось — нажмите ⇥ и введите код",

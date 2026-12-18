@@ -2,8 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// What a screen says after a key (a refusal, a question, a failed save) is drawn on
-/// ordinary terminal sizes, not left under a full list.
+/// A message after a key, as a refusal, a question or a failed save, is visible on usual terminal
+/// sizes.
 @MainActor
 final class MessagesStayVisibleTests: XCTestCase {
     private var ctx: AppContext!
@@ -11,7 +11,7 @@ final class MessagesStayVisibleTests: XCTestCase {
 
     override func setUpWithError() throws {
         try MainActor.assumeIsolated {
-            ctx = AppContext()
+            ctx = AppContext(packs: PackNewsCheck(packs: [], ask: { _ in nil }))
             let library = try TypLibrary.adopt(
                 source: TypFixture.source,
                 named: "zz-visible-\(UUID().uuidString.prefix(8))"
@@ -25,7 +25,7 @@ final class MessagesStayVisibleTests: XCTestCase {
         for (width, height) in [(80, 24), (80, 26), (110, 40)] {
             let screen = SettingsScreen()
             _ = drawn(screen, width, height)
-            let fields = SettingsScreen.Field.allCases
+            let fields = SettingsField.allCases
             for _ in 0..<(fields.firstIndex(of: .work) ?? 0) { _ = screen.handle(.down, ctx: ctx) }
             _ = screen.handle(.enter, ctx: ctx)
             for _ in 0..<300 { _ = screen.handle(.backspace, ctx: ctx) }
@@ -38,12 +38,12 @@ final class MessagesStayVisibleTests: XCTestCase {
     /// A question whose key is not on screen must not be live: it is drawn, whole.
     func testTheToolchainsQuestionIsDrawnWhole() async {
         var tools: [ToolStatus] = []
-        for id in ["java", "mkgmap", "mkgmap-patch", "sea", "bounds", "unzip"] {
+        for id in [ToolID.java, .mkgmap, .patch, .sea, .bounds, .unzip] {
             var tool = ToolStatus(
                 id: id,
-                name: id,
+                name: id.rawValue,
                 detail: "used for this",
-                state: .ready,
+                isReady: true,
                 installable: true,
                 isOptional: false
             )
@@ -51,7 +51,6 @@ final class MessagesStayVisibleTests: XCTestCase {
             tools.append(tool)
         }
         ctx.useForTesting(tools: tools)
-        ctx.useForTesting(packNews: [:])
         for height in 20...44 {
             for width in [80, 110, 140] {
                 let screen = ToolchainScreen()

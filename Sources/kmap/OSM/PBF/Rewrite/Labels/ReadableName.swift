@@ -27,7 +27,7 @@ enum ReadableName {
     ) -> (at: Int, value: String)? {
         // mkgmap has no empty tags.
         func place(of key: String) -> Int? { tags.firstIndex { $0.0 == key && !$0.1.isEmpty } }
-        let named = order.lazy.compactMap(place).first
+        let named = order.firstResult(place)
         guard let at = named ?? tags.firstIndex(where: { order.contains($0.0) }),
             tags[at].1.isEmpty || !reads(tags[at].1, codePage: codePage)
         else { return nil }

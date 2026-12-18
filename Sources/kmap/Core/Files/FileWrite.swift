@@ -1,14 +1,10 @@
 import Foundation
 
-/// Writing, moving and removing files, the one way kmap does each.
-///
-/// On the Unixes these are Foundation's own calls. On Windows they go through the Win32
-/// API in `Win32File`: Foundation's atomic write there closes the finished temporary file
-/// and opens it again to rename it, and in that gap a scanner can take the file and the
-/// rename fails as a permission error. `Win32File` keeps one handle from creation to
-/// rename, and tries again the operations another process can still block.
+/// Writing, moving and removing files, the only way in kmap. On Windows through `Win32File`: the
+/// atomic write of Foundation closes the temporary file and opens it again to rename it, and a
+/// scanner may take the file in between.
 extension FileTools {
-    /// Writes atomically: the file is either the old contents or the new, never half.
+    /// Atomic: the old contents or the new, never half.
     static func write(_ data: Data, to url: URL) throws {
         #if os(Windows)
         try Win32File.writeAtomically(data, to: url)
@@ -17,7 +13,7 @@ extension FileTools {
         #endif
     }
 
-    /// The same for text, as UTF-8.
+    /// As UTF-8.
     static func write(_ text: String, to url: URL) throws {
         try write(Data(text.utf8), to: url)
     }
@@ -33,9 +29,10 @@ extension FileTools {
 
     /// Renames within one volume, never copying: fails where `destination` is on another
     /// volume or already there, a dangling link included.
-    static func rename(_ source: URL, to destination: URL) throws {
+    /// - Parameter waiting: on Windows, try again while another process holds it.
+    static func rename(_ source: URL, to destination: URL, waiting: Bool = true) throws {
         #if os(Windows)
-        try Win32File.rename(source, to: destination)
+        try Win32File.rename(source, to: destination, waiting: waiting)
         #elseif canImport(Darwin)
         guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
@@ -50,7 +47,7 @@ extension FileTools {
         #endif
     }
 
-    /// Whether 2 existing paths are on one volume; false where either cannot be asked.
+    /// Whether 2 existing paths are on 1 volume. False where unknown.
     static func sameVolume(_ a: URL, _ b: URL) -> Bool {
         #if os(Windows)
         guard let one = Win32File.volume(of: a.nativePath), let other = Win32File.volume(of: b.nativePath)
@@ -64,15 +61,13 @@ extension FileTools {
         #endif
     }
 
-    /// Puts `fresh` in the place of `destination`, the earlier one set aside until the new
-    /// one is in and put back if it is not.
+    /// `destination` is set aside until `fresh` is in place, and put back on a failure.
     static func replace(_ destination: URL, with fresh: URL, aside: (URL) -> URL = setAside) throws {
         try replace([(destination, fresh)], aside: aside)
     }
 
-    /// Puts each fresh one in its destination's place, all or none: the earlier ones are
-    /// set aside until every new one is in, and all put back if one is not.
-    /// A file does not replace a folder: the files in it would be removed.
+    /// All or none: the old ones are set aside until every new one is in place, and put back on a
+    /// failure. A file does not replace a folder, which would remove the files in it.
     static func replace(_ pairs: [(destination: URL, fresh: URL)], aside: (URL) -> URL = setAside) throws {
         for pair in pairs where !isDirectory(pair.fresh) { try refuseFolder(at: pair.destination) }
         #if !os(Windows)
@@ -113,8 +108,8 @@ extension FileTools {
         url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".old")
     }
 
-    /// Settles what a killed `replace` left in a folder: an earlier one with nothing in
-    /// its place goes back, and one whose successor arrived goes.
+    /// Settles what a killed `replace` left: an old file without a new one goes back, one with a
+    /// new one is removed.
     static func settleSetAside(in folder: URL) {
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         for name in entries where name.hasSuffix(".old") {
@@ -124,10 +119,9 @@ extension FileTools {
         }
     }
 
-    /// Opens a file for streaming writes, creating it if it is not there: positioned at
-    /// the end when `appending`, and emptied otherwise, so nothing of an older file stays
-    /// behind what is written. The one write that cannot be atomic: a download part, a
-    /// join of parts, a log. On Windows a file a scanner holds is tried again.
+    /// For writes that cannot be atomic: a download part, a join of parts, a log. Made where
+    /// missing, at the end with `appending` and emptied otherwise. On Windows a file held by a
+    /// scanner is tried again.
     static func openForWriting(_ url: URL, appending: Bool = true) throws -> FileHandle {
         func open() throws -> FileHandle {
             if !FileManager.default.fileExists(atPath: url.path) {
@@ -164,9 +158,17 @@ extension FileTools {
         #endif
     }
 
-    /// Removes what may or may not be there, and says nothing either way.
+    /// Ignores errors.
     static func removeIfPresent(_ url: URL) {
         try? remove(url)
+    }
+
+    static func removeIfPresent(_ urls: [URL]) {
+        #if os(Windows)
+        Win32File.remove(urls)
+        #else
+        for url in urls { removeIfPresent(url) }
+        #endif
     }
 
     /// Empties a directory without removing the directory itself.

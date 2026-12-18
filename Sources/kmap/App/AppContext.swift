@@ -14,10 +14,11 @@ final class AppContext {
     let toolchain: Toolchain
     let styles = StyleCatalog()
     let index = RegionIndex()
+    let packs: PackNewsCheck
 
     var frame: Int = 0
     var indexState: RegionIndexState = .idle
-    /// Whether the last load reached Geofabrik, rather than falling back on the copy kept.
+    /// Whether the last load reached Geofabrik, not the cached copy.
     private(set) var indexFetched = false
     private var refreshAfterLoad = false
 
@@ -25,9 +26,6 @@ final class AppContext {
     private(set) var tools: [ToolStatus] = []
     private(set) var toolsProbed = false
     private(set) var overview = StorageOverview()
-    /// By pack id. Empty until the toolchain screen asks.
-    private(set) var packNews: [String: DataPack.News] = [:]
-    private(set) var packsChecked = false
     /// No install runs while an older patch is rebuilt.
     private(set) var renewingPatch = false
     private(set) var checkingPatch = false
@@ -41,13 +39,11 @@ final class AppContext {
     private var probeAgain = false
     private var countingOverview = false
     private var countAgain = false
-    private var askingPacks = false
     /// Set by the tests: the list is theirs, and no probe replaces it.
     private var toolsFrozen = false
-    /// No mirror is asked, and nothing overwrites the news.
-    private var packsFrozen = false
 
-    init() {
+    init(packs: PackNewsCheck? = nil) {
+        self.packs = packs ?? PackNewsCheck()
         let settings = SettingsStore()
         let toolchain = Toolchain(settings: settings)
         self.settings = settings
@@ -59,7 +55,7 @@ final class AppContext {
 
     func refreshTools(force: Bool = false) {
         guard !toolsFrozen else { return }
-        // The running probe read the folders before the change, so a forced ask is kept.
+        // The running probe may predate the change, so a forced one runs after it.
         if probing { probeAgain = probeAgain || force; return }
         if toolsProbed && !force { return }
         probing = true
@@ -87,56 +83,26 @@ final class AppContext {
         checkingPatch = true
         let toolchain = self.toolchain
         Task.detached(priority: .utility) { [weak self] in
-            // The check asks Java, which takes a moment.
+            // The check runs Java.
             let stale = toolchain.patchIsStale
             await MainActor.run { [weak self] in
                 self?.checkingPatch = false
                 self?.renewingPatch = stale
             }
             guard stale else { return }
-            let renewed = await toolchain.renewStalePatch(log: Log())
+            await PatchRenewal.shared.run(toolchain, log: Log())
             await MainActor.run { [weak self] in
                 self?.renewingPatch = false
-                if renewed { self?.refreshTools(force: true) }
+                self?.refreshTools(force: true)
             }
         }
     }
 
-    /// Not on the schedule of the builds, which can be `never`: opening the screen is the asking.
-    func refreshPackNews(force: Bool = false) {
-        guard !packsFrozen, !askingPacks else { return }
-        if packsChecked && !force { return }
-        askingPacks = true
-        Task.detached(priority: .utility) { [weak self] in
-            let found = await withTaskGroup(of: (String, DataPack.News?).self) { group in
-                for pack in DataPack.all where pack.isInstalled {
-                    group.addTask { (pack.id, await pack.newer()) }
-                }
-                var out: [String: DataPack.News] = [:]
-                for await (id, news) in group { out[id] = news }
-                return out.compactMapValues { $0 }
-            }
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.packNews = found
-                self.packsChecked = true
-                self.askingPacks = false
-            }
-        }
-    }
-
-    /// No probe replaces it: what the machine has installed says nothing about the screen.
+    /// No probe replaces it.
     func useForTesting(tools: [ToolStatus]) {
         self.tools = tools
         toolsProbed = true
         toolsFrozen = true
-    }
-
-    /// No mirror is asked: an answer after the end of a test has crashed the process.
-    func useForTesting(packNews: [String: DataPack.News]) {
-        self.packNews = packNews
-        packsChecked = true
-        packsFrozen = true
     }
 
     // MARK: The machine and the caches
@@ -146,7 +112,7 @@ final class AppContext {
         lastLoadFrame = frame
         let (sample, ticks) = MachineLoad.read(since: loadTicks)
         loadTicks = ticks
-        // A reading with no rate yet keeps the previous CPU figure rather than showing 0.
+        // A reading without a rate yet keeps the previous CPU figure, not 0.
         load = MachineLoad(
             cpu: sample.cpu ?? load.cpu,
             usedMemory: sample.usedMemory,
@@ -156,7 +122,7 @@ final class AppContext {
 
     func refreshOverview(force: Bool = false) {
         guard force || frame - lastOverviewFrame > AppContext.overviewEvery else { return }
-        // 1 walk at a time, on a slow folder above all; a forced one runs when it lands.
+        // 1 walk at a time. A forced one runs after the current one.
         if countingOverview { countAgain = countAgain || force; return }
         countingOverview = true
         lastOverviewFrame = frame
@@ -190,7 +156,7 @@ final class AppContext {
     /// A failed load stays failed until `force`, as screens call this every frame.
     func loadIndexIfNeeded(force: Bool = false) {
         if case .loading = indexState {
-            // Asked to refresh while the start's load runs: done once that one lands.
+            // A forced load during the first one runs after it.
             if force { refreshAfterLoad = true }
             return
         }

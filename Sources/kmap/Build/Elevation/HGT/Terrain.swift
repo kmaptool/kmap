@@ -1,14 +1,11 @@
 import Foundation
 
-/// The ground, read straight off the .hgt tiles of the build's elevation sources.
-///
-/// The posts are 30 m apart while the gaps this is asked about are metres, so it serves
-/// only as a backstop against a drop big enough to swallow a path; the tags decide the rest.
+/// The ground from the .hgt tiles of the build. The posts are 30 m apart and the gaps are metres,
+/// so it only catches a drop large enough for a path to vanish in. The tags decide the rest.
 final class Terrain {
-    /// Asked in order: a tile is read from the first directory holding it.
+    /// A tile is read from the first directory that has it.
     private let directories: [URL]
-    /// Posts along a tile's side: 3601 at 1 arc-second, 1201 at 3. A tile is read by the
-    /// grid its length names.
+    /// Posts along a side: 3601 at 1 arc-second, 1201 at 3. The length of a file gives its grid.
     private static let sides = [3601, 1201]
     /// SRTM marks a void with -32768; nothing that low is a reading.
     private static let voidBelow: Int16 = -32000
@@ -31,8 +28,7 @@ final class Terrain {
         self.init(directories: [directory])
     }
 
-    /// The ground at the point, between its 4 posts: the nearest post alone would read a
-    /// slope as a step wherever a gap straddles the halfway line between 2 posts.
+    /// Interpolated between the 4 posts: the nearest post alone would turn a slope into a step.
     func elevation(_ lat: Double, _ lon: Double) -> Double? {
         let south = Int(lat.rounded(.down)), west = Int(lon.rounded(.down))
         for southEdge in [south, lat == Double(south) ? south - 1 : south] {
@@ -56,8 +52,8 @@ final class Terrain {
             let raw = Int16(bitPattern: UInt16(data[at]) << 8 | UInt16(data[at + 1]))
             return raw <= Terrain.voidBelow ? nil : Double(raw)
         }
-        // Only the posts that weigh anything are asked for: a point on a post is that
-        // post, and a tile cut short still answers for the posts it holds.
+        // Only the posts with a weight are read: a point on a post is that post, and a short tile
+        // gives the posts it has.
         var sum = 0.0
         for (r, c, weight) in [
             (row, column, (1 - fx) * (1 - fy)), (row, column + 1, fx * (1 - fy)),
@@ -71,8 +67,7 @@ final class Terrain {
 
     /// The reading nearest the point, and the side of the tile it came from.
     private func post(_ lat: Double, _ lon: Double) -> (height: Double, side: Int)? {
-        // Tiles share their edges, so a point exactly on a degree line belongs to either.
-        // The northern tile is asked first; the one below answers when it is absent.
+        // A point on a degree line is in 2 tiles. The northern one is tried first.
         let south = Int(lat.rounded(.down)), west = Int(lon.rounded(.down))
         for southEdge in [south, lat == Double(south) ? south - 1 : south] {
             for westEdge in [west, lon == Double(west) ? west - 1 : west] {
@@ -93,7 +88,7 @@ final class Terrain {
         return value <= Terrain.voidBelow ? nil : (Double(value), size)
     }
 
-    /// Steepest gradient in degrees around the point, a post of the tile's own grid away.
+    /// The steepest gradient in degrees, over 1 post of the grid of the tile.
     func slope(_ lat: Double, _ lon: Double) -> Double? {
         guard let (_, side) = post(lat, lon), let here = elevation(lat, lon) else { return nil }
         let step = 1.0 / Double(side - 1)
@@ -112,18 +107,17 @@ final class Terrain {
         return atan(worst) * 180 / .pi
     }
 
-    /// The tile from the first directory holding it. A file of neither length is a 1
-    /// arc-second tile cut short and answers for the posts it holds.
+    /// From the first directory that has it. A file of another length is a short 1 arc-second tile.
     private func tile(_ south: Int, _ west: Int) -> Tile? {
         let key = Int32(south * 1000 + west)
         if let cached = tiles[key] { return cached }
         let name = HGTName.of(lat: south, lon: west) + ".hgt"
-        let found = directories.lazy.compactMap { directory -> Tile? in
+        let found = directories.firstResult { directory -> Tile? in
             guard let data = try? Data(contentsOf: directory.appendingPathComponent(name), options: .alwaysMapped)
             else { return nil }
             let side = Terrain.sides.first { data.count == $0 * $0 * 2 } ?? Terrain.sides[0]
             return Tile(data: data, side: side)
-        }.first
+        }
         tiles[key] = found
         return found
     }

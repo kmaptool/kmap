@@ -82,7 +82,7 @@ enum BuildError: Error, LocalizedError {
                 BuildRecipe.spacedSigns
             )
         case .unknownCodePage(let page):
-            return t("mkgmap knows no code page %d — pick another for this map or its profile", page)
+            return t("code page %d is not supported by mkgmap — choose another for the map or its profile", page)
         case .unknownElevationSource(let ids):
             return t("no elevation source called %@ — pick another for this map or its profile", ids)
         case .outputInUse(let folder):

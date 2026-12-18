@@ -1,12 +1,11 @@
 import Foundation
 
-/// Top-level controller: owns the terminal, the navigation stack, and the render loop.
-/// Main-actor isolated, so screen state is only ever touched from one thread.
+/// The terminal, the stack of screens and the render loop. On the main actor, so that the screens
+/// have 1 thread.
 @MainActor
 final class App {
-    /// The most keys one frame takes: a held arrow repeats faster than frames are drawn,
-    /// and one key a frame leaves the list moving after the key is up. A long paste still
-    /// redraws in between.
+    /// A held arrow repeats faster than frames are drawn, and with 1 key per frame the list would
+    /// move on after the key is up.
     static let keysPerFrame = 32
     /// Below this the screen is not drawn at all.
     static let leastSize = (w: 20, h: 6)
@@ -45,13 +44,13 @@ final class App {
             ctx.frame += 1
 
             if terminal.inputHasEnded { exitWithoutATerminal() }
-            // The wait for a key paces the loop; yield so background work can run.
+            // The wait for a key paces the loop. The yield lets background work run.
             await Task.yield()
         }
     }
 
-    /// One key, and whatever else is already decoded, up to a frame's worth. A screen
-    /// change ends the run so the eye sees it.
+    /// A key, and those decoded already, up to `keysPerFrame`. A change of screen ends the run, so
+    /// that it is seen.
     private func takeKeys(for active: Screen) {
         guard let key = terminal.readKey() else { return }
         apply(active.handle(key, ctx: ctx))
@@ -64,7 +63,7 @@ final class App {
         }
     }
 
-    /// With no input left the loop would spin, so the interface exits instead.
+    /// Without input the loop would spin.
     private func exitWithoutATerminal() -> Never {
         running = false
         terminal.stop()
@@ -73,7 +72,7 @@ final class App {
                 + " it from one, or use the command line — `kmap --help`"
                 + " lists what it can do without a screen."
         )
-        ChildProcess.leave()
+        ProgramEnd.clear()
         exit(1)
     }
 

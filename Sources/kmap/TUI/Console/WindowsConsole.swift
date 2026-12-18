@@ -105,7 +105,8 @@ enum WindowsConsole: ConsoleBackend {
         SetCurrentConsoleFontEx(output, false, &font)
     }
 
-    /// Only for a window that became smaller: one enlarged by the user stays. The buffer only grows.
+    /// Only for a window that became smaller: one enlarged by the user stays. The buffer only
+    /// grows.
     private static func restoreShape() {
         guard let output, let want = lentShape else { return }
         lentShape = nil
@@ -172,9 +173,9 @@ enum WindowsConsole: ConsoleBackend {
         // Every control event: ^C, ^Break, close, logoff, shutdown.
         let trampoline: @convention(c) (DWORD) -> WindowsBool = { _ in
             WindowsConsole.interrupted?()
-            // ^Break and a closed window end the process here. Its tools are stopped first, or mkgmap
-            // would continue to write into the work folder.
-            ChildProcess.leave(grace: 0)
+            // ^Break and a closed window end the process here, and mkgmap would still write into
+            // the work folder.
+            ProgramEnd.clear(grace: 0)
             ExitProcess(UINT(CLIExit.cancelled))
         }
         SetConsoleCtrlHandler(trampoline, true)

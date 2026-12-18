@@ -27,6 +27,7 @@ final class LoopbackServer: Sendable {
 
     let port: UInt16
     private let listener: Int32
+    private let isStopped = Locked(false)
 
     init(respond: @escaping @Sendable (Request) -> Reply) throws {
         #if canImport(Glibc)
@@ -71,7 +72,14 @@ final class LoopbackServer: Sendable {
 
     func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(port)\(path)")! }
 
+    /// Once: the number may belong to another file by the 2nd call.
     func stop() {
+        guard
+            isStopped.withLock({ was in
+                defer { was = true }
+                return !was
+            })
+        else { return }
         shutdown(listener, Int32(SHUT_RDWR))
         close(listener)
     }

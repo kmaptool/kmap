@@ -26,7 +26,7 @@ struct DataPackStage: BuildStep {
                 without.append("\(pack.what): " + t("not downloaded"))
                 log.warn("could not download \(pack.what) - \(failure). Building without it: \(pack.withoutIt)")
             } else {
-                done.append("\(pack.what) · \(Fmt.bytes(FileTools.size(of: pack.file)))")
+                done.append("\(pack.what) · \(Fmt.bytes(FileTools.size(of: pack.target)))")
             }
         }
         for update in updates {
@@ -41,8 +41,8 @@ struct DataPackStage: BuildStep {
         board.set(.dataUpdate, .done, (done + without).joined(separator: " · "))
     }
 
-    /// A cancel is thrown; any other failure returns as part of a sentence.
-    private func failure(of pack: DataPack, _ news: DataPack.News?) async throws -> String? {
+    /// A cancel is thrown, any other failure returned as a phrase.
+    private func failure(of pack: DataPack, _ news: DataPackNews?) async throws -> String? {
         do {
             try control.stopIfCancelled()
             try await fetch(pack, news)
@@ -55,7 +55,7 @@ struct DataPackStage: BuildStep {
     }
 
     /// Nil `news` is a first fetch.
-    private func fetch(_ pack: DataPack, _ news: DataPack.News?) async throws {
+    private func fetch(_ pack: DataPack, _ news: DataPackNews?) async throws {
         if let news {
             log.step("updating \(pack.what) — \(Fmt.bytes(news.size))")
         } else {
@@ -78,11 +78,8 @@ struct DataPackStage: BuildStep {
         }
         defer { monitor.cancel() }
 
-        try await pack.fetch(
-            using: downloader,
-            connections: recipe.downloadConnections,
-            lastModified: news?.lastModified
-        )
-        log.ok("\(pack.what) \(news == nil ? "installed" : "updated") — \(Fmt.bytes(FileTools.size(of: pack.file)))")
+        try await DataPackFetch(pack: pack, downloader: downloader, connections: recipe.downloadConnections)
+            .run(lastModified: news?.lastModified)
+        log.ok("\(pack.what) \(news == nil ? "installed" : "updated") — \(Fmt.bytes(FileTools.size(of: pack.target)))")
     }
 }

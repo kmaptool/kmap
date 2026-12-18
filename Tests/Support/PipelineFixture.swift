@@ -22,8 +22,11 @@ enum PipelineFixture {
         _ change: (inout BuildRecipe) -> Void = { _ in }
     ) -> BuildContext { context(recipe(workRoot: workRoot, regions: regions, change)) }
 
-    static func context(_ recipe: BuildRecipe, log: Log = Log()) -> BuildContext {
-        let settings = SettingsStore()
+    static func context(
+        _ recipe: BuildRecipe,
+        settings: SettingsStore = SettingsStore(),
+        log: Log = Log()
+    ) -> BuildContext {
         return BuildContext(recipe: recipe, settings: settings, toolchain: Toolchain(settings: settings), log: log)
     }
 

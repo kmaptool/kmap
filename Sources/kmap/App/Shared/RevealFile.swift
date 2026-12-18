@@ -10,9 +10,9 @@ enum Reveal {
         process.executableURL = URL(fileURLWithPath: command.executable)
         process.arguments = command.arguments
         // Not the raw-mode terminal: a file manager reading it would take kmap's keys.
-        process.standardInput = ChildProcess.emptyInput
-        process.standardOutput = ChildProcess.discardedOutput
-        process.standardError = ChildProcess.discardedOutput
+        process.standardInput = ChildStreams.empty
+        process.standardOutput = ChildStreams.discarded
+        process.standardError = ChildStreams.discarded
         return (try? process.run()) != nil
     }
 }

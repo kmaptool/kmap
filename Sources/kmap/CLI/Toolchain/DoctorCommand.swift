@@ -1,4 +1,4 @@
-/// `kmap doctor`. Exits 1 while a required tool is missing.
+/// Exits with 1 while a required tool is missing.
 struct DoctorCommand: CLICommand {
     let arguments: [String]
 

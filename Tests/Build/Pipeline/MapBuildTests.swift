@@ -70,7 +70,9 @@ final class MapBuildTests: WholeBuildTestCase {
             return failure
         }
         try await eventually("the wait for the lock") {
-            build.log.snapshot().contains { $0.text.hasPrefix("another kmap is downloading") }
+            build.log.snapshot().contains {
+                $0.text.hasSuffix("is being downloaded by another kmap process — on hold until it ends")
+            }
         }
         build.control.cancel()
         try await eventually("the end of the elevation", within: 10) { ended.opened != nil }

@@ -114,4 +114,18 @@ final class BlobStreamTests: PBFTestCase {
         try stream.finish()
         XCTAssertLessThan(FileTools.size(of: path()), 1_000)
     }
+
+    /// The end of the program removes the file of a stream under way, not a finished one.
+    func testOnlyAnUnfinishedFileIsRemovedAtTheEnd() throws {
+        let (during, after) = (UnfinishedFiles(), UnfinishedFiles())
+        let cut = try BlobStream(to: folder.appendingPathComponent("cut.pbf"), unfinished: during)
+        XCTAssertEqual(try names().count, 1)
+        during.removeAll()
+        XCTAssertEqual(try names(), [])
+        let whole = try BlobStream(to: folder.appendingPathComponent("whole.pbf"), unfinished: after)
+        try whole.finish()
+        after.removeAll()
+        XCTAssertEqual(try names(), ["whole.pbf"])
+        withExtendedLifetime(cut) {}
+    }
 }

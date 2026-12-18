@@ -208,7 +208,7 @@ enum FileTools {
         let ns = error as NSError
         if ns.domain == NSCocoaErrorDomain, ns.code == CocoaError.fileWriteOutOfSpace.rawValue { return true }
         #if os(Windows)
-        if let failure = error as? Win32File.Failure,
+        if let failure = error as? Win32FileFailure,
             failure.code == DWORD(ERROR_DISK_FULL) || failure.code == DWORD(ERROR_HANDLE_DISK_FULL)
         {
             return true

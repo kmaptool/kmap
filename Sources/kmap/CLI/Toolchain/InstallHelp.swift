@@ -8,11 +8,11 @@ enum InstallHelp {
           344 MB download and one is 2.5 GB — so they are only fetched by name.
 
         tools
-        \(Toolchain.installableIDs.map { "  " + $0 }.joined(separator: "\n"))
+        \(ToolID.allCases.map { "  " + $0.rawValue }.joined(separator: "\n"))
 
           java and unzip are packages of the system package manager. Where it requires
           a root password, the command is printed instead. Without a package manager a
-          JDK is downloaded into ~/.kmap/tools.
+          JDK is downloaded into \(Paths.display(Paths.tools)).
 
         options
           --download                  for java: fetch that JDK even where the package

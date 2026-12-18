@@ -5,7 +5,6 @@ struct DoctorAnswer {
     let settings: Settings
 
     func give() -> Int32 {
-        // The names are translated, so no fixed width fits.
         let column = tools.map(\.name.count).max() ?? 0
         for tool in tools {
             let mark = tool.isReady ? "ok     " : "MISSING"
@@ -25,7 +24,7 @@ struct DoctorAnswer {
             "tools": .array(
                 tools.map { tool in
                     [
-                        "id": .string(tool.id), "name": .string(tool.name),
+                        "id": .string(tool.id.rawValue), "name": .string(tool.name),
                         "ready": .bool(tool.isReady), "installable": .bool(tool.installable),
                         "optional": .bool(tool.isOptional),
                         "version": .of(tool.version), "note": .of(tool.note),

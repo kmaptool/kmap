@@ -1,13 +1,11 @@
 import Foundation
 
-/// The host platform, and the behaviour that differs by it.
-///
-/// WSL is separate from plain Linux because its file dialog, file manager and removable
-/// media are the Windows ones, reached through translated paths.
+/// The host platform. WSL is apart from Linux: its file dialog, file manager and removable media
+/// are those of Windows.
 enum Platform: Equatable {
     case macOS
     case linux
-    /// Linux running inside Windows Subsystem for Linux.
+    /// Linux in Windows Subsystem for Linux.
     case wsl
     /// Windows, with no Linux under it.
     case windows
@@ -27,8 +25,8 @@ enum Platform: Equatable {
         if environment["WSL_DISTRO_NAME"] != nil || environment["WSL_INTEROP"] != nil {
             return .wsl
         }
-        // A kernel built by Microsoft names itself in its release string; catches a
-        // process started outside a login shell, where the variables are absent.
+        // A kernel by Microsoft names itself in its release. For a process started without a login
+        // shell, which lacks the variables.
         if let release = osRelease()?.lowercased(),
             release.contains("microsoft") || release.contains("wsl")
         {
@@ -47,4 +45,7 @@ enum Platform: Equatable {
     /// Whether paths are spelled the Windows way: drive letters, backslashes, and a
     /// semicolon-separated search path.
     var usesWindowsPaths: Bool { self == .windows }
+
+    /// Between the folders of PATH, and the entries of a Java classpath.
+    var listSeparator: String { usesWindowsPaths ? ";" : ":" }
 }

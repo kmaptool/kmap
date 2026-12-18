@@ -47,7 +47,7 @@ struct BuildCommand: CLICommand {
     private func build(_ recipe: BuildRecipe, store: SettingsStore) async -> Int32 {
         let toolchain = Toolchain(settings: store)
         guard toolchain.canBuild else {
-            let missing = Toolchain.missingRequirements(in: toolchain.status()).map(\.id)
+            let missing = ToolStatus.missing(in: toolchain.status()).map(\.id.rawValue)
             return CLIOutput.refuse("\(missing.joined(separator: " and ")) missing — run: kmap install")
         }
         let pipeline = BuildPipeline(
@@ -56,7 +56,7 @@ struct BuildCommand: CLICommand {
             toolchain: toolchain,
             showing: CLIOutput.showing
         )
-        // Watched before the first tool can start.
+        // Watched before the pipeline starts a tool.
         let watch = InterruptWatch { pipeline.cancel() }
         defer { watch.stop() }
         pipeline.start()
