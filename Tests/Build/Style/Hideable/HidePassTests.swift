@@ -29,6 +29,15 @@ final class HidePassTests: RuleTestCase {
         XCTAssertTrue(warnings.contains { $0.contains("no-such-feature") })
     }
 
+    /// Or a pump on a well would be "Well (not drinkable)".
+    func testTheNotesOfAHiddenKindGoWithIt() throws {
+        let well = try XCTUnwrap(HideableFeatures.feature(id: "man_made-water_well"))
+        let note = "man_made=water_well & drinking_water=no & name!=* { name 'Note' }"
+        let others = "man_made=water_tap & name!=* { name 'Tap' }\nman_made=water_well & a=b { set c=d }"
+        let text = try hide([well.id], in: "\(note)\n\(others)\n\(well.substitutions[0].old)", "points")
+        XCTAssertEqual(text, "\(others)\n\(well.substitutions[0].new)")
+    }
+
     func testNothingChosenHidesNothing() throws {
         XCTAssertEqual(try hide([], in: neighbour, "points"), neighbour)
         XCTAssertTrue(log.snapshot().isEmpty)

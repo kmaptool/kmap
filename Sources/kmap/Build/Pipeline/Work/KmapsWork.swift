@@ -30,8 +30,9 @@ enum KmapsWork {
         return names.isEmpty || made || names.contains(where: annotated)
     }
 
-    static func isOwnRoot(_ root: URL) -> Bool {
-        PathResolution.comparable(root) == PathResolution.comparable(Paths.work)
+    /// Whether the root is `own`, and not a link of the user's to another folder.
+    static func isOwnRoot(_ root: URL, own: URL = Paths.work) -> Bool {
+        FileTools.isDirectoryItself(own) && PathResolution.comparable(root) == PathResolution.comparable(own)
     }
 
     private static func isKmapsContour(_ name: String) -> Bool {

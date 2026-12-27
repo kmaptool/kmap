@@ -22,6 +22,10 @@ struct ExtractRepair: BuildStep {
         // Not deleted: it may be whole, and the mirror out of reach.
         var aside: [(kept: URL, extract: URL)] = []
         for extract in damaged {
+            guard !isReplaced(extract) else {
+                log.ok("just downloaded by another kmap process")
+                continue
+            }
             log.warn(
                 "the downloaded map data in \(extract.lastPathComponent) was damaged on"
                     + " disk — downloading it again"
@@ -44,15 +48,23 @@ struct ExtractRepair: BuildStep {
         }
     }
 
-    /// One without a recorded checksum counts as damaged: only a new fetch can tell.
+    /// By what the build has read. One without a recorded checksum counts as damaged: only a new
+    /// fetch can tell.
     func damaged(among extracts: [URL]) -> [URL] {
-        let progress = ExtractProgress(context: context)
-        return extracts.filter { extract in
-            guard let recorded = CacheStamp.read(besides: extract)?.md5 else { return true }
-            let found = try? progress.checksum(of: extract, saying: t("verifying cached copy"))
-            // A hash cut short says nothing.
-            if control.isCancelled { return false }
-            return found != recorded
-        }
+        let pins = ExtractPins(workDirectory: workDirectory)
+        return extracts.filter { !isSound(pins.held($0), of: $0) }
+    }
+
+    /// Whether the cache has another copy by now, and a sound one.
+    private func isReplaced(_ extract: URL) -> Bool {
+        ExtractPins(workDirectory: workDirectory).held(extract) != extract && isSound(extract, of: extract)
+    }
+
+    /// By the checksum recorded in the cache.
+    private func isSound(_ copy: URL, of extract: URL) -> Bool {
+        guard let recorded = CacheStamp.read(besides: extract)?.md5 else { return false }
+        let found = try? ExtractProgress(context: context).checksum(of: copy, saying: t("verifying cached copy"))
+        // A hash cut short is no proof.
+        return control.isCancelled || found == recorded
     }
 }

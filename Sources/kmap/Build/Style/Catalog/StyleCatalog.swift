@@ -3,7 +3,7 @@ import Foundation
 struct StyleCatalog {
     private static let ownFamilyID = 6324
 
-    /// `dir:recovered-x` is an old name of the library style whose rules that folder holds.
+    /// `dir:recovered-x` is an old name of the library style that has that folder as its rules.
     static func find(_ id: String, in styles: [MapStyle]) -> MapStyle? {
         if let found = styles.first(where: { $0.id == id }) { return found }
         guard id.hasPrefix("dir:recovered-") else { return nil }
@@ -84,11 +84,7 @@ struct StyleCatalog {
     /// Any folder among the styles with a `lines` file that is not kmap's.
     private func folderStyles() -> [MapStyle] {
         let folders =
-            (try? FileManager.default.contentsOfDirectory(
-                at: Paths.styles,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            )) ?? []
+            (try? FileTools.entries(of: Paths.styles, options: .skipsHiddenFiles)) ?? []
         return folders.filter { FileTools.exists($0.appendingPathComponent("lines")) && !StyleFolders.isKmaps($0) }
             .map(folderStyle).sorted { $0.name < $1.name }
     }

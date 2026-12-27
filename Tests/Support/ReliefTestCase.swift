@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// A map of 4 degree cells, N44E034 to N45E035, with its own elevation cache.
+/// A map of 4 degree cells, N44E034 to N45E035, with an elevation cache of its own.
 class ReliefTestCase: XCTestCase {
     /// The caches of a root given by hand are somebody's.
     private static let ownsTheRoot = ProcessInfo.processInfo.environment["KMAP_ROOT"] == nil
@@ -23,33 +23,50 @@ class ReliefTestCase: XCTestCase {
         return PipelineFixture.context(recipe, log: log)
     }
 
-    func relief(_ sources: String = "copernicus1") -> Relief { Relief(context(sources).recipe) }
+    func relief(_ sources: String = "copernicus1") -> Relief { Relief(context(sources)) }
 
-    /// Cells that hold the name of their source.
+    /// Whole tiles that begin with the name of their source.
     func plant(_ source: String, _ cells: [String]) throws {
         let folder = Paths.hgtCache.appendingPathComponent(source, isDirectory: true)
         Paths.ensure(folder)
-        for cell in cells { try FileTools.write(Data(source.utf8), to: folder.appendingPathComponent(cell + ".hgt")) }
+        for cell in cells {
+            let tile = folder.appendingPathComponent(cell + ".hgt")
+            try FileTools.write(Data(source.utf8), to: tile)
+            guard let grid = grid(of: source) else { continue }
+            let file = try FileHandle(forWritingTo: tile)
+            try file.truncate(atOffset: UInt64(grid.bytes))
+            try file.close()
+        }
     }
 
     func outline(_ points: [(lon: Double, lat: Double)]) throws {
         Paths.ensure(Paths.polyCache)
         try FileTools.write(
-            RegionOutline.polyText(name: "here", sections: [points]),
+            PolyFile.text(name: "here", rings: [points]),
             to: Paths.polyCache.appendingPathComponent("test-here.poly")
         )
     }
 
-    /// A cell of `side` samples a side, northmost row first.
+    /// A whole tile, northmost row first. Its heights are given for `side` samples a side.
     func plant(_ source: String, _ cell: String, side: Int, _ height: (_ row: Int, _ column: Int) -> Int16) throws {
         let folder = Paths.hgtCache.appendingPathComponent(source, isDirectory: true)
         Paths.ensure(folder)
-        var bytes = Data(capacity: side * side * 2)
-        for row in 0..<side {
-            for column in 0..<side {
-                withUnsafeBytes(of: height(row, column).bigEndian) { bytes.append(contentsOf: $0) }
-            }
+        let whole = grid(of: source)?.side ?? side
+        let nearest = (0..<whole).map { $0 * (side - 1) / (whole - 1) }
+        let rows = (0..<side).map { row in
+            let heights = (0..<side).map { height(row, $0) }
+            return Data(
+                nearest.flatMap {
+                    [UInt8(truncatingIfNeeded: heights[$0] >> 8), UInt8(truncatingIfNeeded: heights[$0])]
+                }
+            )
         }
+        var bytes = Data(capacity: whole * whole * 2)
+        for row in nearest { bytes.append(rows[row]) }
         try FileTools.write(bytes, to: folder.appendingPathComponent(cell + ".hgt"))
+    }
+
+    private func grid(of folder: String) -> HGTGrid? {
+        DEMSources.all.first { $0.directoryName == folder }?.grid
     }
 }

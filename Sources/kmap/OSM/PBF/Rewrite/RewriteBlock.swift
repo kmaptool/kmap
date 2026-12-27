@@ -4,7 +4,7 @@ import Foundation
 struct RewriteBlock: OSMSink {
     private(set) var nodes = NodeRun()
     private(set) var ways = WayRun()
-    /// Read for the label rules, or beside other objects.
+    /// Read where they may change, or beside other objects.
     private(set) var relations = RelationRun()
     /// True even where they are not read.
     private(set) var hasRelations = false
@@ -17,8 +17,9 @@ struct RewriteBlock: OSMSink {
     /// The index of an empty string, for those outside the table.
     private var empty: Int32 = 0
 
-    init(_ bytes: UnsafeRawBufferPointer, buffers: inout DecodeBuffers, labels: LabelRules) throws {
-        try self.init(bytes, &buffers, labels, readsRelations: !labels.isEmpty)
+    init(_ bytes: UnsafeRawBufferPointer, buffers: inout DecodeBuffers, for rebuilder: BlockRebuilder) throws {
+        let labels = rebuilder.labels
+        try self.init(bytes, &buffers, labels, readsRelations: rebuilder.mayChangeRelations)
         // A mixed block may be written in parts.
         if isMixed, !readsRelations { try self.init(bytes, &buffers, labels, readsRelations: true) }
     }

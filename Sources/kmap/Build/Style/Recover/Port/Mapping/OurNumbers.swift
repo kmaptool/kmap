@@ -42,38 +42,32 @@ enum OurNumbers {
     }
 
     /// `resolution 22-23` reaches 23; `resolution 22` draws at every zoom from there in.
-    static func rung(of tail: String) -> (banded: Bool, finest: Int) {
-        guard
-            let found = tail.range(
-                of: "resolution [0-9]+(-[0-9]+)?",
-                options: .regularExpression
-            )
-        else { return (false, GarminGrid.fullResolution) }
-        let numbers = tail[found].split(separator: " ")[1].split(separator: "-")
-        guard numbers.count == 2, let high = Int(numbers[1])
-        else { return (false, GarminGrid.fullResolution) }
-        return (true, high)
+    static func reach(of tail: String) -> ZoomReach {
+        guard let found = tail.firstMatch(of: #/resolution ([0-9]+)(?:-([0-9]+))?/#), let low = Int(found.output.1)
+        else { return ZoomReach(finest: PortThresholds.everyZoom, coarsest: GarminGrid.fullResolution) }
+        return ZoomReach(finest: found.output.2.flatMap { Int($0) } ?? PortThresholds.everyZoom, coarsest: low)
     }
 
-    static func reach(in rules: RuleSetIndex) -> [MapElementKind: [Int: Int]] {
-        var ourFinest: [MapElementKind: [Int: Int]] = [:]
-        for kind in MapElementKind.allCases {
-            for meaning in rules.byKind[kind]?.values ?? [:].values {
-                // A rule with no band is the closest picture: bandless first, then by how close
-                // the band is.
-                let reach = meaning.rules.map { rung(of: $0.tail) }
-                    .min { ($0.banded ? 1 : 0, -$0.finest) < ($1.banded ? 1 : 0, -$1.finest) }
-                let held = ourFinest[kind]?[meaning.code] ?? 0
-                // The furthest reach wins: 1 code may be emitted by several meanings.
-                ourFinest[kind, default: [:]][meaning.code] =
-                    max(
-                        held,
-                        (reach?.banded == false)
-                            ? PortThresholds.everyZoom
-                            : (reach?.finest ?? GarminGrid.fullResolution)
-                    )
+    /// The numbers that every rule of theirs draws at the closest zoom.
+    static func close(in rules: RuleSetIndex) -> [MapElementKind: Set<Int>] {
+        rules.byKind.mapValues { meanings in
+            Set(
+                meanings.filter { $0.value.rules.allSatisfy { reach(of: $0.tail).finest >= GarminGrid.fullResolution } }
+                    .keys
+            )
+        }
+    }
+
+    /// Of all the rules of a number.
+    static func reach(in rules: RuleSetIndex) -> [MapElementKind: [Int: ZoomReach]] {
+        rules.byKind.mapValues { meanings in
+            meanings.compactMapValues { meaning in
+                let reaches = meaning.rules.map { reach(of: $0.tail) }
+                guard let finest = reaches.map(\.finest).max(), let coarsest = reaches.map(\.coarsest).min() else {
+                    return nil
+                }
+                return ZoomReach(finest: finest, coarsest: coarsest)
             }
         }
-        return ourFinest
     }
 }

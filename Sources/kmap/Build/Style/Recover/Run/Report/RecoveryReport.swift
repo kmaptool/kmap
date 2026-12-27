@@ -20,8 +20,18 @@ struct RecoveryReport {
     var sheet = ""
     /// Tag to code key to identified sources, for `recover-check`.
     var codesByTag: [String: [String: Int]] = [:]
-    var areaByTag: [String: [String: Double]] = [:]
-    /// How many objects of each meaning the ground holds, so a tag it never carries is no omission
+    var extentByTag: [String: [String: Double]] = [:]
+    /// What drew the objects of a tag, by the numbers kmap's rules give them.
+    var byNumbers: [String: [RuledNumbers: [String: Sighting]]] = [:]
+    /// How many objects each code of theirs drew, by the rule of ours: its place in `ObjectNumbers`.
+    var byRule: [MapElementKind: [Int: [Int: ZoomTally]]] = [:]
+    /// The same by each rule before it that draws the object and goes on.
+    var byPassedRule: [MapElementKind: [Int: [Int: ZoomTally]]] = [:]
+    /// The same by the rule that makes the object a road.
+    var byRoad: [Int: [Int: Int]] = [:]
+    /// How much of the objects on the ground the map draws, by the same numbers.
+    var ground: GroundCensus.Counts = [:]
+    /// How many objects of each meaning the ground holds, so a tag that it lacks is no omission
     /// of the map.
     var groundTags: [String: Int] = [:]
 

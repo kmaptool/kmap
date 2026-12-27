@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// The road wears nothing and its twin wears the road's look, so 1 line is seen.
+/// The road is clear and its twin has the look, so 1 line is seen.
 final class TypAugmentRoadTwinsTests: XCTestCase {
     private let typ = """
         [_id]
@@ -72,10 +72,10 @@ final class TypAugmentRoadTwinsTests: XCTestCase {
         XCTAssertEqual(TypAugment.twinRoads(in: url, roads: [0x27], taken: []), [:])
     }
 
-    /// `Type = ` with spaces is renumbered in the copy, and any kind of label line stays.
+    /// `Type:` is renumbered in the copy, and any kind of label line stays.
     func testSpacedKeysAndNumberedLabelsAreRead() throws {
         let url = try file(
-            typ.replacingOccurrences(of: "Type=0x16", with: "Type = 0x16")
+            typ.replacingOccurrences(of: "Type=0x16", with: "Type:0x16")
                 .replacingOccurrences(of: "String=0x00,Path", with: "String1=0x00,Path")
         )
         XCTAssertEqual(TypAugment.twinRoads(in: url, roads: [0x16], taken: []), [0x16: 0x11f16])

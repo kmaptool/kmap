@@ -13,6 +13,16 @@ final class HeldLockTests: XCTestCase {
         XCTAssertNotNil(HeldLock(trying: file), "not given back")
     }
 
+    /// A sweep of old locks goes by it.
+    func testTakingALockRenewsItsTime() throws {
+        let file = try scratchFolder().appendingPathComponent("a.lock")
+        try FileTools.write("", to: file)
+        try FileDates.setModified(file, to: Date().addingTimeInterval(-30 * .day))
+        let held = HeldLock(trying: file)
+        XCTAssertLessThan(Date().timeIntervalSince(try XCTUnwrap(FileTools.modified(of: file))), 60)
+        withExtendedLifetime(held) {}
+    }
+
     /// Shared holders keep out one that would hold it alone, and are kept out by one.
     func testSharedHoldersKeepOutOnlyOneAlone() throws {
         let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("kmap-lock-\(UUID().uuidString)")
@@ -31,8 +41,8 @@ final class HeldLockTests: XCTestCase {
         withExtendedLifetime(alone) {}
     }
 
-    /// A lock file that opens only to read is still held and seen held; one that will not
-    /// open at all is refused, which a sweep of old locks takes for a leftover.
+    /// A file that opens only to read is locked too. One that does not open is refused, and a sweep
+    /// of old locks takes it for a leftover.
     func testALockFileOfAnotherUsersIsHeldOrRefusedByItsRights() throws {
         #if os(Windows)
         throw XCTSkip("rights are POSIX bits here")

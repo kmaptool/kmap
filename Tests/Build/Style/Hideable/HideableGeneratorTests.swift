@@ -24,6 +24,21 @@ final class HideableGeneratorTests: XCTestCase {
         XCTAssertTrue(made.contains("points: amenity=cafe [0x2a0e resolution 24]"))
     }
 
+    /// A stop is a platform as often as a bus stop, with the same icon.
+    func testAPlatformIsHiddenWithWhatItIsDrawnAs() {
+        let platform = "public_transport=platform & (mkgmap:line2poi!=true | a=b) [0x2f17 resolution 24]"
+        let track = "(railway=platform | (public_transport=platform & railway=*)) & (a=b) [0x2f08 resolution 23]"
+        let points =
+            "railway=halt [0x2f08 resolution 23]\n\(track)\nhighway=bus_stop [0x2f17 resolution 24]\n\(platform)"
+        XCTAssertEqual(entries(points), ["[highway-bus_stop] Bus stop", "[railway-halt] Halt"])
+        XCTAssertEqual(
+            rules(points),
+            ["highway=bus_stop [0x2f17 resolution 24]", platform, "railway=halt [0x2f08 resolution 23]", track]
+                .map { "points: \($0)" }
+        )
+        XCTAssertEqual(entries("(leisure=a | amenity=a) & b=c [0x2d09 resolution 24]"), [], "no entry of its own")
+    }
+
     func testSeveralRulesForOneValueAllRideUnderOneEntry() {
         let made = catalogue(
             """

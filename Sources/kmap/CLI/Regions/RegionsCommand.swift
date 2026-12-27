@@ -12,6 +12,7 @@ struct RegionsCommand: CLICommand {
         do {
             try await index.load()
         } catch {
+            if Task.isCancelled { return CLIOutput.cancelled() }
             return CLIOutput.failure(ErrorWords.of(error))
         }
         return RegionAnswer(query: arguments.joined(separator: " "), index: index).give()

@@ -7,22 +7,22 @@ struct CustomPOIs: BuildStep {
 
     func write(to directory: URL) {
         let pins = ExtractPins(workDirectory: workDirectory)
-        let extracts = recipe.regions.map { region in
-            let cached = Paths.cachedExtract(forRegion: region.id)
-            let pinned = pins.url(of: cached)
-            return FileTools.exists(pinned) ? pinned : cached
+        let extracts = recipe.regions.compactMap { region -> URL? in
+            let extract = pins.held(Paths.cachedExtract(forRegion: region.id))
+            if FileTools.exists(extract) { return extract }
+            log.warn("no custom POIs for \(region.name): the extract is not in the cache")
+            return nil
         }
-        .filter(FileTools.exists)
         guard !extracts.isEmpty else { return }
         let destination = directory.appendingPathComponent("\(recipe.areaSlug).gpi")
 
         log.step("writing custom POIs with descriptions")
         var gpi = MakeGPI(sources: extracts, destination: destination)
-        // Or the labels come out as `?`.
-        gpi.codepage = recipe.codePage == CodePage.utf8 ? "utf8" : "cp\(recipe.codePage)"
+        gpi.codePage = recipe.codePage
         gpi.category = recipe.seriesName
-        gpi.prefer = recipe.speaksRussian ? "ru" : "en"
-        gpi.exclude = recipe.hidden.compactMap { HideableFeatures.feature(id: $0)?.tag }.sorted()
+        gpi.language = recipe.speaksRussian ? "ru" : "en"
+        gpi.nameOrder = recipe.nameOrder
+        gpi.hidden = HiddenTags(recipe.hidden.flatMap { HideableFeatures.feature(id: $0)?.tags ?? [] })
         gpi.shouldStop = control.stopAsked
 
         do {

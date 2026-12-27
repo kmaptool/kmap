@@ -40,7 +40,8 @@ final class UnfinishedFiles: Sendable {
     /// A renamed folder stops a copy into it at the next file. The file being copied may still land
     /// there, so it is removed 2 times.
     private func remove(_ file: URL) {
-        let renamed = file.appendingPathExtension("removed")
+        // A name that is swept, should the program not get to the end.
+        let renamed = FileTools.copy(of: file)
         guard FileTools.isDirectoryItself(file), (try? FileTools.rename(file, to: renamed)) != nil else {
             return FileTools.removeIfPresent(file)
         }

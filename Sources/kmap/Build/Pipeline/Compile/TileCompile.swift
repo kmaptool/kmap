@@ -2,6 +2,7 @@ import Foundation
 
 struct TileCompile: BuildStep {
     let context: BuildContext
+    let relief: Relief
     let launcher: MkgmapLauncher
     let tiles: TileSet
     let outputDir: URL
@@ -28,7 +29,14 @@ struct TileCompile: BuildStep {
             throw error
         }
         await WarmStart(context: context, launcher: launcher).keep(warm)
-        let missing = output.findings.missingElevation
+        tell(of: output.findings.missingElevation)
+    }
+
+    /// The fetch has reported the cells of the map, except those that may be sea.
+    private func tell(of cells: Set<String>) {
+        let unsure = relief.unsure.withLock { $0 }.map(\.name).filter(cells.contains)
+        if !unsure.isEmpty { log.warn(UnreachedCells.unpublished(unsure.sorted())) }
+        let missing = cells.subtracting(relief.ground.cells.map(\.name))
         if !missing.isEmpty {
             log.append(
                 tn(

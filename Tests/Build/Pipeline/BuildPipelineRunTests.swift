@@ -6,6 +6,29 @@ import XCTest
 final class BuildPipelineRunTests: WholeBuildTestCase {
     private var suspect: URL { cachedExtract.appendingPathExtension("suspect") }
 
+    func testABuildClearsWhatAKilledOneLeft() async throws {
+        let killed = folder.appendingPathComponent("out/2026-10-05_crimea_plain")
+        let copy = FileTools.copy(of: killed.appendingPathComponent("a.img"))
+        Paths.ensure(killed)
+        try FileTools.write("x", to: copy)
+        try FileDates.setModified(copy, to: Date().addingTimeInterval(-.day))
+        await pipeline().run()
+        XCTAssertFalse(FileTools.exists(killed))
+    }
+
+    /// The log would name another folder than the one of the map.
+    func testTheFolderInTheLogIsThatOfTheMap() async throws {
+        let build = pipeline(), folder = build.recipe.destinationDirectory
+        Paths.ensure(folder)
+        let copy = FileTools.copy(of: folder.appendingPathComponent("a.img"))
+        try FileTools.write("x", to: copy)
+        try FileDates.setModified(copy, to: Date().addingTimeInterval(-.day))
+        await build.run()
+        let named = build.log.snapshot().filter { $0.text.contains(folder.lastPathComponent) }
+        XCTAssertFalse(named.isEmpty)
+        XCTAssertFalse(named.contains { $0.text.contains(folder.lastPathComponent + "-2") })
+    }
+
     func testABuildLeavesItsMapAndNoWork() async throws {
         let build = pipeline { $0.format = .both }
         await build.run()

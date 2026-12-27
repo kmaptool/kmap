@@ -30,12 +30,14 @@ struct DataPack: Equatable {
     /// For the log of a build.
     let withoutIt: String
 
-    var isInstalled: Bool {
-        FileTools.exists(target) && FileTools.size(of: target) > Self.smallestPack
-    }
+    /// Whole: mkgmap ends the build at a damaged one.
+    var isInstalled: Bool { Self.isPack(target) }
 
     /// The file a link leads to.
     var target: URL { FileTools.resolvingLinks(file) }
+
+    /// Whether a file that came may take the place of a pack.
+    static func isPack(_ file: URL) -> Bool { FileTools.size(of: file) > smallestPack && ZipFile.isWhole(file) }
 
     static func named(_ id: ToolID) -> DataPack? { all.first { $0.id == id } }
 }

@@ -243,8 +243,8 @@ final class PortTypTests: PortTestCase {
         XCTAssertEqual(section?.code, 0x2a00)
     }
 
-    /// Island land tagged natural=land would port onto the ground's 0x27, written already: a
-    /// second section leaves the device's choice to chance.
+    /// Island land tagged natural=land would get 0x27 of the ground, which has a section already.
+    /// Of 2 the device may take either.
     func testTheGroundsNumbersAreWrittenOnce() {
         let islands = """
             [_polygon]
@@ -258,8 +258,8 @@ final class PortTypTests: PortTestCase {
     }
 
     func testAStyleWithoutGroundGetsKmapsOwn() {
-        // An area missing from the draw order is not drawn, and undrawn land goes black on a
-        // fenix: the paper and the sea are supplied.
+        // An area missing from the draw order is not drawn, and a fenix is black without land, so
+        // the paper and the sea are added.
         let text = typ(theirPoint).joined(separator: "\n")
         XCTAssertTrue(text.contains(String(format: "Type=0x%02x", StylePort.backgroundCode)))
         XCTAssertTrue(text.contains(String(format: "Type=0x%02x", StylePort.seaCode)))
@@ -281,35 +281,34 @@ final class PortTypTests: PortTestCase {
         XCTAssertFalse(text.contains(PortPaper.paper), "their paper, not ours")
     }
 
-    func testTheViaFerrataEndsGetTheAnchorSquareWhenTheirsHasNone() {
-        let none = PortTyp.typ(from: TypSource.parse(""), ported: [], familyID: nil, productID: nil, codePage: nil)
-        XCTAssertTrue(none.contains("Type=0x66\nSubType=0x0a\nDayXpm=\"9 9 2 1\""), none)
-        let climber = PortedCode(
-            ours: 0x660a,
-            theirs: 0x2c0e,
-            kind: .point,
-            meaning: "sport=climbing",
-            witnesses: 9
+    func testTheirAreasLieOverTheGround() {
+        let theirs = """
+            [_drawOrder]
+            Type=0x1d,1
+            Type=0x1e,2
+            [end]
+            [_polygon]
+            Type=0x1d
+            Xpm="0 0 1 0"
+            "1 c #00FF00"
+            [end]
+            [_polygon]
+            Type=0x1e
+            Xpm="0 0 1 0"
+            "1 c #00FFFF"
+            [end]
+            """
+        let source = TypSource.parse(
+            typ(
+                theirs,
+                ported: [ported(.polygon, ours: 0x50, theirs: 0x1d), ported(.polygon, ours: 0x3c, theirs: 0x1e)]
+            )
+            .joined(separator: "\n")
         )
-        let theirs = PortTyp.typ(
-            from: TypSource.parse(
-                "[_point]\nType=0x2c\nSubType=0x0e\nDayXpm=\"1 1 1 1\"\n\"a c #000000\"\n\"a\"\n[end]\n"
-            ),
-            ported: [climber],
-            familyID: nil,
-            productID: nil,
-            codePage: nil
-        )
-        XCTAssertFalse(theirs.contains("9 9 2 1"), theirs)
-        // A climber not in their TYP draws nothing, so the square stays.
-        let missing = PortTyp.typ(
-            from: TypSource.parse(""),
-            ported: [climber],
-            familyID: nil,
-            productID: nil,
-            codePage: nil
-        )
-        XCTAssertTrue(missing.contains("9 9 2 1"), missing)
+        let levels = Dictionary(source.drawOrder.map { ($0.code, $0.level) }) { first, _ in first }
+        XCTAssertEqual(levels[0x50], 4)
+        XCTAssertEqual(levels[0x3c], 5)
+        XCTAssertLessThan(levels[StylePort.seaCode] ?? 9, 4)
     }
 
     private func ported(_ kind: MapElementKind, ours: Int, theirs: Int) -> PortedCode {

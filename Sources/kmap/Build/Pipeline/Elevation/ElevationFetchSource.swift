@@ -1,13 +1,16 @@
 import Foundation
 
 enum ElevationFetchSource {
-    case direct(any DEMSource)
-    case viewfinder([Int])
+    case tiled(any DEMTileSource)
+    case gedtm(GEDTM30)
+    /// Sources that follow each other in the list, and those after the first.
+    case viewfinder(ViewfinderDEM, then: [ViewfinderDEM])
 
-    var firstSource: String? {
+    var first: any DEMSource {
         switch self {
-        case .direct(let source): source.sourceID
-        case .viewfinder(let resolutions): resolutions.first.map(ViewfinderDEM.sourceID)
+        case .tiled(let source): source
+        case .gedtm(let source): source
+        case .viewfinder(let source, _): source
         }
     }
 }

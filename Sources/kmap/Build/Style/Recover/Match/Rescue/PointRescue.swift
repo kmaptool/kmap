@@ -5,8 +5,8 @@ enum PointRescue {
     /// The rescue lattice: about 38 m, a step finer than the polygon one.
     static let shift: UInt64 = 4
 
-    /// mkgmap plants a point for a tagged area at its label spot, so a shop drawn from its
-    /// building has no node there. Taken only where the cell and its 8 neighbours say 1 thing.
+    /// mkgmap puts the point of a tagged area at the place of its label, so a shop drawn from its
+    /// building has no node there. Taken only where the cell and its 8 neighbours mean 1 thing.
     static func find(
         _ dump: ElementDump,
         matches: UnsafeMutableBufferPointer<UInt8>,
@@ -23,7 +23,7 @@ enum PointRescue {
         }
         guard !wanted.isEmpty else { return [] }
         progress?.count(0, of: wanted.count)
-        // Rings only: a bus stop beside a road would teach the style that roads are bus stops.
+        // Rings only: by a bus stop beside a road, roads would become bus stops.
         let lattice = CoarseLattice(index, shift: shift, ringsOnly: true)
 
         let cores = RecoverPace.cores
@@ -79,7 +79,7 @@ enum PointRescue {
         into evidence: inout Evidence
     ) {
         for rescue in rescues where matches[rescue.at] == EvidenceMatch.unmatched.rawValue {
-            evidence.witness(kind: rescue.kind, type: rescue.type, way: rescue.way, tags: rescue.tags)
+            evidence.see(rescue.kind, rescue.type, rescue.way, rescue.tags, nil)
             matches[rescue.at] = EvidenceMatch.matched.rawValue
         }
     }

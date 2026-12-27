@@ -7,6 +7,23 @@ final class SuspectExtractTests: XCTestCase {
 
     override func setUpWithError() throws { directory = try scratchFolder() }
 
+    func testACopySetAsideIsPutBackAndAPersonsOldOneStays() throws {
+        let extract = directory.appendingPathComponent("a.osm.pbf"), old = FileTools.setAside(extract)
+        let theirs = extract.appendingPathExtension("old")
+        try FileTools.write("theirs", to: theirs)
+        CacheStamp(size: 3, lastModified: "now", md5: nil).write(besides: extract)
+        SuspectExtract.settle(besides: extract)
+        XCTAssertFalse(FileTools.exists(extract))
+        try FileTools.write("old", to: old)
+        SuspectExtract.settle(besides: extract)
+        XCTAssertEqual(try Data(contentsOf: extract), Data("old".utf8))
+        XCTAssertEqual(CacheStamp.read(besides: extract)?.lastModified, "now", "it goes after the new one is in place")
+        try FileTools.write("other", to: old)
+        SuspectExtract.settle(besides: extract)
+        XCTAssertFalse(FileTools.exists(old))
+        XCTAssertEqual(try Data(contentsOf: theirs), Data("theirs".utf8))
+    }
+
     func testACopyPutAsideIsSettled() throws {
         let alone = directory.appendingPathComponent("alone.osm.pbf")
         try FileTools.write(Data("kept".utf8), to: alone.appendingPathExtension("suspect"))
@@ -28,6 +45,15 @@ final class SuspectExtractTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: CacheStamp.url(for: fresh)), Data("new stamp".utf8))
         XCTAssertFalse(FileTools.exists(fresh.appendingPathExtension("suspect")))
         XCTAssertFalse(FileTools.exists(SuspectExtract.keptStamp(besides: fresh)))
+    }
+
+    /// It may be a person's own, and a stamp would make it kmap's.
+    func testACopyPutBackWithoutAStampGetsNone() throws {
+        let extract = directory.appendingPathComponent("own.osm.pbf")
+        try FileTools.write("kept", to: extract.appendingPathExtension("suspect"))
+        SuspectExtract.settle(besides: extract)
+        XCTAssertTrue(FileTools.exists(extract))
+        XCTAssertFalse(FileTools.exists(CacheStamp.url(for: extract)))
     }
 
     func testADamagedCopyGoesAsideWithItsStamp() throws {
@@ -85,8 +111,25 @@ final class SuspectExtractTests: XCTestCase {
         CacheStamp(
             size: 4096,
             lastModified: "then",
-            md5: stamped ? try Downloader.md5(of: url) : nil
+            md5: stamped ? try FileMD5.of(url) : nil
         ).write(besides: url)
         return url
+    }
+
+    /// A copy as it was published would come the same, and one without a stamp is a person's own.
+    func testOnlyADamagedDownloadIsPutAside() throws {
+        let bytes = Data("extract".utf8)
+        for (name, stamp, goes) in [
+            ("own", nil, false), ("whole", CacheStamp(size: 7, lastModified: nil, md5: MD5.hex(of: bytes)), false),
+            ("damaged", CacheStamp(size: 7, lastModified: nil, md5: MD5.hex(of: Data("other".utf8))), true),
+            ("unpublished", CacheStamp(size: 7, lastModified: nil, md5: nil), true)
+        ] {
+            let extract = directory.appendingPathComponent(name + ".osm.pbf")
+            try FileTools.write(bytes, to: extract)
+            stamp?.write(besides: extract)
+            XCTAssertEqual(SuspectExtract.putAsideDamaged(extract), goes, name)
+            XCTAssertEqual(FileTools.exists(extract), !goes, name)
+            XCTAssertEqual(FileTools.exists(extract.appendingPathExtension("suspect")), goes, name)
+        }
     }
 }

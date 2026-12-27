@@ -26,12 +26,13 @@ struct DataPackCheck: BuildStep {
                 if let found = try await news(pack) {
                     updates.append(DataPackUpdate(pack: pack, news: found))
                     log.append("\(pack.what): a newer pack was published — \(found.describedShortly)")
-                } else {
-                    log.append("\(pack.what): nothing newer found")
+                    // Checked by every build until it is installed.
+                    continue
                 }
+                log.append("\(pack.what): nothing newer found")
             } catch {
                 if Task.isCancelled || control.isCancelled { break }
-                log.append("\(pack.what): server not reached")
+                log.append("\(pack.what): update check failed, the copy on disk is used — \(ErrorWords.of(error))")
             }
             // Also where the server is down: it would hold up every build.
             asked[pack.id.rawValue] = Date()

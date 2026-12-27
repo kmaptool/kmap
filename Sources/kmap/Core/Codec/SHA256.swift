@@ -1,24 +1,19 @@
 import Foundation
 
-/// Streaming SHA-256, per FIPS 180-4.
-///
-/// Used to check a downloaded archive against the digest its publisher states before
-/// anything inside it is unpacked or run. Implemented here rather than through CryptoKit
-/// so that every platform computes the digest with the same code and no dependency is
-/// needed.
+/// Streaming SHA-256 (FIPS 180-4), to check a download against the published digest. Not CryptoKit,
+/// so that every platform runs the same code without a dependency.
 struct SHA256 {
-    /// The eight words of state: the first thirty-two bits of the fractional parts of the
-    /// square roots of the first eight primes.
+    /// The first 32 bits of the fractional parts of the square roots of the first 8 primes.
     private var h: (UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32) =
         (
             0x6a09_e667, 0xbb67_ae85, 0x3c6e_f372, 0xa54f_f53a,
             0x510e_527f, 0x9b05_688c, 0x1f83_d9ab, 0x5be0_cd19
         )
 
-    /// Bytes seen so far; the padding needs this as a bit count.
+    /// Bytes so far, for the padding.
     private var length: UInt64 = 0
 
-    /// Bytes left over from the last update, fewer than one 64-byte block.
+    /// Fewer than a block of 64 bytes.
     private var tail = [UInt8]()
 
     private let blockSize = 64
@@ -27,8 +22,8 @@ struct SHA256 {
         tail.reserveCapacity(blockSize)
     }
 
-    /// The round constants: the first thirty-two bits of the fractional parts of the cube
-    /// roots of the first sixty-four primes. `SHA256Tests` derives them again and compares.
+    /// The first 32 bits of the fractional parts of the cube roots of the first 64 primes.
+    /// `SHA256Tests` derives them again.
     private static let k: [UInt32] = [
         0x428a_2f98, 0x7137_4491, 0xb5c0_fbcf, 0xe9b5_dba5,
         0x3956_c25b, 0x59f1_11f1, 0x923f_82a4, 0xab1c_5ed5,
@@ -48,17 +43,16 @@ struct SHA256 {
         0x90be_fffa, 0xa450_6ceb, 0xbef9_a3f7, 0xc671_78f2
     ]
 
-    /// One round constant, for the test that derives them again from the primes.
+    /// For the test.
     static func constant(_ index: Int) -> UInt32 { k[index] }
 
-    // MARK: Feeding it
+    // MARK: Input
 
     mutating func update(_ bytes: UnsafeRawBufferPointer) {
         guard let base = bytes.baseAddress, !bytes.isEmpty else { return }
         length &+= UInt64(bytes.count)
         var offset = 0
 
-        // Finish the partial block first, if there is one.
         if !tail.isEmpty {
             let wanted = min(blockSize - tail.count, bytes.count)
             tail.append(contentsOf: UnsafeRawBufferPointer(start: base, count: wanted))
@@ -70,7 +64,7 @@ struct SHA256 {
             tail.removeAll(keepingCapacity: true)
         }
 
-        // Whole blocks are absorbed from the caller's memory without copying.
+        // Whole blocks are read without a copy.
         while offset + blockSize <= bytes.count {
             absorb(base + offset)
             offset += blockSize
@@ -96,18 +90,17 @@ struct SHA256 {
 
     // MARK: Finishing
 
-    /// Returns the thirty-two-byte digest. Appends padding, so the hasher must not be fed
-    /// again afterwards.
+    /// 32 bytes. The padding is added, so the hasher must not be used after.
     mutating func finalize() -> [UInt8] {
         let bits = length &* 8
 
-        // A one bit, then zeros to eight bytes short of a block, then the bit count.
+        // A 1 bit, zeros to 8 bytes short of a block, then the bit count.
         var padding: [UInt8] = [0x80]
         let used = Int(length % UInt64(blockSize))
         let zeros = used < 56 ? 55 - used : 119 - used
         padding.append(contentsOf: [UInt8](repeating: 0, count: zeros))
         withUnsafeBytes(of: bits.bigEndian) { padding.append(contentsOf: $0) }
-        // `update` maintains `length`, which the padding must not disturb.
+        // `update` changes `length`, and the padding does not count.
         let real = length
         update(padding)
         length = real
@@ -120,7 +113,7 @@ struct SHA256 {
         return digest
     }
 
-    /// Returns the digest as the 64 lowercase hex characters a checksum is published as.
+    /// 64 lowercase hex characters, as checksums are published.
     mutating func finalizeHex() -> String {
         SHA256.hex(finalize())
     }
@@ -150,28 +143,28 @@ struct SHA256 {
         return hasher.finalizeHex()
     }
 
-    /// The digest of a file, read in chunks so a 200 MB archive is not held in memory.
-    ///
+    /// Read in chunks, so that a large archive is not held in memory.
     /// - Returns: nil where the file cannot be read.
     static func hex(ofFileAt url: URL, chunk: Int = 1 << 20) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()
-        while true {
-            guard let data = try? handle.read(upToCount: chunk), !data.isEmpty else { break }
-            hasher.update(data)
+        do {
+            while try Pool.drained({
+                guard let data = try handle.read(upToCount: chunk), !data.isEmpty else { return false }
+                hasher.update(data)
+                return true
+            }) {}
+        } catch {
+            return nil
         }
         return hasher.finalizeHex()
     }
 
     // MARK: The compression function
 
-    /// Folds one 64-byte block into the state.
-    ///
-    /// The 64 rounds are written out, each naming 8 working words in the order that
-    /// round sees them, so no word is moved between rounds; the schedule is 16 words
-    /// kept in registers and renewed in place. The constants are read from `k`, which
-    /// the tests derive again.
+    /// The 64 rounds are written out, each with the 8 working words in its own order, so no word is
+    /// moved between them. The schedule is 16 words renewed in place.
     private mutating func absorb(_ block: UnsafeRawPointer) {
         @inline(__always)
         func word(_ index: Int) -> UInt32 {

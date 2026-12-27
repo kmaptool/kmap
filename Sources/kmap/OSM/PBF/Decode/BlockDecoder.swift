@@ -1,6 +1,7 @@
 import Foundation
 
-/// Numbers are not checked, only kept from trapping: a damaged block gives wrong ids and places.
+/// A message that does not read is refused. The numbers are not checked, only kept from trapping: a
+/// damaged one gives a wrong id or place.
 enum BlockDecoder {
     /// Returns every part in the block, wanted or not.
     @discardableResult
@@ -9,7 +10,7 @@ enum BlockDecoder {
         into sink: inout Sink,
         buffers: inout DecodeBuffers
     ) throws -> OSMParts {
-        let frame = BlockFrame(bytes)
+        let frame = try BlockFrame(bytes)
         let block = frame.block
         sink.begin(block)
         let wanted = sink.wantedParts
@@ -41,24 +42,26 @@ enum BlockDecoder {
         var reader = ProtoReader(group)
         while let field = reader.nextField() {
             // Skipping them would lose them silently.
-            if field.number == PBFSchema.groupNodes { throw PBFError.plainNodes }
+            if field.number == PBFSchema.groupNodes {
+                throw field.wire == Wire.lengthDelimited ? PBFError.plainNodes : .unreadableBlock
+            }
             guard let part = part(of: field.number) else {
                 reader.skip(wire: field.wire)
                 continue
             }
-            held.insert(part)
             sink.sawGroup(part)
-            guard wanted.contains(part) else {
-                reader.skip(wire: field.wire)
-                continue
-            }
-            let bytes = reader.lengthDelimited()
+            // Before the test of what is wanted: a message cut short is refused, wanted or not.
+            let bytes = reader.lengthDelimited(wire: field.wire)
+            if reader.isDamaged { throw PBFError.unreadableBlock }
+            if part != .nodes || DenseNodes.areIn(bytes) { held.insert(part) }
+            guard wanted.contains(part) else { continue }
             switch part {
-            case .nodes: DenseNodes.decode(bytes, block: block, into: &sink, buffers: &buffers)
-            case .ways: decodeWay(bytes, block: block, into: &sink, buffers: &buffers)
-            default: decodeRelation(bytes, block: block, into: &sink, buffers: &buffers)
+            case .nodes: try DenseNodes.decode(bytes, block: block, into: &sink, buffers: &buffers)
+            case .ways: try decodeWay(bytes, block: block, into: &sink, buffers: &buffers)
+            default: try decodeRelation(bytes, block: block, into: &sink, buffers: &buffers)
             }
         }
+        if reader.isDamaged { throw PBFError.unreadableBlock }
         return held
     }
 
@@ -67,21 +70,25 @@ enum BlockDecoder {
         block: OSMBlock,
         into sink: inout Sink,
         buffers: inout DecodeBuffers
-    ) {
-        var id: Int64 = 0
+    ) throws {
+        var id: Int64 = 0, edit: Int64?
         buffers.refs.removeAll()
         buffers.keys.removeAll()
         buffers.values.removeAll()
         var reader = ProtoReader(bytes)
         while let field = reader.nextField() {
             switch field.number {
-            case PBFSchema.elementID: id = Int64(bitPattern: reader.varint())
+            case PBFSchema.elementID: id = Int64(bitPattern: reader.varint(wire: field.wire))
+            case PBFSchema.elementInfo where Sink.readsEdits:
+                edit = try date(in: reader.lengthDelimited(wire: field.wire)).map(block.seconds)
             case PBFSchema.elementKeys: PackedVarints.int32(reader.packed(wire: field.wire), into: &buffers.keys)
             case PBFSchema.elementVals: PackedVarints.int32(reader.packed(wire: field.wire), into: &buffers.values)
             case PBFSchema.wayRefs: PackedVarints.zigzagSums(reader.packed(wire: field.wire), into: &buffers.refs)
             default: reader.skip(wire: field.wire)
             }
         }
+        if reader.isDamaged { throw PBFError.unreadableBlock }
+        if Sink.readsEdits { sink.edited(edit) }
         sink.way(
             id: id,
             refs: buffers.refs.slice,
@@ -96,8 +103,8 @@ enum BlockDecoder {
         block: OSMBlock,
         into sink: inout Sink,
         buffers: inout DecodeBuffers
-    ) {
-        var id: Int64 = 0
+    ) throws {
+        var id: Int64 = 0, edit: Int64?
         buffers.refs.removeAll()
         buffers.keys.removeAll()
         buffers.values.removeAll()
@@ -106,7 +113,9 @@ enum BlockDecoder {
         var reader = ProtoReader(bytes)
         while let field = reader.nextField() {
             switch field.number {
-            case PBFSchema.elementID: id = Int64(bitPattern: reader.varint())
+            case PBFSchema.elementID: id = Int64(bitPattern: reader.varint(wire: field.wire))
+            case PBFSchema.elementInfo where Sink.readsEdits:
+                edit = try date(in: reader.lengthDelimited(wire: field.wire)).map(block.seconds)
             case PBFSchema.elementKeys: PackedVarints.int32(reader.packed(wire: field.wire), into: &buffers.keys)
             case PBFSchema.elementVals: PackedVarints.int32(reader.packed(wire: field.wire), into: &buffers.values)
             case PBFSchema.memberRoles: PackedVarints.int32(reader.packed(wire: field.wire), into: &buffers.roles)
@@ -115,6 +124,8 @@ enum BlockDecoder {
             default: reader.skip(wire: field.wire)
             }
         }
+        if reader.isDamaged { throw PBFError.unreadableBlock }
+        if Sink.readsEdits { sink.edited(edit) }
         sink.relation(
             id: id,
             memberKinds: buffers.kinds.slice,
@@ -124,5 +135,19 @@ enum BlockDecoder {
             values: buffers.values.slice,
             block: block
         )
+    }
+
+    private static func date(in info: UnsafeRawBufferPointer) throws -> Int64? {
+        var date: Int64?
+        var reader = ProtoReader(info)
+        while let field = reader.nextField() {
+            if field.number == PBFSchema.infoDate {
+                date = Int64(bitPattern: reader.varint(wire: field.wire))
+            } else {
+                reader.skip(wire: field.wire)
+            }
+        }
+        if reader.isDamaged { throw PBFError.unreadableBlock }
+        return date
     }
 }

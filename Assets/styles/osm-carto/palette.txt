@@ -37,6 +37,7 @@ poly 0x4e 5 #aedfa3  Orchard  # @orchard landcover.mss:9,140-142; pattern in gra
 poly 0x1b 5 #aedfa3  Vineyard  # @orchard landcover.mss:9,126-128; pattern in graphics.txt
 poly 0x5a 5 #c9e1bf  Allotments  # @allotments landcover.mss:8,303-305; pattern in graphics.txt
 poly 0x1f 5 #f2efe9  Mountain meadow  # not drawn by carto: no layer selects natural=fell (project.mml); land
+poly 0x2a 5 #cdebb0  Grass  # @grass landcover.mss:3,353-357
 poly 0x55 5 #cdebb0  Grassland  # @grass landcover.mss:3,353-357
 poly 0x15 6 #cdebb0  Village Green  # @grass landcover.mss:3, landuse_village_green landcover.mss:356-357; over the woods in a build, as in the reference TYP
 poly 0x1d 5 #f2efe9  Common  # not drawn by carto: leisure=common is in no layer's list (project.mml landcover); land

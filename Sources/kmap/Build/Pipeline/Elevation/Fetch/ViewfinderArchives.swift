@@ -1,54 +1,60 @@
 import Foundation
 
+/// The archives of Viewfinder, looked through source by source.
 struct ViewfinderArchives {
-    let log: Log
-    let resolutions: [Int]
-    private(set) var indexes: [Int: ViewfinderDEM.Index] = [:]
-    private let downloader: Downloader
-    private let runner: ProcessRunner
+    private let sources: [ViewfinderDEM]
+    private var downloads: [ViewfinderDEM: ViewfinderDownload] = [:]
+    /// Why a source has no index. Its cells are not known then.
+    private var troubles: [ViewfinderDEM: ViewfinderTrouble] = [:]
 
-    init(context: BuildContext, resolutions: [Int]) async throws {
-        log = context.log
-        self.resolutions = resolutions
-        downloader = Downloader(log: context.log)
-        runner = context.control.makeRunner()
-        for resolution in resolutions {
-            indexes[resolution] = try await ViewfinderDEM.index(resolution) { context.log.append($0) }
+    init(context: BuildContext, sources: [ViewfinderDEM], flight: Flight) async throws {
+        let log = context.log, server = context.control.servers, runner = context.control.makeRunner()
+        self.sources = sources
+        for source in sources {
+            do {
+                downloads[source] = ViewfinderDownload(
+                    source: source,
+                    index: try await ViewfinderIndex.open(for: source, server: server) { log.append($0) },
+                    logger: log,
+                    flight: flight,
+                    server: server,
+                    runner: runner
+                ) { log.append($0) }
+            } catch let trouble as ViewfinderTrouble {
+                log.warn(ErrorWords.of(trouble))
+                troubles[source] = trouble
+            }
         }
     }
 
-    /// At the first resolution that has the cell.
+    /// From the first source that has the cell.
     /// - Parameter begins: called before each download.
-    /// - Returns: `trouble` where an archive that should hold the cell did not come. Without it, a
-    /// cell not found is sea.
-    mutating func fetch(_ cell: String, begins: () -> Void) async throws -> (found: Bool, tried: Bool, trouble: Error?)
-    {
-        var tried = false
-        var trouble: Error?
-        for resolution in resolutions {
-            let cached = ViewfinderDEM.cachedTile(cell, resolution: resolution)
-            if ViewfinderDEM.isComplete(cached, resolution: resolution) { return (true, tried, nil) }
-            guard var index = indexes[resolution] else { continue }
-            // On a throw too: a fetch finding a claimed cell missing corrects the index.
-            defer { indexes[resolution] = index }
+    /// - Returns: `trouble` where the cell may be in an archive that did not come. Without it, a
+    ///   cell not found is sea.
+    mutating func fetch(
+        _ cell: DegreeCell,
+        begins: () -> Void
+    ) async throws -> (found: Bool, trouble: ViewfinderTrouble?) {
+        var trouble: ViewfinderTrouble?
+        for source in sources {
+            if source.has(cell) { return (true, nil) }
+            trouble = Self.graver(trouble, troubles[source])
             do {
                 try Task.checkCancellation()
-                begins()
-                tried = true
-                _ = try await ViewfinderDEM.fetch(
-                    cell,
-                    resolution: resolution,
-                    index: &index,
-                    downloader: downloader,
-                    runner: runner
-                ) { [log] in log.append($0) }
-                return (true, tried, nil)
-            } catch {
+                try await downloads[source]?.fetch(cell, begins: begins)
+                if source.has(cell) { return (true, nil) }
+            } catch let failure as ViewfinderTrouble {
                 // Or a stop on the last cell reads as open sea.
-                if error is CancellationError || Task.isCancelled { throw CancellationError() }
-                if case ViewfinderTrouble.unreachable = error { trouble = error }
+                try Task.checkCancellation()
+                if !failure.isSea { trouble = Self.graver(trouble, failure) }
             }
         }
-        return (false, tried, trouble)
+        return (false, trouble)
+    }
+
+    /// One of a source goes before one of an archive.
+    private static func graver(_ one: ViewfinderTrouble?, _ other: ViewfinderTrouble?) -> ViewfinderTrouble? {
+        guard let one, let other else { return one ?? other }
+        return !one.isOfTheSource && other.isOfTheSource ? other : one
     }
 }

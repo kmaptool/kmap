@@ -6,7 +6,7 @@ final class ExtractJobTests: XCTestCase {
     func testADatedFileStandsInForABrokenAlias() throws {
         let latest = try XCTUnwrap(URL(string: "https://kmap.invalid/here-latest.osm.pbf"))
         let dated = try XCTUnwrap(URL(string: "https://kmap.invalid/here-261201.osm.pbf")), log = Log()
-        let info = Downloader.RemoteInfo(finalURL: dated, size: 5, acceptsRanges: true, lastModified: "then")
+        let info = RemoteInfo(finalURL: dated, size: 5, ranges: .promised, lastModified: "then")
         var job = job(latest)
         job.adopt(
             ExtractProbe(source: ExtractSource(url: dated, md5: nil, info: info, standIn: "here-261201.osm.pbf")),

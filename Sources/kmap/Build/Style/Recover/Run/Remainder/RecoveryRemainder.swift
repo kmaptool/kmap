@@ -49,7 +49,7 @@ struct RecoveryRemainder {
             if outcomes[key] != nil { continue }
             out.codes += 1
             // As on the ground: a code a build draws already has nothing to learn.
-            if !StyleRecovery.generated.contains(key.uppercased()), !rules.alreadyEmits(code.type, kind: code.kind) {
+            if !StyleRecovery.isGenerated(code.kind, code.type), !rules.alreadyEmits(code.type, kind: code.kind) {
                 out.never += 1
                 out.seen[slot] = RemainderSighting()
             }

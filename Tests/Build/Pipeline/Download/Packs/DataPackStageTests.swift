@@ -39,7 +39,7 @@ final class DataPackStageTests: XCTestCase {
     // The loopback server is of POSIX sockets.
     #if !os(Windows)
     func testAPackTheBuildLacksIsFetchedAndKept() throws {
-        let (server, gets) = try served(Data(repeating: 7, count: 2_000_000))
+        let (server, gets) = try served(ZipFixture.archive([("x", Data(count: 1_100_000))]))
         defer { server.stop() }
         let pack = try self.pack(at: "http://127.0.0.1:\(server.port)/pack.zip"), stage = try run([pack])
         XCTAssertTrue(pack.isInstalled)
@@ -48,8 +48,23 @@ final class DataPackStageTests: XCTestCase {
         XCTAssertTrue(stage.detail.hasPrefix("test pack"), stage.detail)
     }
 
+    func testAnUpdateThatCameIsNotAskedAboutUntilTheNextInterval() throws {
+        let (server, _) = try served(ZipFixture.archive([("x", Data(count: 1_100_000))]))
+        defer { server.stop() }
+        let here = try pack(at: "http://127.0.0.1:\(server.port)/pack.zip", bytes: 2_000_000)
+        let gone = try pack(bytes: 2_000_000)
+        for (pack, isSettled) in [(gone, false), (here, true)] {
+            let build = PipelineFixture.context(), before = build.settings.settings.dataChecked
+            defer { build.settings.update { $0.dataChecked = before } }
+            build.settings.update { $0.dataChecked = [:] }
+            let update = DataPackUpdate(pack: pack, news: news)
+            try blocking { try await DataPackStage(context: build, packs: [pack]).run([update]) }
+            XCTAssertEqual(build.settings.settings.dataChecked["sea"] != nil, isSettled)
+        }
+    }
+
     func testAnInstalledPackIsFetchedOnlyForNews() throws {
-        let (server, gets) = try served(Data(repeating: 7, count: 2_000_000))
+        let (server, gets) = try served(ZipFixture.archive([("x", Data(count: 1_100_000))]))
         defer { server.stop() }
         let pack = try self.pack(at: "http://127.0.0.1:\(server.port)/pack.zip", bytes: 2_000_000)
         XCTAssertEqual(try run([pack]).status, .skipped)
@@ -59,7 +74,7 @@ final class DataPackStageTests: XCTestCase {
     private func served(_ body: Data) throws -> (LoopbackServer, Locked<Int>) {
         let gets = Locked(0)
         let server = try LoopbackServer { request in
-            let headers = [("Content-Length", "\(body.count)")]
+            let headers = [("Content-Length", "\(body.count)"), ("Accept-Ranges", "none")]
             guard request.method == "GET" else { return .init(status: 200, headers: headers) }
             gets.withLock { $0 += 1 }
             return .init(status: 200, headers: headers, body: body)
@@ -70,7 +85,7 @@ final class DataPackStageTests: XCTestCase {
 
     private func pack(at url: String = "https://kmap.invalid/pack.zip", bytes: Int? = nil) throws -> DataPack {
         let file = folder.appendingPathComponent("pack.zip")
-        if let bytes { try Data(count: bytes).write(to: file) }
+        if let bytes { try ZipFixture.whole(bytes: bytes).write(to: file) }
         return DataPack(id: .sea, url: try XCTUnwrap(URL(string: url)), file: file, what: "test pack", withoutIt: "")
     }
 

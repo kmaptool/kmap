@@ -9,11 +9,13 @@ struct ProfilesCommand: CLICommand {
     private static let withOptions: Set<String> = ["new", "set"]
 
     let arguments: [String]
-    private let store = CLISettings.store()
+    private let store = SettingsStore()
 
     init(arguments: [String]) {
         self.arguments = arguments
     }
+
+    var readsSettings: Bool { true }
 
     private var names: ProfileNames { ProfileNames(store: store) }
 

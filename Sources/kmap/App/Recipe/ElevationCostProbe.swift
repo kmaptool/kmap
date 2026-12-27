@@ -1,23 +1,27 @@
 import Foundation
 
-/// What the chosen elevation sources would cost to fetch, estimated for the source list
-/// on the form and kept until the list changes. A pending, an answered and a stale
-/// estimate stay distinguishable.
+/// The download cost of the elevation sources on the form, kept until the list changes.
 @MainActor
 final class ElevationCostProbe {
-    private(set) var estimates: [ElevationCost.Estimate] = []
+    private(set) var estimates: [ElevationEstimate] = []
     private(set) var isRunning = false
     private var estimatedFor = ""
-    /// The estimate under way, and the sources it is for: one for other sources is
-    /// stopped, and so is one whose screen has gone.
+    /// The estimate under way and its sources. It is stopped for other sources, or once the screen
+    /// is gone.
     private var work: Task<Void, Never>?
     private var runningFor = ""
 
-    /// Re-estimates when the figure shown no longer belongs to `sources`. Empty sources,
-    /// for a build without elevation, cost nothing and ask nothing.
+    deinit { work?.cancel() }
+
+    /// Whether `estimates` are of the latest sources.
+    var hasAnswered: Bool { !isRunning && !estimatedFor.isEmpty }
+
+    /// Re-estimates where the figure is not of `sources`. Empty sources, of a build without
+    /// elevation, cost nothing.
     func refresh(sources: String, regions: [Region]) {
-        guard sources != estimatedFor, !(isRunning && runningFor == sources) else { return }
+        if isRunning && runningFor == sources { return }
         stop()
+        guard sources != estimatedFor else { return }
         guard !sources.isEmpty else {
             estimates = []
             estimatedFor = ""
@@ -26,10 +30,13 @@ final class ElevationCostProbe {
         isRunning = true
         runningFor = sources
         work = Task { [weak self] in
-            let estimate = await ElevationCost.estimate(sources: sources, regions: regions)
-            guard !Task.isCancelled else { return }
+            let estimate = await ElevationCost().estimate(
+                DEMSourceList(sources),
+                cells: ElevationFootprint.cells(of: regions)
+            )
             await MainActor.run {
-                guard let self else { return }
+                // Checked here, as a stop comes from the main actor.
+                guard !Task.isCancelled, let self else { return }
                 self.estimates = estimate
                 self.estimatedFor = sources
                 self.isRunning = false
@@ -38,11 +45,16 @@ final class ElevationCostProbe {
         }
     }
 
+    /// The next refresh estimates again.
+    func forget() {
+        stop()
+        estimates = []
+        estimatedFor = ""
+    }
+
     func stop() {
         work?.cancel()
         work = nil
         isRunning = false
     }
-
-    deinit { work?.cancel() }
 }

@@ -1,6 +1,9 @@
 import Foundation
 
 final class BuildControl: Sendable {
+    /// Of the downloads of the whole build.
+    let servers = ServerRecord()
+
     private let state = Locked(BuildControlState())
 
     var wasCancelled: Bool { state.withLock { $0.cancelled } }
@@ -44,6 +47,12 @@ final class BuildControl: Sendable {
         }
     }
 
+    /// Rethrows what ends the build whatever could be left out of the map: a stop, or a full disk.
+    func rethrowIfFinal(_ error: Error) throws {
+        try rethrowIfCancelled(error)
+        if FileTools.isOutOfSpace(error) { throw error }
+    }
+
     /// At once if the stop came first: the 2 can race.
     func onCancel(_ stop: @escaping @Sendable () -> Void) {
         let cancelled = state.withLock { state -> Bool in
@@ -60,7 +69,7 @@ final class BuildControl: Sendable {
     }
 
     func makeDownloader(_ log: Log) -> Downloader {
-        let downloader = Downloader(log: log)
+        let downloader = Downloader(log: log, server: servers)
         onCancel { downloader.cancel() }
         return downloader
     }

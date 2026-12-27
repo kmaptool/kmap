@@ -1,8 +1,10 @@
 import Foundation
 
 struct RuleReassignment: Equatable {
-    /// Tells a number a person chose from one kmap moved.
+    /// Distinguishes a number chosen by a person from one moved by kmap.
     static let mark = "# kmap: was "
+    /// Distinguishes a number from the sheet of a recovered style from one moved by kmap.
+    static let sheetMark = "# kmap: by the sheet"
 
     let file: String
 
@@ -27,6 +29,9 @@ struct RuleReassignment: Equatable {
         if !note.isEmpty { lines[index] += "  # kmap: \(note)" }
         return lines
     }
+
+    /// Whether the number of the rule was chosen for the TYP, and is not kmap's own.
+    static func isChosen(_ line: String) -> Bool { line.contains(mark) || line.contains(sheetMark) }
 
     /// `[0x2f06`: the number alone would match a resolution too.
     private static func bracket(_ code: Int) -> String { "[" + TypeMeaning.hex(code) }

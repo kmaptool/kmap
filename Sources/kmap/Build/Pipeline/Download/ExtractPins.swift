@@ -9,12 +9,19 @@ struct ExtractPins {
 
     func url(of cached: URL) -> URL { folder.appendingPathComponent(cached.lastPathComponent) }
 
-    func pin(_ extracts: [URL]) -> [URL] {
-        extracts.map { cached in
-            let pinned = url(of: cached)
-            FileTools.removeIfPresent(pinned)
-            Paths.ensure(folder)
-            return FileTools.hardLink(cached, at: pinned) ? pinned : cached
+    /// What the build reads: the extract in the cache where it cannot be held, as on another disk.
+    func held(_ cached: URL) -> URL {
+        let pinned = url(of: cached)
+        return FileTools.exists(pinned) ? pinned : cached
+    }
+
+    /// - Returns: false where another kmap has just put the extract aside.
+    func pin(_ cached: URL) -> Bool {
+        let pinned = url(of: cached)
+        FileTools.removeIfPresent(pinned)
+        Paths.ensure(folder)
+        return SuspectExtract.holding(cached) {
+            FileTools.hardLink(FileTools.resolvingLinks(cached), at: pinned) || FileTools.exists(cached)
         }
     }
 

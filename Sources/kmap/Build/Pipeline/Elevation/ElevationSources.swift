@@ -1,42 +1,38 @@
 import Foundation
 
-/// In the order tried: the first to answer wins.
+/// In the order tried. The first one with the cell is used.
 struct ElevationSources: Sendable {
-    let ids: [String]
+    let list: [any DEMSource]
 
-    init(_ list: String) {
-        ids = list.lowercased().split(separator: ",")
-            .map { CopernicusDEM.canonicalSourceID($0.trimmingCharacters(in: .whitespaces)) }
-            .filter { !$0.isEmpty }
+    init(_ list: DEMSourceList) {
+        self.list = list.ids.compactMap(DEMSources.named)
     }
+
+    var ids: [String] { list.map(\.sourceID) }
 
     var steps: [ElevationFetchSource] {
         var steps: [ElevationFetchSource] = []
-        for id in ids {
-            if let source = DEMSources.named(id) {
-                steps.append(.direct(source))
-            } else if let resolution = Self.viewfinderResolution(id), resolution == 1 || resolution == 3 {
-                if case .viewfinder(let run)? = steps.last {
-                    steps[steps.count - 1] = .viewfinder(run + [resolution])
+        for source in list {
+            switch source.kind {
+            case .tiled(let source): steps.append(.tiled(source))
+            case .gedtm(let source): steps.append(.gedtm(source))
+            case .viewfinder(let source):
+                if case .viewfinder(let first, let others)? = steps.last {
+                    steps[steps.count - 1] = .viewfinder(first, then: others + [source])
                 } else {
-                    steps.append(.viewfinder([resolution]))
+                    steps.append(.viewfinder(source, then: []))
                 }
             }
         }
         return steps
     }
 
-    func left(_ cells: [(lat: Int, lon: Int)], to source: String) -> [(lat: Int, lon: Int)] {
-        let earlier = ids.prefix { $0 != source }.compactMap { id in
-            DEMSources.named(id)?.cacheDirectory ?? Self.viewfinderResolution(id).map(ViewfinderDEM.cacheDirectory)
-        }
-        return cells.filter { cell in
-            let name = "\(HGTName.of(lat: cell.lat, lon: cell.lon)).hgt"
-            return !earlier.contains { FileTools.exists($0.appendingPathComponent(name)) }
-        }
-    }
+    /// Whether a source is known to have only sea in the cell.
+    func isSea(_ cell: DegreeCell) -> Bool { list.contains { $0.isSea(cell) } }
 
-    private static func viewfinderResolution(_ id: String) -> Int? {
-        id.hasPrefix("view") ? Int(id.dropFirst(4)) : nil
+    /// The cells that no source before this one has.
+    func left(_ cells: [DegreeCell], to source: any DEMSource) -> [DegreeCell] {
+        let earlier = list.prefix { $0.sourceID != source.sourceID }
+        return cells.filter { cell in !earlier.contains { $0.has(cell) } }
     }
 }

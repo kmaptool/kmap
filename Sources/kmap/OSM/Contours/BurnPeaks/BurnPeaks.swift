@@ -1,150 +1,253 @@
 import Foundation
 
-/// OSM summit heights written into the .hgt tiles. The cell of a summit is lower than the summit,
-/// and the receiver interpolates around it, so the cell and the ring around it are raised to
-/// `ele`: only up, and only where `ele` agrees with the highest ground nearby.
+/// Writes the heights of OSM summits into the .hgt tiles. The cell of a summit is lower than the
+/// summit, and the receiver interpolates around it, so the cell and the ring around it are raised
+/// to `ele`: only up, and only where `ele` agrees with the highest ground nearby.
 struct BurnPeaks {
-    /// Below this a sample is a void, not ground.
-    static let void = -500
-    static let range = -500.0...9000.0
-    /// Cells raised each side of the summit's cell: the reach of any interpolation at the node.
-    static let ring = 1
+    /// Cells each side of that of the summit, as far as an interpolation at the node reaches.
+    private static let ring = 1
+    /// Metres that `ele` may differ from the ground anywhere.
+    private static let usualThreshold = 60.0
+    /// Metres round a summit where the relief is taken, or `radius` if that is more.
+    private static let surroundings = 300.0
+    /// Of the relief, what the elevation may cut off a sharp summit. Of 800 summits higher than the
+    /// ground of 2 sources those that the other source confirms end there.
+    private static let mostCutOff = 0.5
+    /// Of what is cut off at the node, how far a top beside it that is closer to `ele` may rise.
+    /// Over that the node is on its slope. The share splits the same summits best.
+    private static let mostRise = 0.5
 
     /// 1 per region of the build.
     var extracts: [URL]
-    var hgt: URL
-    var out: URL
-    /// How far `ele` may differ from the highest ground within `radius` metres.
-    var threshold = 60.0
+    /// The tiles, and where a raised one is written.
+    var tiles: [DegreeCell: (source: URL, copy: URL)]
+    /// Metres that `ele` may differ from the highest ground within `radius` metres. Nil for 60, and
+    /// more for a sharp summit.
+    var threshold: Double?
     var radius = 100.0
-    /// Checked between tiles: the pass has its own thread.
+    /// Checked between the tiles.
     var shouldStop: () -> Bool = { false }
-    /// Tiles to write, by name; nil for every tile holding a summit.
-    var tiles: Set<String>?
 
-    struct Report {
-        var peaks = 0
-        /// Summits with at least 1 cell raised; `cells` counts those cells.
-        var raised = 0
-        var cells = 0
-        var already = 0
-        var rejected: [(name: String, ele: Double, terrain: Int?, why: String)] = []
-        /// Summits on a tile this run does not write.
-        var outside = 0
-        var written: [String] = []
-        /// The rise of the own cell of each summit.
-        var gains: [Int] = []
-    }
-
-    struct Peak {
-        var lat: Double
-        var lon: Double
-        var ele: Double
-        var name: String
-    }
-
-    func run() throws -> Report {
-        try run(peaks: Self.peaks(in: extracts, shouldStop: shouldStop))
-    }
-
-    func run(peaks: [Peak]) throws -> Report {
-        var available: [String: URL] = [:]
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: hgt.path)) ?? [] {
-            guard name.lowercased().hasSuffix(".hgt"), name.count >= 7 else { continue }
-            available[String(name.prefix(7)).uppercased()] = hgt.appendingPathComponent(name)
+    /// The tiles of a folder that are named after a cell.
+    static func tiles(in folder: URL, to out: URL) -> [DegreeCell: (source: URL, copy: URL)] {
+        var tiles: [DegreeCell: (source: URL, copy: URL)] = [:]
+        for file in FileTools.contents(of: FileTools.resolvingLinks(folder), extension: "hgt") {
+            guard let cell = DegreeCell(name: file.deletingPathExtension().lastPathComponent) else { continue }
+            tiles[cell] = (file, out.appendingPathComponent(file.lastPathComponent))
         }
-        var byTile: [String: [Peak]] = [:]
-        for peak in peaks {
-            byTile[HGTName.of(lat: peak.lat, lon: peak.lon), default: []].append(peak)
-        }
+        return tiles
+    }
 
-        var report = Report()
-        report.peaks = peaks.count
-        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        // 2 tiles share their edge row, so a summit near the edge raises the neighbour too.
-        var spill: [String: [(peak: Peak, target: Int)]] = [:]
-        // 1 tile in memory at a time.
-        for (key, summits) in byTile.sorted(by: { $0.key < $1.key }) {
+    func run() throws -> BurnPeaksReport {
+        try run(summits: SummitScan.summits(in: extracts, shouldStop: shouldStop))
+    }
+
+    func run(summits: [Summit]) throws -> BurnPeaksReport {
+        var report = BurnPeaksReport()
+        report.peaks = summits.count
+        // By tile, what the summits of the neighbours raise on it.
+        var spill: [DegreeCell: [(square: SummitSquare, height: Int)]] = [:]
+        let byTile = Dictionary(grouping: summits) { DegreeCell(holding: $0.lat, $0.lon) }
+        for (degree, summits) in byTile.sorted(by: { $0.key.name < $1.key.name }) {
             if shouldStop() { throw CancellationError() }
-            guard let path = available[key], tiles?.contains(key) ?? true else {
+            guard let files = tiles[degree] else {
                 report.outside += summits.count
                 continue
             }
-            let tile = try Tile(path)
-            for peak in summits {
-                guard let target = burn(peak, into: tile, report: &report),
-                    let (row, column) = tile.index(peak.lat, peak.lon)
-                else { continue }
-                // Only the neighbours within the ring. Row 0 is the last row of the north tile.
-                let edge = tile.n - 1 - Self.ring
-                let north = row <= Self.ring, south = row >= edge
-                let west = column <= Self.ring, east = column >= edge
-                for dLat in -1...1 where dLat == 0 || (dLat == 1 ? north : south) {
-                    for dLon in -1...1 where (dLat != 0 || dLon != 0) && (dLon == 0 || (dLon == 1 ? east : west)) {
-                        var lon = tile.lon + dLon
-                        if lon > 179 { lon -= 360 } else if lon < -180 { lon += 360 }
-                        let neighbour = HGTName.of(lat: tile.lat + dLat, lon: lon)
-                        spill[neighbour, default: []].append((peak, target))
-                    }
+            guard var tile = read(files.source, of: degree, report: &report) else { continue }
+            // All by the ground as measured, before any is raised.
+            var beside: [DegreeCell: SummitTile] = [:]
+            let heights = summits.map { height(of: $0, on: tile, beside: &beside, report: &report) }
+            for case (let summit, let height?) in zip(summits, heights) {
+                let square = square(around: summit, on: tile, beside: &beside, report: &report)
+                raise(summit, to: height, in: square, on: &tile, report: &report)
+                for neighbour in tile.neighbours(of: tile.window(of: square)) {
+                    spill[neighbour, default: []].append((square, height))
                 }
             }
-            guard tile.dirty else { continue }
-            try keep(tile, in: &report)
+            try keep(tile, as: files.copy, in: &report)
         }
-        for (key, raised) in spill.sorted(by: { $0.key < $1.key }) {
+        for (degree, raised) in spill.sorted(by: { $0.key.name < $1.key.name }) {
             if shouldStop() { throw CancellationError() }
-            guard let path = available[key], tiles?.contains(key) ?? true else { continue }
-            // A copy from this run already has its own summits raised.
-            let written = out.appendingPathComponent(path.lastPathComponent)
-            let tile = try Tile(report.written.contains(path.lastPathComponent) ? written : path)
-            for (peak, target) in raised {
-                let (row, column) = tile.place(peak.lat, peak.lon)
-                report.cells += tile.raise(row, column, ring: Self.ring, to: target)
-            }
-            guard tile.dirty else { continue }
-            try keep(tile, in: &report)
+            guard let files = tiles[degree] else { continue }
+            // The copy of this run has its own summits raised.
+            let copy = report.written.contains(files.copy.lastPathComponent) ? files.copy : nil
+            guard var tile = read(files.source, of: degree, raisedIn: copy, report: &report) else { continue }
+            for (square, height) in raised { tile.raise(tile.window(of: square), to: height) }
+            try keep(tile, as: files.copy, in: &report)
         }
         return report
     }
 
-    private func keep(_ tile: Tile, in report: inout Report) throws {
-        let name = tile.path.lastPathComponent
-        try FileTools.write(Data(tile.samples), to: out.appendingPathComponent(name))
+    /// Nil for a tile that does not read. It is tried once.
+    private func read(
+        _ file: URL,
+        of degree: DegreeCell,
+        raisedIn copy: URL? = nil,
+        report: inout BurnPeaksReport
+    ) -> SummitTile? {
+        guard report.unread[degree] == nil else { return nil }
+        do {
+            return try SummitTile(file, of: degree, raisedIn: copy)
+        } catch {
+            report.unread[degree] = error
+            return nil
+        }
+    }
+
+    private func neighbour(
+        _ degree: DegreeCell,
+        beside: inout [DegreeCell: SummitTile],
+        report: inout BurnPeaksReport
+    ) -> SummitTile? {
+        if let known = beside[degree] { return known }
+        guard let source = tiles[degree]?.source else { return nil }
+        let tile = read(source, of: degree, report: &report)
+        beside[degree] = tile
+        return tile
+    }
+
+    private func keep(_ tile: SummitTile, as copy: URL, in report: inout BurnPeaksReport) throws {
+        guard tile.isChanged else { return }
+        report.cells += tile.raised
+        let folder = copy.deletingLastPathComponent()
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileTools.write(Data(tile.samples), to: copy)
+        } catch {
+            throw SummitTileTrouble.unwritten(folder, error)
+        }
+        let name = copy.lastPathComponent
         if !report.written.contains(name) { report.written.append(name) }
     }
 
-    /// Returns the resulting height, nil for a summit refused or outside the tile.
-    @discardableResult
-    private func burn(_ peak: Peak, into tile: Tile, report: inout Report) -> Int? {
-        guard let (row, column) = tile.index(peak.lat, peak.lon) else {
-            report.outside += 1
+    /// The height to write, or nil for a summit refused.
+    private func height(
+        of summit: Summit,
+        on tile: SummitTile,
+        beside: inout [DegreeCell: SummitTile],
+        report: inout BurnPeaksReport
+    ) -> Int? {
+        let cell = tile.cell(at: summit.lat, summit.lon), current = tile.height(cell.row, cell.column)
+        // A summit on the sea is misplaced.
+        if current <= HGTVoid.highest || current == 0 {
+            report.rejected.append((summit.name, summit.ele, nil, current == 0 ? "at sea level" : "void"))
             return nil
         }
-        let current = tile.get(row, column)
-        if current <= Self.void {
-            report.rejected.append((peak.name, peak.ele, nil, "void"))
-            return nil
-        }
-        // A summit on a sea cell is misplaced.
-        if current == 0 {
-            report.rejected.append((peak.name, peak.ele, nil, "at sea level"))
-            return nil
-        }
-        let highest = tile.localMax(row, column, radius: radius, lat: peak.lat)
-        guard let highest, abs(peak.ele - Double(highest)) <= threshold else {
-            report.rejected.append((peak.name, peak.ele, highest, "disagrees with the terrain"))
+        let highest = ground(within: radius, of: summit, on: tile, beside: &beside, report: &report)?.upperBound
+        guard let highest, agrees(summit, with: highest, on: tile, beside: &beside, report: &report) else {
+            report.rejected.append((summit.name, summit.ele, highest, "disagrees with the terrain"))
             return nil
         }
         // Half a metre rounds up, not to the nearest even number.
-        let target = Int(peak.ele.rounded(.toNearestOrAwayFromZero))
-        let lifted = tile.raise(row, column, ring: Self.ring, to: target)
-        guard lifted > 0 else {
+        return Int(summit.ele.rounded(.toNearestOrAwayFromZero))
+    }
+
+    /// Near the highest ground around, or above it where the relief is as sharp. A node on the
+    /// slope of another top is misplaced.
+    private func agrees(
+        _ summit: Summit,
+        with highest: Int,
+        on tile: SummitTile,
+        beside: inout [DegreeCell: SummitTile],
+        report: inout BurnPeaksReport
+    ) -> Bool {
+        let above = summit.ele - Double(highest)
+        if let threshold { return abs(above) <= threshold }
+        let ring = { (_: SummitTile) in (rows: Self.ring, columns: Self.ring) }
+        guard above >= -Self.usualThreshold,
+            let node = ground(of: summit, on: tile, beside: &beside, report: &report, reach: ring)?.upperBound
+        else { return false }
+        let cutOff = summit.ele - Double(node)
+        if cutOff <= Self.usualThreshold { return true }
+        guard
+            let around = ground(
+                within: max(radius, Self.surroundings),
+                of: summit,
+                on: tile,
+                beside: &beside,
+                report: &report
+            )
+        else { return false }
+        let top = around.upperBound, isCloser = abs(summit.ele - Double(top)) < abs(above)
+        if isCloser, Double(top - node) > cutOff * Self.mostRise { return false }
+        return above <= max(Self.usualThreshold, Double(top - around.lowerBound) * Self.mostCutOff)
+    }
+
+    private func ground(
+        within metres: Double,
+        of summit: Summit,
+        on tile: SummitTile,
+        beside: inout [DegreeCell: SummitTile],
+        report: inout BurnPeaksReport
+    ) -> ClosedRange<Int>? {
+        ground(of: summit, on: tile, beside: &beside, report: &report) { $0.reach(of: metres, at: summit.lat) }
+    }
+
+    /// The lowest and the highest, which may be on the next tile.
+    /// - Parameter reach: the cells each side of that of the summit.
+    private func ground(
+        of summit: Summit,
+        on tile: SummitTile,
+        beside: inout [DegreeCell: SummitTile],
+        report: inout BurnPeaksReport,
+        reach: (SummitTile) -> (rows: Int, columns: Int)
+    ) -> ClosedRange<Int>? {
+        let cell = tile.cell(at: summit.lat, summit.lon), here = reach(tile)
+        let window = tile.window(around: cell, rows: here.rows, columns: here.columns)
+        var found = [tile.ground(in: window)]
+        for degree in tile.neighbours(of: window) {
+            guard let neighbour = neighbour(degree, beside: &beside, report: &report) else { continue }
+            let cell = neighbour.cell(at: summit.lat, summit.lon), there = reach(neighbour)
+            found.append(
+                neighbour.ground(in: neighbour.window(around: cell, rows: there.rows, columns: there.columns))
+            )
+        }
+        return found.compactMap { $0 }
+            .reduce(nil) { all, one in
+                min(
+                    all?.lowerBound ?? one.lowerBound,
+                    one.lowerBound
+                )...max(all?.upperBound ?? one.upperBound, one.upperBound)
+            }
+    }
+
+    /// The cell of a summit and its ring, of the coarsest tile that they reach: on the edge of 2
+    /// tiles both are to have the same ground.
+    private func square(
+        around summit: Summit,
+        on tile: SummitTile,
+        beside: inout [DegreeCell: SummitTile],
+        report: inout BurnPeaksReport
+    ) -> SummitSquare {
+        func square(on tile: SummitTile) -> SummitSquare {
+            let cell = tile.cell(at: summit.lat, summit.lon)
+            return tile.square(of: tile.window(around: cell, rows: Self.ring, columns: Self.ring))
+        }
+        var coarsest = tile
+        while true {
+            let reached = tile.neighbours(of: tile.window(of: square(on: coarsest)))
+                .compactMap { neighbour($0, beside: &beside, report: &report) }
+            guard let next = reached.min(by: { $0.n < $1.n }), next.n < coarsest.n else {
+                return square(on: coarsest)
+            }
+            coarsest = next
+        }
+    }
+
+    private func raise(
+        _ summit: Summit,
+        to height: Int,
+        in square: SummitSquare,
+        on tile: inout SummitTile,
+        report: inout BurnPeaksReport
+    ) {
+        let cell = tile.cell(at: summit.lat, summit.lon), current = tile.height(cell.row, cell.column)
+        guard tile.raise(tile.window(of: square), to: height) > 0 else {
             report.already += 1
-            return target
+            return
         }
         report.raised += 1
-        report.cells += lifted
-        if target > current { report.gains.append(target - current) }
-        return target
+        if height > current { report.gains.append(height - current) }
     }
 }

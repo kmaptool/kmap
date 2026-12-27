@@ -7,7 +7,14 @@ struct SubstitutionApply {
 
     let entries: [SubstitutionEntry]
 
-    init(_ sheet: String) { entries = SubstitutionSheet.parse(sheet) }
+    /// - Parameter mark: written after each type of the sheet, to distinguish it from kmap's own.
+    init(_ sheet: String, marking mark: String? = nil) {
+        entries = SubstitutionSheet.parse(sheet).map { entry in
+            guard let mark else { return entry }
+            let new = entry.new.map { RuleText.typeToken(of: $0) == nil ? $0 : "\($0)  \(mark)" }
+            return SubstitutionEntry(file: entry.file, old: entry.old, new: new)
+        }
+    }
 
     func apply(to files: RuleFiles) throws -> SubstitutionOutcome {
         var outcome = SubstitutionOutcome()
@@ -52,6 +59,8 @@ struct SubstitutionApply {
     }
 
     private static func bare(_ line: String) -> String {
-        line.components(separatedBy: " [0x")[0].components(separatedBy: "{")[0].trimmingCharacters(in: .whitespaces)
+        JavaPattern.withoutStems(
+            line.components(separatedBy: " [0x")[0].components(separatedBy: "{")[0].trimmingCharacters(in: .whitespaces)
+        )
     }
 }

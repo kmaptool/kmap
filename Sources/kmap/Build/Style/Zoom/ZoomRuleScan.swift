@@ -12,7 +12,7 @@ struct ZoomRuleScan {
                 pending = nil
                 continue
             }
-            guard let open = line.firstIndex(of: "["),
+            guard let open = RuleText.typeStart(of: line),
                 let close = line[open...].firstIndex(of: "]")
             else {
                 // An `include`, `<finalize>` or actions alone are no condition.

@@ -32,6 +32,12 @@ enum HideableGenerator {
         "internet_access-yes": "Internet access"
     ]
 
+    /// A tag that the map draws as another one: hidden with it.
+    static let drawnAs: [String: (key: String, value: String)] = [
+        "public_transport=platform": ("highway", "bus_stop"),
+        "railway=platform": ("railway", "halt")
+    ]
+
     /// Hidden, they would empty the map.
     static let protectedKeys: Set<String> = ["place"]
 
@@ -42,7 +48,9 @@ enum HideableGenerator {
         // It cannot be removed on its own.
         guard !line.hasSuffix("|") else { return nil }
 
-        var at = line.startIndex
+        // In brackets a rule has an entry only as a tag drawn as another one.
+        let isBracketed = line.hasPrefix("(")
+        var at = line.firstIndex { $0 != "(" } ?? line.endIndex
         func take(while allowed: (Character) -> Bool) -> String {
             let from = at
             while at < line.endIndex, allowed(line[at]) { at = line.index(after: at) }
@@ -69,7 +77,9 @@ enum HideableGenerator {
         let after = rest[type.upperBound...]
         guard let digit = after.first, digit.isHexDigit else { return nil }
 
-        return HideableRule(key: key, value: value, line: raw.trimmingCharacters(in: .whitespaces))
+        let other = drawnAs["\(key)=\(value)"]
+        guard other != nil || !isBracketed else { return nil }
+        return HideableRule(key: other?.key ?? key, value: other?.value ?? value, line: line)
     }
 
     static func humanised(_ value: String) -> String {

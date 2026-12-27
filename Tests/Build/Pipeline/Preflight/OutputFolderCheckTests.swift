@@ -16,6 +16,19 @@ final class OutputFolderCheckTests: XCTestCase {
     }
 
     #if canImport(Darwin)
+    func testAFolderThatTakesNoFilesInItsFoldersStopsTheBuild() throws {
+        let folder = try scratchFolder()
+        func chmod(_ arguments: [String]) throws {
+            let process = try Process.run(URL(fileURLWithPath: "/bin/chmod"), arguments: arguments + [folder.path])
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0)
+        }
+        try chmod(["+a", "everyone deny add_file,directory_inherit"])
+        defer { try? chmod(["-N"]) }
+        XCTAssertThrowsError(try OutputFolderCheck(folder: folder).run())
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+    }
+
     /// As the root of a Windows disk, which takes folders but no files.
     func testAFolderThatTakesOnlyFoldersIsTaken() throws {
         let folder = try scratchFolder()

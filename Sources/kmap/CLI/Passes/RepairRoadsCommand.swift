@@ -9,17 +9,18 @@ struct RepairRoadsCommand: CLICommand {
 
     static func pass(_ flags: CLIFlags, from source: URL, to destination: URL) -> AnnotatePass {
         var pass = AnnotatePass(source: source, destination: destination)
-        pass.repairRadius = flags.double("limit") ?? BuildRecipe.defaultHealRadius
-        pass.bridgeObstacles = !flags.has("no-bridges")
-        pass.language = flags.value("labels") ?? pass.language
-        pass.dropDuplicateDescriptions = flags.has("drop-duplicate-descriptions")
-        pass.markDuplicateVenues = flags.has("mark-duplicate-venues")
-        pass.dem =
+        let elevation =
             flags.value("sources").map {
-                DEMDirectories.ranked(
-                    chosen: CopernicusDEM.canonicalSourceList($0).split(separator: ",").map(String.init)
-                )
+                DEMDirectories.ranked(chosen: DEMSourceList($0).ids)
             } ?? [CopernicusDEM.glo30.cacheDirectory]
+        pass.repair = RepairScanOptions(
+            radius: flags.double("limit") ?? BuildRecipe.defaultHealRadius,
+            bridgesObstacles: !flags.has("no-bridges"),
+            terrain: .folders(elevation)
+        )
+        pass.language = flags.value("labels") ?? pass.language
+        pass.labels.dropsRepeatedDescriptions = flags.has("drop-duplicate-descriptions")
+        pass.markDuplicateVenues = flags.has("mark-duplicate-venues")
         return pass
     }
 
@@ -51,7 +52,7 @@ struct RepairRoadsCommand: CLICommand {
         // The search grid grows with the square of the reach.
         let radii = BuildOptions.repairRadiusMetres
         let pass = Self.pass(flags, from: source, to: destination)
-        guard flags.notNumbers(["limit"]).isEmpty, radii.contains(pass.repairRadius) else {
+        guard flags.notNumbers(["limit"]).isEmpty, radii.contains(pass.repair.radius) else {
             return CLIOutput.refuse(
                 "--limit must be metres, \(Int(radii.lowerBound)) to \(Int(radii.upperBound))"
             )

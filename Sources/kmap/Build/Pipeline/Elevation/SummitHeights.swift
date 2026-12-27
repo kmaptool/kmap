@@ -11,54 +11,56 @@ struct SummitHeights: BuildStep {
     /// A copy from an earlier attempt must not shadow the cache: its contours would trace the
     /// raised summits as rings.
     func clear() {
-        relief.store.burned([])
+        relief.store.burned([:])
         FileTools.removeIfPresent(root)
     }
 
     func burn(_ extracts: [URL]) {
         guard recipe.demLayer, recipe.fixSummits else { return }
         clear()
-        let tiles = tilesBySource()
+        let tiles = tiles()
         guard !tiles.isEmpty else { return }
-        let peaks: [BurnPeaks.Peak]
+        let summits: [Summit]
         do {
-            peaks = try BurnPeaks.peaks(in: extracts, shouldStop: control.stopAsked)
+            summits = try SummitScan.summits(in: extracts, shouldStop: control.stopAsked)
         } catch {
             guard !control.isCancelled, !Task.isCancelled else { return }
             log.warn("summit heights left out: \(ErrorWords.of(error))")
             return
         }
-        var burned: [URL] = []
-        for (source, names) in tiles.sorted(by: { $0.key.path < $1.key.path }) {
-            let copies = root.appendingPathComponent(source.lastPathComponent, isDirectory: true)
-            do {
-                var burn = BurnPeaks(extracts: extracts, hgt: source, out: copies)
-                burn.tiles = names
-                burn.shouldStop = control.stopAsked
-                let report = try burn.run(peaks: peaks)
-                log.append(
-                    "\(report.raised) summit height(s) written into"
-                        + " \(report.written.count) tile(s) of \(source.lastPathComponent),"
-                        + " \(report.rejected.count) rejected as bad OSM"
-                )
-                if !report.written.isEmpty { burned.append(copies) }
-            } catch {
-                guard !control.isCancelled, !Task.isCancelled else { return }
-                log.warn("summit heights left out of \(source.lastPathComponent): \(ErrorWords.of(error))")
-            }
-        }
-        relief.store.burned(burned)
+        relief.store.burned(burn(summits, into: tiles))
     }
 
-    /// Each from the first source that has it, as the DEM layer takes them.
-    private func tilesBySource() -> [URL: Set<String>] {
-        let sources = relief.store.searchPaths()
-        var tiles: [URL: Set<String>] = [:]
+    /// The copies of a source go together: with some of them the edges of its tiles would differ.
+    /// - Returns: the folder of each copy written.
+    func burn(_ summits: [Summit], into tiles: [DegreeCell: (source: URL, copy: URL)]) -> [DegreeCell: URL] {
+        do {
+            let report = try BurnPeaks(extracts: [], tiles: tiles, shouldStop: control.stopAsked).run(summits: summits)
+            log.append(
+                "\(report.raised) summit height(s) written into \(report.written.count) tile(s),"
+                    + " \(report.rejected.count) rejected as bad OSM"
+            )
+            for trouble in report.troubles { log.warn("summit heights left out: \(ErrorWords.of(trouble))") }
+            return tiles.filter { report.written.contains($0.key.tileName) }
+                .mapValues { $0.copy.deletingLastPathComponent() }
+        } catch {
+            guard !control.isCancelled, !Task.isCancelled else { return [:] }
+            log.warn("summit heights left out: \(ErrorWords.of(error))")
+            FileTools.removeIfPresent(root)
+            guard case SummitTileTrouble.unwritten(let folder, _) = error else { return [:] }
+            let others = tiles.filter { $0.value.copy.deletingLastPathComponent() != folder }
+            return others.isEmpty ? [:] : burn(summits, into: others)
+        }
+    }
+
+    /// Each from the first source that has it, as the DEM layer takes them. The copies are in a
+    /// folder of the same name, which tells their resolution.
+    func tiles() -> [DegreeCell: (source: URL, copy: URL)] {
+        var tiles: [DegreeCell: (source: URL, copy: URL)] = [:]
         for cell in relief.ground.cells {
-            let name = HGTName.of(lat: cell.lat, lon: cell.lon)
-            guard let source = sources.first(where: { FileTools.exists($0.appendingPathComponent(name + ".hgt")) })
-            else { continue }
-            tiles[source, default: []].insert(name)
+            guard let source = relief.store.folder(of: cell) else { continue }
+            let copies = root.appendingPathComponent(source.lastPathComponent, isDirectory: true)
+            tiles[cell] = (source.appendingPathComponent(cell.tileName), copies.appendingPathComponent(cell.tileName))
         }
         return tiles
     }

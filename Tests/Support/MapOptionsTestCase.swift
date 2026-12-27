@@ -24,7 +24,7 @@ class MapOptionsTestCase: XCTestCase {
     }
 
     func map(_ build: BuildContext) -> MapOptions {
-        MapOptions(recipe: build.recipe, copyright: CopyrightFile(context: build, relief: Relief(build.recipe)).write())
+        MapOptions(recipe: build.recipe, copyright: CopyrightFile(context: build, relief: Relief(build)).write())
     }
 
     func pack(_ build: BuildContext, typ: URL? = nil) -> PackOptions {

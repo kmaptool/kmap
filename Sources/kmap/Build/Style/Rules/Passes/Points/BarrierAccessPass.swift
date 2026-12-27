@@ -1,6 +1,6 @@
 import Foundation
 
-/// Names a barrier and says when it cannot be passed.
+/// Names a barrier, with a note where it cannot be passed.
 struct BarrierAccessPass: RulePass {
     let words: StyleWords
 
@@ -15,42 +15,42 @@ struct BarrierAccessPass: RulePass {
         let noEntry = words("barrier.no-entry")
         let priv = words("barrier.private")
 
-        var lines = [
-            "\(marker) ----------------------------------------------",
-            "# Action-only: the barrier still falls through to the type rules below.",
-            ""
-        ]
+        // `foot` is for walkers, `access` for all that have no tag of their own.
+        let states =
+            [("locked=yes", locked)]
+            + [("no", noEntry), ("private", priv)].map { value, word in
+                ("locked!=yes & (foot=\(value) | (foot!=* & access=\(value)))", word)
+            }
+        var notes: [String] = [], names: [String] = []
         for tag in tags {
-            let base = "${name|def:\(words("barrier.\(tag)"))}"
-            lines.append("barrier=\(tag) & locked=yes { name '\(base) (\(locked))' }")
-            lines.append(
-                "barrier=\(tag) & locked!=yes & access=no"
-                    + " { name '\(base) (\(noEntry))' }"
-            )
-            lines.append(
-                "barrier=\(tag) & locked!=yes & access!=no & foot=no"
-                    + " { name '\(base) (\(noEntry))' }"
-            )
-            lines.append(
-                "barrier=\(tag) & locked!=yes & access=private & foot!=yes"
-                    + " { name '\(base) (\(priv))' }"
-            )
-            lines.append("barrier=\(tag) { name '\(base)' }")
+            let name = words("barrier.\(tag)")
+            notes += states.map { state, word in
+                let labels = ["${name}", "\(name) ${ref}", name].map { "'\($0) (\(word))'" }
+                return "barrier=\(tag) & \(state) { name \(labels.joined(separator: " | ")) }"
+            }
+            names.append("barrier=\(tag) { name '${name|def:\(name)}' }")
         }
 
-        // Ahead of the block that draws them, which ends the barrier.
-        switch try files.insert(
-            lines.joined(separator: "\n"),
-            marked: marker,
-            beforeLineWith: BarrierRules.note,
-            into: "points"
-        ) {
-        case .added:
-            log.append("barriers named in the map's language, with access noted")
-        case .missingAnchor:
-            log.warn("the barrier block was not found — barrier access left unlabelled")
-        case .leftAlone:
-            break
+        // The notes go ahead of inc/name, which labels by a ref or an operator. The names go ahead of
+        // the block that draws the barriers and ends them.
+        let blocks = [
+            (what: "notes", rules: notes, anchor: "include 'inc/name'"),
+            (what: "names", rules: names, anchor: BarrierRules.note)
+        ]
+        for (what, rules, anchor) in blocks {
+            switch try files.insert(
+                (["\(marker) \(what) ----------------------------------------"] + rules).joined(separator: "\n"),
+                marked: "\(marker) \(what)",
+                beforeLineWith: anchor,
+                into: "points"
+            ) {
+            case .added:
+                log.append("access \(what) of gates and barriers in the language of the map")
+            case .missingAnchor:
+                log.warn("line \"\(anchor)\" not found in the stock style — access \(what) of barriers left out")
+            case .leftAlone:
+                break
+            }
         }
     }
 }

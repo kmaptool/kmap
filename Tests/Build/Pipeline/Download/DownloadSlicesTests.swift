@@ -113,6 +113,11 @@ final class DownloadSlicesTests: XCTestCase {
         XCTAssertEqual(slices.fraction(region: 1, at: 1), 0.25, accuracy: 1e-9)
     }
 
+    func testSizesOfAMadServerAreNotACrash() {
+        let slices = DownloadSlices(sizes: [.max, .max])
+        XCTAssertEqual(slices.fraction(region: 0, at: 1), 0.5, accuracy: 1e-9)
+    }
+
     func testARegionOutsideThePlanIsNotACrash() {
         XCTAssertEqual(DownloadSlices(sizes: [1, 2]).fraction(region: 5, at: 1), 0)
     }

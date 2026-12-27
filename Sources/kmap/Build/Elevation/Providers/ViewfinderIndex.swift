@@ -1,137 +1,112 @@
 import Foundation
 
-// MARK: The coverage index
+/// Which archive has which cells.
+struct ViewfinderIndex {
+    private static let pageTimeout: TimeInterval = 60
 
-extension ViewfinderDEM {
-    /// Which zip archive claims which degree tile.
-    struct Index {
-        /// Archive URL to the tile names it covers.
-        var entries: [String: [String]] = [:]
+    /// The names of the tiles, by the URL of the archive.
+    var entries: [String: [String]] = [:]
+    /// False for a file without its last line: cut short, or not written by kmap.
+    private(set) var isWhole = true
 
-        /// Archives that claim this tile, in a settled order so a failure is repeatable.
-        func urls(for area: String) -> [String] {
-            entries.filter { $0.value.contains(area) }.keys.sorted()
-        }
-
-        /// An archive URL in brackets, then its tiles a line each. Nil for no archives.
-        static func load(_ url: URL) -> Index? {
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-            var index = Index()
-            var current: String?
-            for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
-                let row = line.trimmingCharacters(in: .whitespaces)
-                if row.isEmpty || row.hasPrefix("#") { continue }
-                if row.hasPrefix("["), row.hasSuffix("]") {
-                    let url = String(row.dropFirst().dropLast())
-                    current = url
-                    if index.entries[url] == nil { index.entries[url] = [] }
-                } else if let current {
-                    index.entries[current, default: []].append(row)
-                }
-            }
-            return index.entries.isEmpty ? nil : index
-        }
-
-        func save(to url: URL, resolution: Int) throws {
-            var text = "# \(directoryName(resolution)) index file, VERSION=\(indexVersion(resolution))\n"
-            for zip in entries.keys.sorted() {
-                text += "[\(zip)]\n"
-                for area in entries[zip] ?? [] { text += "\(area)\n" }
-            }
-            try FileTools.write(text, to: url)
-        }
-
-        /// Reads the coverage page's image map: every `<area>` carries the rectangle it
-        /// stands for and the archive it links to.
-        static func parse(coveragePage html: String) -> Index {
-            var index = Index()
-            // A tag at a time, so attribute order or a newline inside the tag does not matter.
-            for tag in html.allMatches("(?is)<area[^>]*>") {
-                guard let coords = attribute("coords", in: tag),
-                    let href = attribute("href", in: tag)?.trimmingCharacters(in: .whitespaces),
-                    !href.isEmpty
-                else { continue }
-                index.entries[href, default: []]
-                    .append(contentsOf: innerAreas(coords).map { $0.uppercased() }.sorted())
-            }
-            return index
-        }
-
-        /// An attribute's value: in double quotes, in single quotes, or bare.
-        private static func attribute(_ name: String, in tag: String) -> String? {
-            for pattern in [
-                "(?i)\(name)\\s*=\\s*\"([^\"]*)\"",
-                "(?i)\(name)\\s*=\\s*'([^']*)'",
-                "(?i)\(name)\\s*=\\s*([^\\s>]+)"
-            ] {
-                if let value = tag.firstCapture(pattern) { return value }
-            }
-            return nil
-        }
+    init(entries: [String: [String]] = [:]) {
+        self.entries = entries
     }
 
-    private static let coverageTimeout: TimeInterval = 60
-
-    /// Pixels to the degree on the coverage image map: 1800 x 900 for 360 x 180 deg.
-    private static let pixelsPerDegree = 5.0
-
-    static func indexFile(_ resolution: Int) -> URL {
-        Paths.hgtCache.appendingPathComponent("viewfinderHgtIndex_\(resolution).txt")
-    }
-
-    /// pyhgtmap stamps a version into the index header and rebuilds when it does not match;
-    /// matching its numbers keeps a shared cache from being rebuilt by either program.
-    static func indexVersion(_ resolution: Int) -> Int { resolution == 1 ? 2 : 4 }
-
-    /// The degree tiles inside 1 rectangle of the coverage image map. The rounding and the
-    /// southern hemisphere test follow pyhgtmap, so indexes written by either program agree.
-    static func innerAreas(_ coords: String) -> [String] {
-        // Held to the image map, 1800 x 900: a rectangle past it names no tile but would
-        // name millions.
-        let parts = coords.split(separator: ",")
-            .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            .enumerated().map { at, pixel in min(max(pixel, 0), at % 2 == 0 ? 1800 : 900) }
-        guard parts.count == 4 else { return [] }
-        func degrees(_ pixel: Int) -> Int { Int(Double(pixel) / pixelsPerDegree + 0.5) }
-        let west = degrees(parts[0]) - 180, north = 90 - degrees(parts[1])
-        let east = degrees(parts[2]) - 180, south = 90 - degrees(parts[3])
-        var names: [String] = []
-        for lon in west..<max(west, east) {
-            for lat in south..<max(south, north) {
-                let lonName = lon < 0 ? String(format: "W%03d", -lon) : String(format: "E%03d", lon)
-                // By the rectangle's south edge, not the tile's own latitude.
-                let latName = south < 0 ? String(format: "S%02d", -lat) : String(format: "N%02d", lat)
-                names.append(latName + lonName)
+    /// An archive in brackets, then its tiles, 1 a line. Nil for a file without archives.
+    init?(contentsOf url: URL) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        var archive: String?
+        let rows = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        for row in rows {
+            if row.isEmpty || row.hasPrefix("#") { continue }
+            if row.hasPrefix("["), row.hasSuffix("]") {
+                archive = Self.archive(String(row.dropFirst().dropLast()))?.absoluteString
+                if let archive { entries[archive] = entries[archive] ?? [] }
+            } else if let archive {
+                entries[archive, default: []].append(row)
             }
         }
-        return names
+        if entries.isEmpty { return nil }
+        isWhole = rows.last == lastLine
     }
 
-    /// Loads the index, building it from the coverage page if there is none cached.
-    static func index(_ resolution: Int, log: (String) -> Void) async throws -> Index {
-        let file = indexFile(resolution)
-        if let cached = Index.load(file) { return cached }
+    /// Of the coverage page. Nil for a page cut short or without archives.
+    init?(coverage data: Data, at page: URL) {
+        guard ViewfinderCoverage.isWhole(data) else { return nil }
+        // The page names no charset, and the part read is ASCII. Foundation on Linux does not
+        // decode Latin-1 of this size.
+        entries = ViewfinderCoverage.archives(on: CodePage.latin1(data), at: page)
+        if entries.isEmpty { return nil }
+    }
 
-        guard let url = coverageURL(resolution) else { throw ViewfinderTrouble.noIndex(resolution) }
-        log("building the Viewfinder coverage index for view\(resolution)")
+    private var lastLine: String { "# \(entries.count) archives" }
+
+    /// The one kept, or a new one from the coverage page.
+    /// - Parameter server: of the run. The archives are beside the page.
+    static func open(
+        for source: ViewfinderDEM,
+        server: ServerRecord,
+        log: (String) -> Void
+    ) async throws -> ViewfinderIndex {
+        let kept = ViewfinderIndex(contentsOf: source.indexFile)
+        if let kept, kept.isWhole { return kept }
+        guard let page = source.coveragePage else { throw ViewfinderTrouble.noIndex(source) }
+        log("building the Viewfinder coverage index for \(source.sourceID)")
         Paths.ensure(Paths.hgtCache)
-        // A plain GET rather than the downloader, which needs a Content-Length to divide
-        // into byte ranges; the server compresses this page, so there is none.
-        guard let data = try? await Downloader.retrying({ try await Fetch.data(url, timeout: coverageTimeout) })
-        else { throw ViewfinderTrouble.noIndex(resolution) }
-        // The page declares no dependable charset; latin-1 decodes any byte, and the bytes
-        // that matter here are ASCII. Not Foundation's decoder: on Linux it returns nil
-        // for a buffer the size of this page.
-        let built = Index.parse(coveragePage: CodePage.latin1(data))
-        guard !built.entries.isEmpty else { throw ViewfinderTrouble.noIndex(resolution) }
-        try? built.save(to: file, resolution: resolution)
-        log("indexed \(built.entries.count) Viewfinder archive(s) for view\(resolution)")
-        return built
+        // The page comes compressed, without the length the downloader needs.
+        let data = try? await Retry.repeating { try await Fetch.data(page, timeout: pageTimeout) }
+        if data != nil { server.answerCame(from: page) }
+        guard let data, let index = ViewfinderIndex(coverage: data, at: page) else {
+            try Task.checkCancellation()
+            guard let kept else { throw ViewfinderTrouble.noIndex(source) }
+            return kept
+        }
+        try? index.save(for: source)
+        log("indexed \(index.entries.count) Viewfinder archive(s) for \(source.sourceID)")
+        return index
     }
 
-    /// The coverage page, over https: the site redirects from http, and a ranged download
-    /// cannot follow a redirect.
-    private static func coverageURL(_ resolution: Int) -> URL? {
-        URL(string: "https://viewfinderpanoramas.org/Coverage%20map%20viewfinderpanoramas_org\(resolution).htm")
+    /// Nil for a link that is not to a .zip of a server.
+    static func archive(_ link: String, at page: URL? = nil) -> URL? {
+        guard !link.isEmpty, let url = URL(string: link, relativeTo: page)?.absoluteURL,
+            url.scheme == "http" || url.scheme == "https", url.pathExtension.lowercased() == "zip"
+        else { return nil }
+        return url
+    }
+
+    /// In the same order every time.
+    func archives(of cell: DegreeCell) -> [URL] {
+        let name = cell.name
+        return entries.filter { $0.value.contains(name) }.keys.sorted().compactMap { Self.archive($0) }
+    }
+
+    /// Takes over what other kmaps have corrected.
+    mutating func refresh(from source: ViewfinderDEM) {
+        if let kept = ViewfinderIndex(contentsOf: source.indexFile), kept.isWhole { self = kept }
+    }
+
+    /// Saves which tiles an archive has.
+    mutating func correct(_ archive: String, to tiles: [String], for source: ViewfinderDEM) {
+        guard entries[archive]?.sorted() != tiles.sorted() else { return }
+        Paths.ensure(Paths.locks)
+        FileLock.holding(FolderLock.url("index-", for: source.cacheDirectory)) {
+            refresh(from: source)
+            entries[archive] = tiles.sorted()
+            try? save(for: source)
+        }
+    }
+
+    func save(for source: ViewfinderDEM) throws {
+        try FileTools.write(text(for: source), to: source.indexFile)
+    }
+
+    func text(for source: ViewfinderDEM) -> String {
+        var text = "# \(source.directoryName) index file, VERSION=\(source.indexVersion)\n"
+        for archive in entries.keys.sorted() {
+            text += "[\(archive)]\n"
+            for tile in entries[archive] ?? [] { text += "\(tile)\n" }
+        }
+        return isWhole ? text + lastLine + "\n" : text
     }
 }

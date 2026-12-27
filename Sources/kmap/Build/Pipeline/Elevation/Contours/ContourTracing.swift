@@ -7,36 +7,28 @@ struct ContourTracing: BuildStep {
     let relief: Relief
     let progress: ElevationProgress
 
-    /// By number: from 10000 cells the names no longer sort so.
-    static func byCell(_ files: [URL]) -> [URL] {
-        func cell(_ file: URL) -> Int {
-            Int(file.lastPathComponent.dropFirst("contour".count).prefix { $0.isASCII && $0.isNumber }) ?? .max
-        }
-        return files.map { (cell: cell($0), file: $0) }
-            .sorted { ($0.cell, $0.file.lastPathComponent) < ($1.cell, $1.file.lastPathComponent) }
-            .map(\.file)
-    }
-
     func run(_ extracts: [URL]) async throws -> [URL] {
         let folder = workDirectory.appendingPathComponent("contours", isDirectory: true)
         FileTools.removeIfPresent(folder)
         Paths.ensure(folder)
         let cells = relief.ground.contourCells
         log.append("\(cells.count) cell(s) to contour at \(recipe.contourInterval) m")
-        try await trace(cells, of: extracts, into: folder)
+        let (files, read) = try await trace(cells, of: extracts, into: folder)
         try Task.checkCancellation()
-        let files = Self.byCell(
-            FileTools.contents(of: folder).filter {
-                $0.lastPathComponent.hasPrefix("contour") && $0.lastPathComponent.hasSuffix(".pbf")
-            }
-        )
-        guard !files.isEmpty else { throw BuildError.noContours(recipe.coverage.display) }
+        guard read > 0 else { throw BuildError.noContours(recipe.coverage.display) }
+        guard !files.isEmpty else {
+            log.ok("no contours: the ground lies wholly between 2 levels")
+            return []
+        }
         log.ok("\(files.count) contour file(s), \(Fmt.bytes(files.reduce(Int64(0)) { $0 + FileTools.size(of: $1) }))")
         return files
     }
 
-    private func trace(_ cells: [BBox], of extracts: [URL], into folder: URL) async throws {
-        let limits = ContourLimits(context: context), lanes = lanes()
+    /// - Returns: the files written, in the order of the cells, and the number of cells that read.
+    ///   A file of an earlier build may not have been deleted.
+    private func trace(_ cells: [BBox], of extracts: [URL], into folder: URL) async throws -> (files: [URL], read: Int)
+    {
+        let limits = ContourLimits(context: context), lanes = Machine.workers
         let outline = await limits.outline()
         let finding = board.report(.elevationBuild).part(.water, of: progress.course)
         let water = await timings.measure(.elevationBuild, "find the water") {
@@ -47,9 +39,10 @@ struct ContourTracing: BuildStep {
             store: relief.store,
             mask: outline,
             water: water,
-            folder: folder
+            folder: folder,
+            memory: MemoryBudget(bytes: Machine.bytesForLanes)
         )
-        let traced = Counter()
+        let traced = Counter(), files = Locked<[Int: URL]>([:])
         let watch = watch(of: cells.count) { traced.value }
         defer { watch.cancel() }
 
@@ -57,13 +50,15 @@ struct ContourTracing: BuildStep {
         let started = Date()
         try await timings.measure(.elevationBuild, "trace the contours") {
             try await TaskLanes.run(cells.count, atOnce: lanes) { index in
-                try contours.trace(cells[index], index: index)
+                let file = try await contours.trace(cells[index], index: index)
+                files.withLock { $0[index] = file }
                 traced.increment()
             }
         }
         for line in ContourTiming.report(wall: Date().timeIntervalSince(started), lanes: lanes) {
             log.debug(line, stage: StageID.elevationBuild.rawValue)
         }
+        return (files.withLock { $0.sorted { $0.key < $1.key }.map(\.value) }, contours.read.value)
     }
 
     private func watch(of total: Int, done: @escaping @Sendable () -> Int) -> Task<Void, Never> {
@@ -79,17 +74,5 @@ struct ContourTracing: BuildStep {
                 try? await Task.sleep(nanoseconds: StageBoard.watchTick)
             }
         }
-    }
-
-    /// A lane holds a grid of 26 MB and its working set.
-    private func lanes() -> Int {
-        let lanes = Machine.lanes(max(1, Machine.workers), holdingEach: 0.7)
-        if lanes < max(1, Machine.workers) {
-            log.append(
-                "\(Machine.memoryGB) GB of memory — tracing \(lanes) cell(s)"
-                    + " at a time rather than \(Machine.workers)"
-            )
-        }
-        return lanes
     }
 }

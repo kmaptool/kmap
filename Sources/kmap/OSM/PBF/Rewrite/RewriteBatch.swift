@@ -35,7 +35,7 @@ struct RewriteBatch {
                         guard items[i].isData else { return }
                         try blobs[i].inflate(items[i].blob)
                         let block = try blobs[i].withBytes {
-                            try RewriteBlock($0, buffers: &buffers[i], labels: rebuilder.labels)
+                            try RewriteBlock($0, buffers: &buffers[i], for: rebuilder)
                         }
                         ready[i] = (block, rebuilder.rebuild(block))
                     }

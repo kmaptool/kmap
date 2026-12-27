@@ -1,18 +1,14 @@
 import Foundation
 
-/// Folds the text files under `Assets/` back into `StyleAssets.swift`.
-///
-/// The rule-set payloads are compiled in rather than shipped as a resource bundle;
-/// `StyleAssets.swift` is committed source, and this runs only when an asset is edited.
-/// No TYP is embedded: a TYP is third-party cartography and belongs in the user's library.
+/// Embeds the text files of `Assets/` in `StyleAssets.swift`, which is committed: this runs only
+/// after an asset is edited. No TYP is embedded, as it is the cartography of others and belongs in
+/// the user's library.
 enum AssetEmbedder {
-    /// Where the assets live, and where their Swift lands, relative to a working copy.
-    /// Written down rather than passed in: a wrong path leaves a second StyleAssets.swift
-    /// beside the first, which SwiftPM refuses with "multiple producers".
+    /// Relative to a working copy. Constants, as a wrong path would leave a 2nd StyleAssets.swift,
+    /// which SwiftPM refuses with "multiple producers".
     static let defaultRoot = "Assets"
     static let defaultOutput = "Sources/kmap/Build/Style/StyleAssets.swift"
 
-    /// One embedded payload: what to call it, what to say about it, and where it lives.
     struct Asset {
         let property: String
         let doc: [String]
@@ -28,9 +24,8 @@ enum AssetEmbedder {
         Asset(
             property: "iconRedirects",
             doc: [
-                "/// Variants of one real-world kind that mkgmap's default style splits across several",
-                "/// Garmin codes, folded back onto the one code kmap styles — so one thing on the",
-                "/// ground is one icon on the screen. See Assets/mkgmap/redirects.txt."
+                "/// Kinds that the default style of mkgmap splits over several codes, put on 1 code, so",
+                "/// that 1 thing has 1 icon. See Assets/mkgmap/redirects.txt."
             ],
             path: "mkgmap/redirects.txt"
         ),
@@ -101,7 +96,7 @@ enum AssetEmbedder {
             property: "libertyTopoPalette",
             doc: [
                 "/// The OSM Liberty Topo look as a palette table: colours read from its style",
-                "/// JSON (BSD-3-Clause; look and feel CC-BY 3.0; schema © OpenMapTiles,",
+                "/// JSON (BSD-3-Clause; look and feel CC-BY 3.0; schema (c) OpenMapTiles,",
                 "/// CC-BY 4.0). See Assets/styles/liberty-topo/PROVENANCE.md."
             ],
             path: "styles/liberty-topo/palette.txt"
@@ -120,7 +115,7 @@ enum AssetEmbedder {
             doc: [
                 "/// POI icon sections for the OSM Liberty Topo style: OSM Liberty's Maki markers,",
                 "/// and its ring around a Maki, Temaki or carto glyph (all CC0) where it has none,",
-                "/// rendered to 16 px TYP bitmaps, disc and glyph turned over at night.",
+                "/// as 16 px TYP bitmaps, with disc and glyph inverted at night.",
                 "/// See Assets/styles/liberty-topo/points.txt."
             ],
             path: "styles/liberty-topo/points.txt"
@@ -138,43 +133,39 @@ enum AssetEmbedder {
         Asset(
             property: "hideableCatalogue",
             doc: [
-                "/// Catalogue of features the user can leave off the map, generated from mkgmap's own",
-                "/// rule lines by `kmap hideable`. See Assets/hideable.txt."
+                "/// The features that can be left off the map, made from the rules of mkgmap by",
+                "/// `kmap hideable`. See Assets/hideable.txt."
             ],
             path: "hideable.txt"
         ),
         Asset(
             property: "styleWords",
             doc: [
-                "/// The words kmap itself writes onto the map, in both label languages: labels",
-                "/// for objects OSM leaves unnamed, and the notes appended to named ones.",
-                "/// See Assets/style-words.txt."
+                "/// The words of kmap on the map, in both label languages: labels for unnamed",
+                "/// objects and notes to the names of others. See Assets/style-words.txt."
             ],
             path: "style-words.txt"
         ),
         Asset(
             property: "hideableRussianNames",
             doc: [
-                "/// Russian names for the hide catalogue, keyed by entry id — the English names",
-                "/// are generated from mkgmap values, so keying by them would silently fall back",
-                "/// on a rename. See Assets/hideable-ru.txt."
+                "/// Russian names for the hide catalogue. By id, as the English names come from",
+                "/// the values of mkgmap and may change. See Assets/hideable-ru.txt."
             ],
             path: "hideable-ru.txt"
         ),
         Asset(
             property: "defaultNameTranslations",
             doc: [
-                "/// Russian for the labels mkgmap invents itself: its stock rules caption an",
-                "/// unnamed object with an English default_name, and OSM has no name to",
-                "/// translate — the words are mkgmap's own. See Assets/default-names-ru.txt."
+                "/// Russian for the English default_name that the stock rules of mkgmap give to",
+                "/// unnamed objects. See Assets/default-names-ru.txt."
             ],
             path: "default-names-ru.txt"
         ),
         Asset(
             property: "russianLabels",
             doc: [
-                "/// Russian labels for objects OSM leaves unnamed, so an unnamed shop is not",
-                "/// captioned SUPERMARKET on a Russian map. See Assets/labels-ru.txt."
+                "/// Russian labels for objects without a name in OSM. See Assets/labels-ru.txt."
             ],
             path: "labels-ru.txt"
         ),
@@ -189,32 +180,29 @@ enum AssetEmbedder {
         Asset(
             property: "garminTypes",
             doc: [
-                "/// The conventional Garmin type vocabulary, shown for codes the rules do not name:",
-                "/// a free slot is picked with its convention in view. See Assets/garmin-types.txt."
+                "/// The usual meanings of Garmin types, shown for codes without a rule. See",
+                "/// Assets/garmin-types.txt."
             ],
             path: "garmin-types.txt"
         ),
         Asset(
             property: "typeNames",
             doc: [
-                "/// The English and Russian names every shipped TYP gives its types. See",
+                "/// The English and Russian names of the types in every shipped TYP. See",
                 "/// Assets/styles/type-names.txt."
             ],
             path: "styles/type-names.txt"
         ),
         Asset(
-            property: "repairMarks",
+            property: "mapMarks",
             doc: [
-                "/// kmap's own repair marks, added to whatever TYP a build uses.",
-                "///",
-                "/// The repair pass emits two types nothing else in the world draws, so a borrowed look",
-                "/// shows them as device defaults or not at all. See Assets/repair-marks.txt."
+                "/// kmap's own marks, added to whatever TYP a build uses. See Assets/map-marks.txt."
             ],
-            path: "repair-marks.txt"
+            path: "map-marks.txt"
         )
     ]
 
-    /// The one payload that is not a file: kmap's own style header.
+    /// The only payload that is not a file.
     static let styleInfo = """
         summary: kmap base rule set
 
@@ -229,8 +217,7 @@ enum AssetEmbedder {
 
     enum Trouble: Error, CustomStringConvertible, LocalizedError {
         case missing(String)
-        /// A payload that could close its own literal would end the file early and take
-        /// the rest of it with it.
+        /// A payload with the closing delimiter would end its literal early.
         case wouldEscape(String)
 
         var description: String {
@@ -242,7 +229,7 @@ enum AssetEmbedder {
         }
     }
 
-    /// Five `#` on the delimiter: a payload would have to contain `"""#####` to break out.
+    /// Only `"""#####` in a payload would end its literal.
     private static let fence = "#####"
 
     private static func literal(_ text: String, from path: String) throws -> String {
@@ -250,8 +237,7 @@ enum AssetEmbedder {
         return "\(fence)\"\"\"\n\(text)\n\"\"\"\(fence)"
     }
 
-    /// The style header is written here rather than read from a file, so it has no
-    /// trailing newline of its own to carry into the literal.
+    /// Written here, so it has no trailing newline.
     private static func inlineLiteral(_ text: String) -> String {
         "\(fence)\"\"\"\n\(text)\n\"\"\"\(fence)"
     }
@@ -262,17 +248,17 @@ enum AssetEmbedder {
             guard let text = try? String(contentsOf: url, encoding: .utf8) else {
                 throw Trouble.missing(url.path)
             }
-            // As it stands, trailing newline and all: the file's own last newline is
-            // part of the literal, and the closing delimiter goes on the line after it.
+            // The last newline of the file is part of the literal, so the closing delimiter goes on
+            // the next line.
             return text
         }
 
-        // The formatter is told to keep out: the literals are laid out as their assets are.
+        // Not formatted: the literals are laid out as their assets.
         var out = """
             // swift-format-ignore-file
             import Foundation
 
-            // Generated by `kmap embed-assets` — do not edit by hand.
+            // Generated by `kmap embed-assets`: do not edit by hand.
             // Edit the files under Assets/ and run `make assets`.
 
             enum StyleAssets {
@@ -284,7 +270,7 @@ enum AssetEmbedder {
             out += "    static let \(asset.property) =\n"
             out += try literal(read(asset.path), from: asset.path)
             out += "\n\n"
-            // The style header sits between the first two.
+            // The style header is between the first 2.
             if at == 0 {
                 out += "    static let styleInfo =\n"
                 out += inlineLiteral(styleInfo)

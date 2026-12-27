@@ -12,13 +12,13 @@ struct MapBuild: BuildStep {
     init(_ context: BuildContext, elevation: ElevationRun) {
         self.context = context
         self.elevation = elevation
-        relief = Relief(context.recipe)
+        relief = Relief(context)
     }
 
     /// The elevation runs beside the split: the first region waits for its contours, the road
     /// repair for its tiles.
     func run(_ cached: [URL]) async throws -> CompiledMap {
-        let extracts = ExtractPins(workDirectory: workDirectory).pin(cached)
+        let extracts = cached.map(ExtractPins(workDirectory: workDirectory).held)
         let terrain = Gate<[URL]>()
         let stage = ElevationStage(context: context, relief: relief, lists: lists, terrain: terrain)
         let contours = elevation.start(stage, on: extracts)

@@ -13,7 +13,8 @@ struct ContourBlobs {
     }
 
     /// Returns the number of blobs.
-    mutating func copy(_ part: OSMParts, into writer: PBFWriter) throws -> Int {
+    /// - Parameter check: called before each blob. Ends the copy where it throws.
+    mutating func copy(_ part: OSMParts, into writer: PBFWriter, check: () throws -> Void = {}) throws -> Int {
         var count = 0
         var inflated = InflatedBlob()
         var buffers = DecodeBuffers()
@@ -21,6 +22,7 @@ struct ContourBlobs {
             var index = 0
             try Data(contentsOf: file, options: .alwaysMapped).withUnsafeBytes { bytes in
                 try PBFBlobs.forEach(in: bytes) { header, kind, blob in
+                    try check()
                     guard kind == PBFSchema.dataBlob else { return }
                     if index == parts[at].count {
                         try inflated.inflate(blob)

@@ -106,7 +106,7 @@ final class ClaimedBuildingsTests: XCTestCase {
         let found = try TagLedger.tally(Evidence(codes: layered), into: &report, claimedBy: Self.claimants)
         XCTAssertEqual(found.code, "A36")
         XCTAssertEqual(report.codesByTag[StylePort.claimedBuilding], ["A36": 90])
-        XCTAssertEqual(report.areaByTag[StylePort.claimedBuilding]?["A36"], 900)
+        XCTAssertEqual(report.extentByTag[StylePort.claimedBuilding]?["A36"], 900)
         XCTAssertEqual(report.codesByTag["amenity=townhall"], ["A23": 60])
         XCTAssertEqual(report.codesByTag["shop=bakery"], ["A8": 50])
         XCTAssertEqual(report.codesByTag["building=yes"], ["A13": 700])
@@ -124,7 +124,7 @@ final class ClaimedBuildingsTests: XCTestCase {
         try TagLedger.tally(evidence, into: &without)
         XCTAssertNil(with.codesByTag[StylePort.claimedBuilding])
         XCTAssertEqual(with.codesByTag, without.codesByTag)
-        XCTAssertEqual(with.areaByTag, without.areaByTag)
+        XCTAssertEqual(with.extentByTag, without.extentByTag)
         XCTAssertEqual(with.codesByTag["amenity=townhall"], ["A23": 60])
     }
 
@@ -142,8 +142,7 @@ final class ClaimedBuildingsTests: XCTestCase {
         var code = CodeEvidence(kind: .area, type: type)
         for group in groups {
             for id in group.ids {
-                code.sources[Int64(id)] = group.tags
-                code.extent[Int64(id)] = 10
+                code.add(Int64(id), tags: group.tags, SourceSighting(resolution: 24, extent: 10))
             }
         }
         return code

@@ -1,7 +1,7 @@
 import Foundation
 
 extension TypAugment {
-    /// The sections a build's copy gains: the repair marks the style lacks, on the numbers
+    /// The sections a build's copy gains: the marks the style lacks, on the numbers
     /// they were moved to, and the copies of open ground.
     static func additions(
         wanted: [(kind: MapElementKind, code: Int, what: String)],
@@ -9,7 +9,7 @@ extension TypAugment {
         copies: [(code: Int, text: String)],
         byteForByte: Bool
     ) -> [(code: Int, text: String)] {
-        var additions = sections(of: StyleAssets.repairMarks)
+        var additions = sections(of: StyleAssets.mapMarks)
             .filter { section in
                 wanted.contains { $0.code == section.code }
                     || moved.values.contains { $0[section.code] != nil }

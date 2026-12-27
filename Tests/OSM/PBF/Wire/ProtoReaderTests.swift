@@ -71,7 +71,7 @@ final class ProtoReaderTests: XCTestCase {
         }
         for value in values {
             let bytes = written { $0.zigzag(value) }
-            XCTAssertEqual(read(bytes) { $0.zigzag() }, value, "zigzag \(value)")
+            XCTAssertEqual(read(bytes) { Wire.unzigzag($0.varint()) }, value, "zigzag \(value)")
         }
     }
 
@@ -180,11 +180,11 @@ final class ProtoReaderTests: XCTestCase {
 
     func testAVarintLongerThanSixtyFourBitsDoesNotRunAway() {
         let bytes = [UInt8](repeating: 0xFF, count: 11) + [0x01]
-        let stopped = read(bytes) { reader -> Bool in
+        let isDamaged = read(bytes) { reader -> Bool in
             _ = reader.varint()
-            return reader.index <= bytes.count
+            return reader.isDamaged
         }
-        XCTAssertTrue(stopped)
+        XCTAssertTrue(isDamaged)
     }
 
     func testALengthPastTheEndOfTheBufferIsClampedNotObeyed() {
@@ -241,10 +241,25 @@ final class ProtoReaderTests: XCTestCase {
             _ = reader.nextField()
             var packed = ProtoReader(reader.lengthDelimited())
             var out: [Int64] = []
-            while !packed.isAtEnd { out.append(packed.zigzag()) }
+            while !packed.isAtEnd { out.append(Wire.unzigzag(packed.varint())) }
             return out
         }
         XCTAssertEqual(decoded, deltas)
+    }
+
+    func testASingleNumberOfAnotherTypeIsDamageAndIsSkipped() {
+        let bytes = written {
+            $0.bytesField(1, [7, 7])
+            $0.varintField(2, 5)
+        }
+        read(bytes) { reader in
+            let first = reader.nextField()
+            XCTAssertEqual(reader.varint(wire: first?.wire ?? 0), 0)
+            XCTAssertTrue(reader.isDamaged)
+            let second = reader.nextField()
+            XCTAssertEqual(second?.number, 2)
+            XCTAssertEqual(reader.zigzag(wire: second?.wire ?? 0), -3)
+        }
     }
 
     func testARepeatedNumberOfAnotherTypeIsSkipped() {

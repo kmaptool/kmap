@@ -18,9 +18,11 @@ struct PreflightStage: BuildStep {
         board.detail(.preflight, t("preparing style"))
         try await StyleSnapshot(context: context).prepareShared()
 
+        // First, as they change the free space and the free names.
+        AbandonedDownloads(context: context).sweep()
+        AbandonedOutputs(folder: recipe.outputDirectory).sweep()
         LowSpaceWarning(context: context).run()
         RecipeSummary(context: context).run()
-        AbandonedDownloads(context: context).sweep()
         // An installed data pack may be months old.
         let updates = await DataPackCheck(context: context, packs: packs).run()
         board.set(.preflight, .done, t("ready"))

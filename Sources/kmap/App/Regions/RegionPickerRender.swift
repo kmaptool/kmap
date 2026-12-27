@@ -88,7 +88,6 @@ extension RegionPickerScreen {
         s.hline(rect.x, rect.y + 1, rect.w, Glyph.h, Style(fg: theme.rule, bg: theme.appBg))
     }
 
-    /// One row per region: marker, name, and either its size or its child count.
     private func renderList(_ regions: [Region], into s: Surface, listRect: Rect, theme: Theme) {
         guard !regions.isEmpty else {
             let text = search.query.isEmpty ? t("no sub-regions here") : search.nothingMatches
@@ -128,7 +127,6 @@ extension RegionPickerScreen {
         )
     }
 
-    /// What is in the basket, and what it comes to.
     private func renderBasket(_ s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
         var y = rect.y
@@ -225,9 +223,9 @@ extension RegionPickerScreen {
             )
             line(t("elevation"), tn("%d × 1° tile(s)", region.demTileCount))
         }
-        let cached = Paths.cachedExtract(forRegion: region.id)
-        if FileTools.exists(cached) {
-            line(t("cached"), Fmt.bytes(FileTools.size(of: cached)), tone: theme.ok)
+        let cached = CachedExtract(url: Paths.cachedExtract(forRegion: region.id))
+        if cached.exists {
+            line(t("cached"), Fmt.bytes(cached.size), tone: theme.ok)
         }
         let codePage = BuildRecipe.suggestedCodePage(for: region)
         if codePage != CodePage.westernEuropean {

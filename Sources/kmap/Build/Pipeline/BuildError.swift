@@ -21,6 +21,7 @@ enum BuildError: Error, LocalizedError {
     case styleKeptChanging
     case styleFolderGone(String)
     case unknownCodePage(Int)
+    case noElevationSource
     case unknownElevationSource(String)
     case familyIDOutOfRange(Int)
     case badProductName
@@ -82,9 +83,11 @@ enum BuildError: Error, LocalizedError {
                 BuildRecipe.spacedSigns
             )
         case .unknownCodePage(let page):
-            return t("code page %d is not supported by mkgmap — choose another for the map or its profile", page)
+            return t("code page %d is not supported by mkgmap — choose another for the map or profile", page)
+        case .noElevationSource:
+            return t("no elevation source chosen — choose one for the map or profile")
         case .unknownElevationSource(let ids):
-            return t("no elevation source called %@ — pick another for this map or its profile", ids)
+            return t("no elevation source called %@ — pick another for the map or profile", ids)
         case .outputInUse(let folder):
             return t("another build is writing into %@ — wait for it to end, or stop it", folder)
         case .outputFolderUnwritable(let folder):

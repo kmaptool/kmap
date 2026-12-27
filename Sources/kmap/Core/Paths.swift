@@ -1,11 +1,10 @@
 import Foundation
 
-/// Every path kmap owns. Everything lives under `root` except finished maps, which go
-/// to the configured output directory.
+/// The paths of kmap. All but the finished maps is under `root`.
 enum Paths {
     static let home = FileManager.default.homeDirectoryForCurrentUser
 
-    /// Where kmap keeps everything. `KMAP_ROOT` moves it; a test run uses `testRoot`.
+    /// `KMAP_ROOT` moves it; a test run uses `testRoot`.
     static var root: URL {
         if let told = ProcessInfo.processInfo.environment["KMAP_ROOT"], !told.isEmpty {
             return URL(
@@ -13,13 +12,12 @@ enum Paths {
                 isDirectory: true
             )
         }
-        // Decided here rather than per test, so no test can write the real settings.
+        // Here, not in each test, so that no test writes the real settings.
         if isATestRun { return testRoot }
         return defaultRoot()
     }
 
-    /// Whether this process is a test runner: an Xcode configuration variable, the
-    /// `xctest` process name, or a `.xctest` binary as argument zero.
+    /// By a variable of Xcode, the process name `xctest` or a `.xctest` binary as argument 0.
     static let isATestRun: Bool = {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             return true
@@ -28,7 +26,7 @@ enum Paths {
         return CommandLine.arguments.first?.contains(".xctest") ?? false
     }()
 
-    /// One directory per run of the suite, removed as the run ends; one that crashes leaves it.
+    /// 1 folder per run of the tests, removed at the end. A crashed run leaves it.
     static let testRoot: URL = {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(
             "kmap-tests-\(ProcessInfo.processInfo.processIdentifier)",
@@ -38,9 +36,8 @@ enum Paths {
         return root
     }()
 
-    /// The default root: `~/.kmap` on the Unixes, and `%LOCALAPPDATA%\kmap` on Windows,
-    /// which is not copied around a domain network as the roaming profile is. The layout
-    /// beneath it is the same on every platform.
+    /// `~/.kmap` on the Unixes, `%LOCALAPPDATA%\kmap` on Windows, which is not copied over a domain
+    /// network as the roaming profile is.
     static func defaultRoot(
         _ platform: Platform = Platform.current,
         environment: [String: String] = ProcessInfo.processInfo.environment
@@ -62,7 +59,6 @@ enum Paths {
     static var indexCache: URL { cache.appendingPathComponent("geofabrik-index.json") }
     static var pbfCache: URL { cache.appendingPathComponent("pbf", isDirectory: true) }
 
-    /// Where a region's downloaded extract is kept between builds.
     static func cachedExtract(forRegion id: String) -> URL {
         pbfCache.appendingPathComponent("\(FileTools.slugify(id)).osm.pbf")
     }
@@ -70,11 +66,10 @@ enum Paths {
     static var hgtCache: URL { cache.appendingPathComponent("hgt", isDirectory: true) }
 
     static var tools: URL { root.appendingPathComponent("tools", isDirectory: true) }
-    /// Precompiled coastline polygons. Optional; without them mkgmap derives the sea
-    /// from the coastline in the extract, which is unreliable at an extract's edges.
+    /// Optional. Without it mkgmap makes the sea from the coastline in the extract, which is
+    /// unreliable at its edges.
     static var seaData: URL { tools.appendingPathComponent("sea-latest.zip") }
-    /// Pre-processed administrative boundaries. Without them mkgmap infers an address's
-    /// city and region, which degrades address search.
+    /// Optional. Without it mkgmap guesses the city and the region of an address.
     static var boundsData: URL { tools.appendingPathComponent("bounds-latest.zip") }
 
     static var styles: URL { root.appendingPathComponent("styles", isDirectory: true) }
@@ -83,9 +78,7 @@ enum Paths {
     static var locks: URL { root.appendingPathComponent("locks", isDirectory: true) }
     static var logs: URL { root.appendingPathComponent("logs", isDirectory: true) }
 
-    /// Where finished maps go unless Settings says otherwise: `~/kmap` on the Unixes,
-    /// and `Documents\kmap` on Windows, where a folder in the profile root is not where
-    /// anyone looks for files they made.
+    /// `~/kmap` on the Unixes, `Documents\kmap` on Windows, where people look for their files.
     static var defaultOutput: URL { defaultOutput() }
 
     static func defaultOutput(
@@ -103,18 +96,25 @@ enum Paths {
             .appendingPathComponent("kmap", isDirectory: true)
     }
 
-    /// Creates the directory tree kmap needs. Safe to call repeatedly.
+    /// May be called repeatedly.
     static func bootstrap() {
         for dir in [root, cache, pbfCache, hgtCache, tools, styles, work, logs] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }
 
-    static func ensure(_ url: URL) {
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    /// Ignores errors.
+    static func ensure(_ url: URL) { try? make(url) }
+
+    /// Before a write: its error is of a full disk, while that of the write would be only of a
+    /// missing file.
+    static func make(_ url: URL) throws {
+        // Or a link to one.
+        if FileTools.isDirectory(url) { return }
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
 
-    /// Returns `url` with the home directory replaced by `~`, for display.
+    /// With `~` for the home folder.
     static func display(_ url: URL) -> String {
         let p = url.path
         let h = home.path
@@ -141,7 +141,7 @@ enum Paths {
         #endif
     }
 
-    /// A typed path trimmed of edge spaces and of the quotes a copy from Windows Explorer adds.
+    /// Without the spaces at the ends and the quotes of a path copied from Windows Explorer.
     private static func unquoted(_ path: String) -> String {
         let trimmed = path.trimmingCharacters(in: .whitespaces)
         guard trimmed.count >= 2,
@@ -150,8 +150,7 @@ enum Paths {
         return String(trimmed.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
     }
 
-    /// Expands a leading `~` in a typed path, and drops the quotes a path copied from
-    /// Windows Explorer comes in.
+    /// Expands a leading `~`, without the quotes of Windows Explorer.
     static func expand(_ path: String) -> URL {
         let trimmed = unquoted(path)
         if trimmed.hasPrefix("~") {

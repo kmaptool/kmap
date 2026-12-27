@@ -5,9 +5,10 @@ struct MeaningChoice {
     let leaders: MeaningLeaders
     /// How many things with each meaning the compared ground holds.
     let ground: [String: Int]
+    var undrawn = UndrawnRules()
 
-    /// The meanings the sheet honours: above the noise floor with a rule, earning one, or in a
-    /// family that did; else 1 whole family. nil leaves the code unresolved.
+    /// The meanings for the sheet: above the noise floor with a rule, earning one, or in a family
+    /// that did; else 1 whole family. Nil leaves the code unresolved.
     func meanings(
         of entry: CodeReading,
         ranked: [(key: String, value: MeaningBucket)],
@@ -20,14 +21,13 @@ struct MeaningChoice {
             bucket.tags.contains { tag, count in
                 count >= DeriveThresholds.fewestOutright
                     && count >= leaders.tag["\(entry.code.kind.rawValue)@\(tag)"] ?? count
-                    // Leading a tag counts for nothing where the claim is a handful among many.
-                    && Double(count) >= DeriveThresholds.drawnShare * Double(ground[tag] ?? count)
+                    && isDrawnEnough(tag, count)
             }
         }
         var above = ranked.filter {
             $0.value.count >= floor
                 || (!$0.value.lines.isEmpty && leads($0.value))
-                || (entry.code.kind == .point && leads($0.value))
+                || leads($0.value) && isMarked($0.value, entry.code.kind)
         }
         // Once 1 member of a new family earned a rule, its key comes along. A key already drawn is
         // a side-tag.
@@ -37,7 +37,7 @@ struct MeaningChoice {
                     && Double($0.value.count) >= DeriveThresholds.ownRule * Double(entry.meant)
             }.map { DeriveKeys.key(of: $0.value.name) }
         )
-        // The long tail rides with its family: the poles with the power towers.
+        // The long tail goes with its family: the poles with the power towers.
         for pair in ranked
         where pair.value.count < floor && pair.value.count >= DeriveThresholds.fewestOutright
             && families.contains(DeriveKeys.key(of: pair.value.name)) && leads(pair.value)
@@ -48,7 +48,7 @@ struct MeaningChoice {
             !pair.value.lines.isEmpty
                 || Double(pair.value.count) >= DeriveThresholds.ownRule * Double(entry.meant)
                 || families.contains(DeriveKeys.key(of: pair.value.name))
-                || (entry.code.kind == .point && leads(pair.value))
+                || leads(pair.value) && isMarked(pair.value, entry.code.kind)
         }
         let covered = wanted.reduce(0) { $0 + $1.value.count }
         // Purity counts plausible witnesses only: a meaning with no rule and no hope of one is
@@ -95,8 +95,13 @@ struct MeaningChoice {
         return nil
     }
 
-    /// The mop-up verdict: a style may draw 1 dot for 12 of our icons. Every meaning the code leads
-    /// outright is honoured.
+    /// Whether the code draws enough of a tag to stand for it: a handful among many is no proof.
+    func isDrawnEnough(_ tag: String, _ count: Int) -> Bool {
+        Double(count) >= DeriveThresholds.drawnShare * Double(ground[tag] ?? count)
+    }
+
+    /// A style may draw 1 dot for 12 icons of kmap: every meaning that the code leads outright is
+    /// claimed.
     func mopUp(
         of entry: CodeReading,
         ranked: [(key: String, value: MeaningBucket)],
@@ -131,10 +136,19 @@ struct MeaningChoice {
         }
         // A zoomed-out stroke must be what the code mostly draws: a reserve's hatch brushing the
         // woods is no stroke for woods.
-        if let finest = entry.code.resolutions.keys.max(),
+        if let finest = pair.value.resolutions.keys.max(),
             let drawn = leaders.finest[pair.key], finest < drawn,
             pair.value.count >= DeriveThresholds.fewestStroke,
-            Double(pair.value.count) >= DeriveThresholds.stray * Double(entry.meant)
+            Double(pair.value.resolutions[finest] ?? 0) >= DeriveThresholds.stray * Double(entry.meant(at: finest))
+        {
+            return true
+        }
+        // The same at a zoom where the code that draws most of them draws none.
+        if let zooms = leaders.zooms[pair.key],
+            pair.value.resolutions.contains(where: { zoom, count in
+                !zooms.contains(zoom) && count >= DeriveThresholds.fewestStroke
+                    && Double(count) >= DeriveThresholds.stray * Double(entry.meant(at: zoom))
+            })
         {
             return true
         }
@@ -143,5 +157,15 @@ struct MeaningChoice {
             count >= DeriveThresholds.fewestWitnesses
                 && count >= leaders.tag["\(entry.code.kind.rawValue)@\(tag)"] ?? count
         }
+    }
+
+    /// Whether a meaning without a rule of ours has the code for its mark, however much else the code
+    /// draws. A way has many tags: of lines and areas the code draws most of those with the tag that
+    /// the map has. A building has a rule of ours.
+    private func isMarked(_ bucket: MeaningBucket, _ kind: ElementKind) -> Bool {
+        guard kind != .point else { return true }
+        let open = bucket.count - bucket.built
+        guard open >= DeriveThresholds.fewestOutright else { return false }
+        return undrawn.count(withoutRule: bucket.name, kind).map { open * 2 > $0 } ?? false
     }
 }

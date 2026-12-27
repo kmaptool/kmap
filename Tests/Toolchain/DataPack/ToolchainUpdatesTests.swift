@@ -31,6 +31,7 @@ final class ToolchainUpdatesTests: XCTestCase {
             )
         )
         XCTAssertFalse(cadence.stillGood(checked: nil, now: now))
+        XCTAssertFalse(cadence.stillGood(checked: now.addingTimeInterval(.day), now: now), "of a wrong clock")
     }
 
     func testTheIntervalsAreTheOnesTheSettingOffers() {

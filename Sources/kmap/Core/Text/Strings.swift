@@ -38,6 +38,7 @@ enum Strings {
             "Всё на месте — нажмите ⏎, чтобы собрать.",
         "building the patched mkgmap": "сборка mkgmap с патчем",
         "looking up the current Java %d build": "поиск текущей сборки Java %d",
+        "wrong size: %1$@ bytes instead of %2$@": "неверный размер: %1$@ байт вместо %2$@",
         "%1$@ — %2$@": "%1$@ — %2$@",
         "checking the download": "проверка загруженного файла",
         "unpacking": "распаковка",
@@ -244,6 +245,8 @@ enum Strings {
         "coverage list unavailable — a sampled guess": "список покрытия недоступен — оценка по выборке",
         "about %@ to download": "к загрузке около %@",
         "the source did not answer, so this is unmeasured": "источник не ответил, размер не измерен",
+        "size not measured: the response of the source was not recognised":
+            "размер не измерен: ответ источника не распознан",
         "the style folder %@ is gone": "папка стиля %@ больше не существует",
         "%@ is already gone — another kmap deleted it": "%@ уже удалён — это сделал другой экземпляр kmap",
         "the rules were not finished: %@ missing": "правила не доделаны: не хватает %@",
@@ -488,10 +491,11 @@ enum Strings {
         "delete %@? the file goes for good  (y/n)": "удалить «%@»? файл будет удалён безвозвратно  (y/n)",
         "deleted": "удалено",
         "could not delete: %@": "не удалось удалить: %@",
+        "file damaged": "файл повреждён",
         "could not save the settings: %@": "не удалось сохранить настройки: %@",
         "%@ not found — pick a style": "%@ не найден — выберите стиль",
-        "a build or a download is running — clear the cache once it ends":
-            "идёт сборка или загрузка — очистите кэш, когда она закончится",
+        "the cache is in use by another kmap process — retry later":
+            "кэш занят другим процессом kmap — повторите очистку позже",
         "Clear the cache": "Очистить кэш",
         "press it again to leave without saving": "нажмите ещё раз, чтобы выйти без сохранения",
         "Leave the recovery": "Выход из восстановления",
@@ -544,10 +548,12 @@ enum Strings {
             "Будут удалены тайлы рельефа (%@). Сборка загрузит их снова, это может занять часы.",
         "%@ of downloaded extracts will be deleted. A build downloads them again.":
             "Будут удалены загруженные выгрузки (%@). Сборка загрузит их снова.",
-        "code page %d is not supported by mkgmap — choose another for the map or its profile":
-            "кодовая страница %d не поддерживается mkgmap — выберите другую для карты или её профиля",
-        "no elevation source called %@ — pick another for this map or its profile":
-            "источника рельефа %@ нет — выберите другой для карты или её профиля",
+        "code page %d is not supported by mkgmap — choose another for the map or profile":
+            "кодовая страница %d не поддерживается mkgmap — выберите другую для карты или профиля",
+        "no elevation source chosen — choose one for the map or profile":
+            "источник рельефа не выбран — выберите источник для карты или профиля",
+        "no elevation source called %@ — pick another for the map or profile":
+            "источника рельефа %@ нет — выберите другой для карты или профиля",
         "%@ does not match the expected checksum (SHA-256 %@) — rejected":
             "%@ не совпадает с ожидаемой контрольной суммой (SHA-256 %@) — отклонён",
         "the patch is built for mkgmap r%@ only, and this mkgmap is r%@":
@@ -686,6 +692,8 @@ enum Strings {
         "clearing…": "очистка…",
         "no file manager to show %@ in": "нет файлового менеджера, чтобы показать %@",
         "the file holds no map tiles — is it a Garmin .img?": "в файле нет тайлов карты — это .img от Garmin?",
+        "no map objects within the downloaded regions: the map file may be damaged":
+            "в скачанных регионах на карте нет объектов: возможно, файл карты повреждён",
         "no such map: %@": "нет такой карты: %@",
         "no such extract: %@": "нет такой выгрузки: %@",
         "%@ cannot be read: %@": "%@ не удалось прочитать: %@",
@@ -941,7 +949,8 @@ enum Strings {
         "no other readable style — import one to borrow from it":
             "других читаемых стилей нет — импортируйте, чтобы было откуда взять",
         "server did not report a file size": "сервер не сообщил размер файла",
-        "server ignored the range request": "сервер не поддерживает загрузку по диапазонам",
+        "%@: the response is not the requested file": "%@: вместо файла получены другие данные",
+        "the requested part of the file was not received": "запрошенная часть файла не получена",
         "server returned HTTP %d": "сервер ответил HTTP %d",
         "settings": "настройки",
         "show all": "показать всё",

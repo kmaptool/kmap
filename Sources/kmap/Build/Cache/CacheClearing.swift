@@ -3,62 +3,68 @@ import Foundation
 /// Deletes only kmap's own files, by name and place: a cache may be a link, a junction or a
 /// disk of the person's. No folder goes whole but kmap's staging.
 enum CacheClearing {
-    /// Held shared by every build and alone by a clear, so neither starts under the other.
+    /// The ending of a GeoTIFF under way.
+    static let assembling = "assembling"
+    private static let extractEnding = ".osm.pbf"
+
+    /// Shared by the builds and exclusive to a clear, so that neither starts during the other.
     static func inUseLock(elevation: Bool) -> URL {
         Paths.locks.appendingPathComponent(elevation ? "elevation-in-use.lock" : "extracts-in-use.lock")
     }
 
-    // MARK: What is kmap's
-
-    /// The elevation cache's source folders: each source's, Viewfinder's, and those no source fills.
-    static var sourceFolders: [String] {
-        DEMSources.all.map(\.directoryName) + viewfinderFolders + DEMSources.unfilledFolders
+    /// For all that reads or fills a cache: no clear starts while the lock is held.
+    /// - Returns: nil where the wait for a clear was cancelled.
+    static func holdingOff(elevation: Bool) async -> HeldLock? {
+        Paths.ensure(Paths.locks)
+        return await HeldLock.waiting(for: inUseLock(elevation: elevation), shared: true)
     }
 
-    private static var viewfinderFolders: [String] { [1, 3].map(ViewfinderDEM.directoryName) }
+    // MARK: What is kmap's
 
-    /// Whether kmap writes a file or folder of that name into a folder of that kind:
-    ///  - the elevation cache's top: an index;
-    ///  - a source folder: a tile, the GeoTIFF it is made from, its sea and absence marks,
-    ///    a part still coming; Viewfinder's also an archive being fetched and its unpacking;
-    ///  - GeoTIFFs: one, or one still being fetched with its parts and layout;
-    ///  - chunks: a GEDTM30 one, or its parts and layout;
-    ///  - extracts: one, with its parts, layout, stamp and the copy set aside as suspect.
+    /// The elevation cache's source folders: each source's, and those no source fills.
+    static var sourceFolders: [String] {
+        DEMSources.all.map(\.directoryName) + DEMSources.unfilledFolders
+    }
+
+    private static var viewfinderFolders: [String] { ViewfinderDEM.allCases.map(\.directoryName) }
+
+    /// Whether kmap writes a file or folder of that name into a folder of that kind. Parts of
+    /// downloads, layouts, marks, unpacked archives and copies set aside are included.
     static func isOwn(_ name: String, in kind: CacheFolderKind) -> Bool {
+        let name = FileTools.original(ofAside: name) ?? name
         switch kind {
         case .elevationTop:
-            let indexes = [1, 3].map(ViewfinderDEM.indexFile).map(\.lastPathComponent)
+            let indexes = ViewfinderDEM.allCases.map(\.indexFile.lastPathComponent)
             return indexes.contains(name) || (name.hasPrefix("hgtIndex_") && name.hasSuffix(".txt"))
         case .source, .viewfinder:
-            if kind == .viewfinder && ViewfinderDEM.isOwnStagingName(name) { return true }
+            if kind == .viewfinder && ViewfinderStaging.isOwnName(name) { return true }
+            let name = ElevationPart.whole(name) ?? name
+            if name == HGTSeamRecord.fileName { return true }
             guard let rest = afterCell(name) else { return false }
             if rest == ".hgt" || rest == ".tif" { return true }
-            if rest.hasPrefix(".hgt.") && rest.hasSuffix(".part") { return true }
             return rest.hasPrefix(".") && (rest.hasSuffix(".sea") || rest.hasSuffix(".out"))
         case .tifs:
             guard let rest = afterCell(name) else { return false }
-            return rest == ".tif" || isDownload(rest, of: ".assembling")
+            return rest == ".tif" || isDownload(rest, of: "." + assembling)
         case .chunks:
-            return GEDTM30.isChunkName(name)
+            return GEDTM30Chunks.isName(name)
         case .extracts:
-            guard !name.hasPrefix("."), let at = name.range(of: ".osm.pbf"), at.lowerBound > name.startIndex else {
+            guard !name.hasPrefix("."), let at = name.range(of: extractEnding), at.lowerBound > name.startIndex else {
                 return false
             }
             let rest = name[at.upperBound...]
             guard rest.isEmpty || rest.hasPrefix(".") else { return false }
             return rest.split(separator: ".", omittingEmptySubsequences: false).dropFirst().allSatisfy {
-                ["stamp", "layout", "suspect", "new"].contains($0) || isPart($0)
+                ["stamp", "layout", "joined", "suspect", "new"].contains($0) || isPart($0)
             }
         }
     }
 
-    /// What follows a cell name, `N54E019`, as HGTName writes it; nil where none leads.
+    /// What follows a cell name, `N54E019`, as kmap writes it; nil where none leads.
     private static func afterCell(_ name: String) -> Substring? {
-        let cell = String(name.prefix(HGTName.length))
-        guard name.count > cell.count, let corner = HGTName.corner(of: cell),
-            HGTName.of(lat: corner.lat, lon: corner.lon) == cell
-        else { return nil }
-        return name.dropFirst(cell.count)
+        guard let cell = DegreeCell(file: name), name.hasPrefix(cell.name) else { return nil }
+        let rest = name.dropFirst(DegreeCell.nameLength)
+        return rest.isEmpty ? nil : rest
     }
 
     /// `<suffix>`, or a download of it under way.
@@ -67,12 +73,12 @@ enum CacheClearing {
     }
 
     private static func isPart(_ text: Substring) -> Bool {
-        text.hasPrefix("part") && PartFiles.isDownloadTail("." + text) && text != "layout"
+        text.hasPrefix("part") && PartFiles.isDownloadTail("." + text)
     }
 
     // MARK: Where it lies
 
-    private static func contents(_ folder: URL) -> [URL] {
+    static func contents(_ folder: URL) -> [URL] {
         (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
     }
 
@@ -82,7 +88,7 @@ enum CacheClearing {
         let root = FileTools.resolvingLinks(cache)
         guard elevation else { return [(root, .extracts, cache.lastPathComponent)] }
         var out: [(folder: URL, kind: CacheFolderKind, name: String)] = [(root, .elevationTop, cache.lastPathComponent)]
-        // Asked of the file system by name: a disk that ignores case answers for "cop1" too.
+        // Looked up by name: a disk that ignores case finds "cop1" too.
         let beside = cache.deletingLastPathComponent()
         let named =
             sourceFolders.map {
@@ -92,7 +98,7 @@ enum CacheClearing {
                 )
             }
             + DEMSources.tiled.map { (beside.appendingPathComponent($0.tifCacheName), CacheFolderKind.tifs) }
-            + [(beside.appendingPathComponent(GEDTM30.v12.chunkDirectory.lastPathComponent), CacheFolderKind.chunks)]
+            + [(beside.appendingPathComponent(GEDTM30.v12.chunks.directory.lastPathComponent), CacheFolderKind.chunks)]
         for (entry, kind) in named {
             let folder = FileTools.resolvingLinks(entry)
             let holder = folder.path.hasSuffix("/") ? folder.path : folder.path + "/"
@@ -104,29 +110,52 @@ enum CacheClearing {
         return out
     }
 
-    /// kmap's own entries in a folder: files, and unpackings that are kmap's folders. A bare
-    /// extract needs its stamp, or a region's name from the Geofabrik index at `index`: a
-    /// build reads and replaces that file as its own.
-    static func ownEntries(in folder: URL, kind: CacheFolderKind, index: URL = Paths.indexCache) -> [URL] {
-        let inside = contents(folder)
+    /// The entries of kmap in a folder: files, and folders of unpacked archives. A bare extract, a
+    /// copy or a part of it needs its stamp, or the name of a region in the Geofabrik index, as a
+    /// build replaces such a file. `isWanted` is checked first, before the index is read.
+    static func ownEntries(
+        among inside: [URL],
+        in folder: URL,
+        kind: CacheFolderKind,
+        index: URL = Paths.indexCache,
+        where isWanted: (URL) -> Bool = { _ in true }
+    ) -> [URL] {
         let names = Set(inside.map(\.lastPathComponent))
         return inside.filter { entry in
             let name = entry.lastPathComponent
-            guard isOwn(name, in: kind) else { return false }
-            if kind == .extracts && name.hasSuffix(".osm.pbf") && !names.contains(name + ".stamp")
-                && !regionExtractNames(index: index).contains(name)
-            {
-                return false
+            guard isWanted(entry), isOwn(name, in: kind) else { return false }
+            if kind == .extracts, let extract = extract(ofPlain: name) {
+                // The index is long, and not read where there is a stamp.
+                guard names.contains(extract + ".stamp") || regionExtractNames(index: index).contains(extract)
+                else { return false }
             }
-            if kind == .viewfinder && ViewfinderDEM.isOwnStagingName(name) {
-                return ViewfinderDEM.isOwnStaging(entry, in: folder)
+            if kind == .viewfinder && ViewfinderStaging.isOwnName(name) {
+                return ViewfinderStaging.isOwn(entry, in: folder)
             }
             return FileTools.isRegularFile(entry)
         }
     }
 
+    /// Whether a part of a download is kmap's, by the same rule.
+    static func isOwnPart(_ part: URL, in kind: CacheFolderKind, index: URL = Paths.indexCache) -> Bool {
+        guard isOwn(part.deletingPathExtension().lastPathComponent, in: kind) else { return false }
+        guard kind == .extracts, let extract = extract(ofPlain: part.lastPathComponent) else { return true }
+        return FileTools.exists(part.deletingLastPathComponent().appendingPathComponent(extract + ".stamp"))
+            || regionExtractNames(index: index).contains(extract)
+    }
+
+    /// The extract of a name that a person may give a file too, with 1 of the common endings at
+    /// most. Nil for a name that only kmap gives.
+    private static func extract(ofPlain name: String) -> String? {
+        let marks = name.range(of: extractEnding).map { name[$0.upperBound...].split(separator: ".") } ?? []
+        guard marks.count < 2, marks.allSatisfy({ $0 == "new" || isPart($0) }) else { return nil }
+        return marks.first.map { String(name.dropLast($0.count + 1)) } ?? name
+    }
+
     private static func entries(_ cache: URL, elevation: Bool, index: URL) -> [URL] {
-        folders(cache, elevation: elevation).flatMap { ownEntries(in: $0.folder, kind: $0.kind, index: index) }
+        folders(cache, elevation: elevation).flatMap {
+            ownEntries(among: contents($0.folder), in: $0.folder, kind: $0.kind, index: index)
+        }
     }
 
     /// The names kmap gives the extracts of the regions in the Geofabrik index at `index`,

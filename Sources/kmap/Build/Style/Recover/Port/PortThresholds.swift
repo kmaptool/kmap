@@ -11,6 +11,9 @@ enum PortThresholds {
     /// stray.
     static let rungShare = 0.1
 
+    /// Most of the objects.
+    static let most = 0.5
+
     /// How much of what their number drew must be this meaning for the picture to be its own:
     /// their forest lies inside 30 reserves, a fraction of a percent of it.
     static let strayShare = 0.02

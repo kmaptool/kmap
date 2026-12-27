@@ -43,6 +43,21 @@ final class ImgContainerTests: XCTestCase {
         XCTAssertTrue(ImgContainer.directory(of: stub).isEmpty)
     }
 
+    func testTheDateOfTheMapIsRead() throws {
+        let url = try container([("MAKEGMAP", "TYP", typBody(family: 1, product: 1))])
+        XCTAssertNil(ImgContainer.made(url), "0 is no month")
+        var bytes = [UInt8](try Data(contentsOf: url))
+        bytes.replaceSubrange(0x39..<0x40, with: [0xE8, 0x07, 12, 8, 13, 5, 7])
+        try FileTools.write(Data(bytes), to: url)
+        XCTAssertEqual(ImgContainer.made(url), 1_733_663_107)
+        bytes[0x3C] = 32
+        try FileTools.write(Data(bytes), to: url)
+        XCTAssertNil(ImgContainer.made(url))
+        try FileTools.write(Data(bytes.prefix(0x3F)), to: url)
+        XCTAssertNil(ImgContainer.made(url), "cut short")
+        XCTAssertNil(ImgContainer.made(directory.appendingPathComponent("nothing.img")))
+    }
+
     // MARK: The directory
     func testEverySubfileIsListedWithItsNameAndSize() throws {
         let url = try container([

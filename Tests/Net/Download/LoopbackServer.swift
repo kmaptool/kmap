@@ -23,9 +23,15 @@ final class LoopbackServer: Sendable {
         var body = Data()
         /// The bytes of the body sent before the connection is dropped, or nil for all.
         var cut: Int?
+        /// The connection ends without a byte.
+        var isDropped = false
+        /// Seconds after each 64 KB, as in a network: a client on Linux acts on a stop in the gaps.
+        var pause: TimeInterval = 0
     }
 
     let port: UInt16
+    /// The bytes sent.
+    let sent = Locked(0)
     private let listener: Int32
     private let isStopped = Locked(false)
 
@@ -46,7 +52,7 @@ final class LoopbackServer: Sendable {
                 bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-        guard bound == 0, listen(fd, 16) == 0 else {
+        guard bound == 0, listen(fd, 128) == 0 else {
             close(fd)
             throw POSIXError(.EADDRINUSE)
         }
@@ -56,7 +62,7 @@ final class LoopbackServer: Sendable {
         }
         port = UInt16(bigEndian: address.sin_port)
         listener = fd
-        let accepting = Thread { [respond] in
+        let accepting = Thread { [respond, sent] in
             while true {
                 let connection = accept(fd, nil, nil)
                 if connection < 0 {
@@ -64,7 +70,8 @@ final class LoopbackServer: Sendable {
                     if errno == EINTR { continue }
                     return
                 }
-                DispatchQueue.global().async { Self.serve(connection, respond) }
+                // Of its own: a server that hangs would hold all the threads of a shared pool.
+                Thread { Self.serve(connection, respond, sent) }.start()
             }
         }
         accepting.start()
@@ -84,7 +91,7 @@ final class LoopbackServer: Sendable {
         close(listener)
     }
 
-    private static func serve(_ connection: Int32, _ respond: (Request) -> Reply) {
+    private static func serve(_ connection: Int32, _ respond: (Request) -> Reply, _ total: Locked<Int>) {
         defer { close(connection) }
         #if canImport(Darwin)
         var on: Int32 = 1
@@ -109,6 +116,7 @@ final class LoopbackServer: Sendable {
         }
         let request = Request(method: String(first[0]), path: String(first[1]), headers: headers)
         let reply = respond(request)
+        guard !reply.isDropped else { return }
         var head = "HTTP/1.1 \(reply.status) Reply\r\n"
         for (name, value) in reply.headers { head += "\(name): \(value)\r\n" }
         head += "Connection: close\r\n\r\n"
@@ -117,14 +125,17 @@ final class LoopbackServer: Sendable {
         out.withUnsafeBytes { bytes in
             var sent = 0
             while sent < bytes.count {
+                let size = reply.pause > 0 ? min(1 << 16, bytes.count - sent) : bytes.count - sent
                 #if canImport(Glibc)
-                let count = send(connection, bytes.baseAddress! + sent, bytes.count - sent, Int32(MSG_NOSIGNAL))
+                let count = send(connection, bytes.baseAddress! + sent, size, Int32(MSG_NOSIGNAL))
                 #else
-                let count = send(connection, bytes.baseAddress! + sent, bytes.count - sent, 0)
+                let count = send(connection, bytes.baseAddress! + sent, size, 0)
                 #endif
                 if count < 0, errno == EINTR { continue }
                 if count <= 0 { return }
                 sent += count
+                total.withLock { $0 += count }
+                if reply.pause > 0 { Thread.sleep(forTimeInterval: reply.pause) }
             }
         }
     }

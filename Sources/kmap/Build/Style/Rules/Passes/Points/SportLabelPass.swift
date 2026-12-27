@@ -12,7 +12,11 @@ struct SportLabelPass: RulePass {
         let words = cyrillic ? WordList.rows(of: StyleAssets.russianSports) : []
         let rules =
             words.map { "sport=\($0.key) { set kmap:sport='\($0.value)' }" }
-            + ["sport=* & kmap:sport!=* { set kmap:sport='\(Self.spelled)' }"]
+            + [
+                "sport=* & kmap:sport!=* { set kmap:sport='\(Self.spelled)' }",
+                // Or the label would be "Tennis (Tennis)".
+                "kmap:sport=${name} { delete kmap:sport }"
+            ]
         let block =
             marker + " ---------------------------\n"
             + "# First, as the labels below read kmap:sport. The Russian names are from the preset\n"

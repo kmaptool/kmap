@@ -44,7 +44,7 @@ final class MapBuildTests: WholeBuildTestCase {
             $0.demSources = "copernicus3"
         }
         try FileTools.write(
-            RegionOutline.polyText(name: "x", sections: [[(34.2, 44.2), (34.8, 44.2), (34.8, 44.8)]]),
+            PolyFile.text(name: "x", rings: [[(34.2, 44.2), (34.8, 44.2), (34.8, 44.8)]]),
             to: Paths.polyCache.appendingPathComponent(FileTools.slugify(build.recipe.region.id) + ".poly")
         )
         _ = try await map(build).run([try extract()])
@@ -56,7 +56,7 @@ final class MapBuildTests: WholeBuildTestCase {
 
     /// A cancelled task is not released from a wait for another.
     func testAStopReachesTheElevationToo() async throws {
-        let chunks = GEDTM30.v12.chunkDirectory
+        let chunks = GEDTM30.v12.chunks.directory
         let held = Locked<HeldLock?>(try await Downloader(log: Log()).holdingDownload(of: chunks))
         defer { held.withLock { $0 = nil } }
         let build = context {

@@ -16,7 +16,7 @@ struct GmapBundle: BuildStep {
     static func folder(in outDir: URL) -> URL? {
         // Hidden ones too: a map may be named ".5 ...".
         func folders(in dir: URL) -> [URL] {
-            ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+            ((try? FileTools.entries(of: dir)) ?? [])
                 .filter(FileTools.isDirectory).sorted { $0.lastPathComponent < $1.lastPathComponent }
         }
         var level = folders(in: outDir)
@@ -59,7 +59,7 @@ struct GmapBundle: BuildStep {
         return bundle
     }
 
-    /// For BaseCamp's profile and the overview's relief: the tiles carry theirs.
+    /// For BaseCamp's profile and the overview's relief: the tiles have theirs.
     func options(tiles: [BBox]) -> [String] {
         var options = [
             "--overview-mapname=\(recipe.overviewMapID)",

@@ -53,4 +53,21 @@ final class PortTwinsTests: XCTestCase {
         try lines.write(to: dir.appendingPathComponent("lines"), atomically: true, encoding: .utf8)
         return try XCTUnwrap(RuleSetIndex.read(styleDirectory: dir))
     }
+
+    /// The rival is drawn as the road itself.
+    func testARoadBorrowsNoTwinOfItsOwn() throws {
+        let rules = try index(
+            lines: "highway=service | highway=busway [0x07 road_class=0 road_speed=2 resolution 21]"
+        )
+        let port = PortedCode(
+            ours: 0x07,
+            theirs: 0x11f15,
+            kind: .line,
+            meaning: "highway=service",
+            witnesses: 9,
+            rivals: [PortRival(theirs: 0x11f16, meaning: "highway=busway", witnesses: 3)]
+        )
+        let twin = PortedCode(ours: 0x07, theirs: 0x11f16, kind: .line, meaning: "highway=busway", witnesses: 3)
+        XCTAssertTrue(PortTwins.twinsAs([port, twin], rules: rules).isEmpty)
+    }
 }

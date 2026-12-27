@@ -1,6 +1,11 @@
 import Foundation
 
 enum RuleText {
+    /// The tags that the statements set.
+    static func tagsSet(in text: String) -> Set<String> {
+        Set(text.matches(of: #/[{;]\s*(?:add|set)\s+([\w:]+)\s*=/#).map { String($0.output.1) })
+    }
+
     static func insertBeforeFinalize(_ block: String, into text: inout String) {
         let finalize = "<finalize>"
         let found = text.range(of: "\n" + finalize)
@@ -9,6 +14,21 @@ enum RuleText {
             at: found.map { text.index($0.upperBound, offsetBy: -finalize.count) } ?? text.endIndex,
             in: &text
         )
+    }
+
+    /// Before all of `<finalize>`, which is made where there is none.
+    static func prependToFinalize(_ block: String, in text: inout String) {
+        let tag = "\n<finalize>"
+        if !text.contains(tag) { text += "\n<finalize>\n" }
+        guard let found = text.range(of: tag) else { return }
+        let end = text[found.upperBound...].firstIndex(of: "\n").map { text.index(after: $0) } ?? text.endIndex
+        insert(block, at: end, in: &text)
+    }
+
+    /// After all of `<finalize>`, which is made where there is none.
+    static func appendToFinalize(_ block: String, in text: inout String) {
+        if !text.contains("\n<finalize>") { text += "\n<finalize>\n" }
+        insert(block, at: text.endIndex, in: &text)
     }
 
     /// At the start of a line, with an empty line on either side.
@@ -109,14 +129,27 @@ enum RuleText {
         code(of: line).map { kind == .point && $0 < 0x100 ? $0 << 8 : $0 }
     }
 
+    /// A bracket in a regular expression opens no type.
+    static func typeStart(of rule: String) -> String.Index? { rule.range(of: "[0x")?.lowerBound }
+
     static func typeToken(of rule: String) -> Substring? {
-        guard let open = rule.range(of: "[0x") else { return nil }
-        return rule[open.lowerBound...].prefix { $0 != " " && $0 != "]" }
+        typeStart(of: rule).map { rule[$0...].prefix { $0 != " " && $0 != "]" } }
+    }
+
+    /// Each with its type line, where that is apart.
+    static func rules(in lines: [String]) -> [[String]] {
+        lines.reduce(into: []) { rules, line in
+            if let last = rules.last, typeToken(of: last[last.count - 1]) == nil {
+                rules[rules.count - 1].append(line)
+            } else {
+                rules.append([line])
+            }
+        }
     }
 
     static func condition(of rule: String) -> String? {
         let first = rule.prefix { !$0.isNewline }
-        let condition = first[..<(first.firstIndex(of: "{") ?? first.firstIndex(of: "[") ?? first.endIndex)]
+        let condition = first[..<(first.firstIndex(of: "{") ?? typeStart(of: String(first)) ?? first.endIndex)]
             .trimmingCharacters(in: .whitespaces)
         return condition.isEmpty ? nil : condition
     }

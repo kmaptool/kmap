@@ -59,6 +59,7 @@ final class PassCategoryTests: RuleTestCase {
         XCTAssertLessThan(named.lowerBound, alone.lowerBound)
         XCTAssertLessThan(alone.lowerBound, try XCTUnwrap(rules.range(of: "include 'inc/name'")).lowerBound)
         XCTAssertEqual(rules.components(separatedBy: "[0x").count, 2, "the peak alone")
+        XCTAssertTrue(rules.contains(" & name=* & !(name ~ '\(PassCategory.inName)') { name '"), "said already")
 
         _ = try run(PassCategoryPass(words: english), on: "a=b", in: "points")
         XCTAssertEqual(warnings.count, 1, "no inc/name")

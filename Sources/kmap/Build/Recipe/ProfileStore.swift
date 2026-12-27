@@ -6,7 +6,7 @@ extension SettingsStore {
         settings.profiles.sorted(by: BuildProfile.precedes)
     }
 
-    /// The one last chosen, or the first. `ensureProfile` guarantees that one exists.
+    /// The one last chosen, or the first. A store always has one.
     var currentProfile: BuildProfile {
         if let chosen = settings.profiles.first(where: { $0.id == settings.lastProfileID }) {
             return chosen
@@ -28,17 +28,12 @@ extension SettingsStore {
         update { $0.lastProfileID = id }
     }
 
-    /// The update checks the current file again: 2 first runs at once would overwrite each other.
-    func ensureProfile() {
+    /// The build form requires a profile. Its id is the same for every run until the file is written.
+    static func addFirstProfileIfNone(to settings: inout Settings) {
         guard settings.profiles.isEmpty else { return }
-        // `update` adds a profile to any file without one.
-        update { _ in }
-    }
-
-    static func addFirstProfile(to settings: inout Settings) {
         var choices = BuildChoices()
         choices.styleID = settings.defaultStyleID
-        let profile = BuildProfile(name: BuildProfile.firstName, choices: choices)
+        let profile = BuildProfile(id: BuildProfile.firstID, name: BuildProfile.firstName, choices: choices)
         settings.profiles = [profile]
         settings.lastProfileID = profile.id
     }
@@ -66,7 +61,7 @@ extension SettingsStore {
         }
     }
 
-    /// Changes the profile as the file holds it now. Returns nil where it is gone from the file.
+    /// Changes the profile as it is in the file now. Returns nil where it is gone from the file.
     func changeProfile(_ id: String, _ change: (inout BuildProfile, Settings) -> Void) -> BuildProfile? {
         var changed: BuildProfile?
         update {

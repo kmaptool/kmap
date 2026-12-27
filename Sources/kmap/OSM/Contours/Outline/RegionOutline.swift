@@ -1,64 +1,41 @@
 import Foundation
 
-/// The ground a region actually is, and the contours that belong on it. Tiles are
-/// rectangles and elevation is fetched by the degree, so a build would otherwise carry
-/// relief over ground no chosen region provides data for. Geofabrik publishes each
-/// extract's cutting polygon as a `.poly` file, and the contours are cut to that outline.
-enum RegionOutline {
-    /// A ring is a polygon: fewer points is a line, and dropped.
-    static let fewestRingPoints = 3
+/// The ground of a region. Elevation comes by the degree, and what is past the outline has no data
+/// of the region.
+struct RegionOutline {
+    /// Geofabrik names the outline after the extract. Another address has none.
+    private static let extractSuffix = "-latest.osm.pbf", polySuffix = ".poly"
 
-    /// One ring of a `.poly` file. Osmosis marks a ring to subtract, a hole, by
-    /// prefixing its name with `!`.
-    struct Ring {
-        var subtract: Bool
-        var points: [(lon: Double, lat: Double)]
+    /// From -180 to 180.
+    let rings: [OutlineRing]
+
+    init(rings: [OutlineRing]) { self.rings = rings.flatMap { $0.sides() } }
+
+    /// Without the holes.
+    var grounds: [OutlineRing] { rings.filter { !$0.isHole } }
+
+    /// The polygon the extract was cut with, from the cache or from Geofabrik.
+    /// Nil where Geofabrik has none that reads.
+    static func of(_ region: Region) async throws -> RegionOutline? {
+        Paths.ensure(Paths.polyCache)
+        let file = Paths.polyCache.appendingPathComponent(FileTools.slugify(region.id) + polySuffix)
+        if let text = try? String(contentsOf: file, encoding: .utf8), let outline = PolyFile.outline(text) {
+            return outline
+        }
+        guard let extract = region.pbfURL?.absoluteString, extract.hasSuffix(extractSuffix),
+            let url = URL(string: extract.dropLast(extractSuffix.count) + polySuffix)
+        else { return nil }
+        let data = try await Fetch.briefly(url)
+        guard let text = String(data: data, encoding: .utf8), let outline = PolyFile.outline(text) else { return nil }
+        try? FileTools.write(data, to: file)
+        return outline
     }
 
-    /// Parses the osmosis `.poly` format: a file-name line, then per ring a name line,
-    /// coordinate pairs and END, with a final END closing the file.
-    /// - Returns: nil unless at least one additive ring was read.
-    static func parse(_ text: String) -> [Ring]? {
-        var rings: [Ring] = []
-        var current: Ring?
-        var seenFileName = false
-        // By `TextLines`: a file saved on Windows ends its lines in CR LF, 1 Character to Swift.
-        for rawLine in TextLines.of(text) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.isEmpty { continue }
-            if !seenFileName { seenFileName = true; continue }
-            if line == "END" {
-                if let ring = current {
-                    if ring.points.count >= fewestRingPoints { rings.append(ring) }
-                    current = nil
-                }
-                continue
-            }
-            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            if current != nil, parts.count >= 2,
-                let lon = Double(parts[0]), let lat = Double(parts[1])
-            {
-                current?.points.append((lon, lat))
-            } else if current == nil {
-                current = Ring(subtract: line.hasPrefix("!"), points: [])
-            }
+    /// - Parameter lon: may be past 180 deg.
+    func contains(lat: Double, lon: Double) -> Bool {
+        [lon, lon - 360, lon + 360].contains { lon in
+            let holding = rings.filter { $0.contains((lon, lat)) }
+            return !holding.isEmpty && !holding.contains(where: \.isHole)
         }
-        return rings.contains(where: { !$0.subtract }) ? rings : nil
-    }
-
-    /// The osmosis `.poly` text for a set of rings: the dialect `parse` reads and Geofabrik
-    /// publishes. Every ring is closed on the way out.
-    static func polyText(name: String, sections: [[(lon: Double, lat: Double)]]) -> String {
-        var text = "\(name)\n"
-        for (index, points) in sections.enumerated() {
-            text += "\(index + 1)\n"
-            for point in points { text += "   \(point.lon) \(point.lat)\n" }
-            if let first = points.first, let last = points.last, first != last {
-                text += "   \(first.lon) \(first.lat)\n"
-            }
-            text += "END\n"
-        }
-        text += "END\n"
-        return text
     }
 }

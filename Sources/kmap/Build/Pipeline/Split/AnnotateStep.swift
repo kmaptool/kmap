@@ -1,6 +1,6 @@
 import Foundation
 
-/// What mkgmap's rules cannot do, done to each extract before the split: barriers told by the way
+/// What mkgmap's rules cannot do, done to each extract before the split: barriers sorted by the way
 /// they stand on, road ends repaired, contours folded in.
 struct AnnotateStep: BuildStep {
     /// A pass holds about this many times its extract's size.
@@ -20,34 +20,53 @@ struct AnnotateStep: BuildStep {
     }
 
     func run(_ extracts: [URL], report: ProgressReport) async throws -> [String] {
-        if extracts.count > 1, let title = scope.title(foldsContours: recipe.contours) {
-            log.step(title + " — \(extracts.count) region(s) at once")
-        }
+        if extracts.count > 1 { log.step(scope.title + " — \(extracts.count) region(s) at once") }
+        let sizes = extracts.map { FileTools.size(of: $0) }
         let progress = ParallelProgress(
-            weights: extracts.indices.map { scope.covers(region: $0) ? Double(FileTools.size(of: extracts[$0])) : 0 },
+            weights: sizes.map(Double.init),
             into: report
         )
-        return try await annotate(
-            extracts.enumerated().map { index, extract in
-                RegionAnnotation(
-                    context: context,
-                    scope: scope,
-                    extract: extract,
-                    index: index,
-                    alone: extracts.count == 1,
-                    contours: index == 0 ? contours : nil,
-                    terrain: terrain,
-                    progress: progress.piece(index)
-                )
-            },
-            atOnce: lanes(for: extracts)
-        )
+        let outlines = scope.repairsRoads ? await context.outlines.all() : []
+        // The smallest first: each region waits for the plans before, and has its lane meanwhile.
+        let order = extracts.indices.sorted { (sizes[$0], $0) < (sizes[$1], $1) }
+        let relay = RepairRelay(order: order)
+        let regions = extracts.enumerated().map { index, extract in
+            RegionAnnotation(
+                context: context,
+                scope: scope,
+                extract: extract,
+                index: index,
+                alone: extracts.count == 1,
+                contours: index == 0 ? contours : nil,
+                terrain: terrain,
+                outlines: outlines,
+                relay: relay,
+                progress: progress.piece(index)
+            )
+        }
+        let lanes = lanes(holding: sizes.max() ?? 0)
+        var scanned = try await inLanes(order.map { regions[$0] }, atOnce: lanes) { try await $0.scan() }
+        // Each extract gets what was found in all.
+        let repair = JointRepair(scanned.map { $0?.repair ?? RepairScanResult() }, changes: relay.all.changes)
+        let barriers = JointBarriers(scanned.map { $0?.barriers ?? BarrierTags() })
+        // The splitter takes an object from the first extract that has it.
+        let venues = scanned.reduce(into: VenueKeepers()) { $0.join($1?.venues ?? VenueKeepers()) }
+        for index in scanned.indices where scanned[index] != nil {
+            scanned[index]?.repair = repair.share(of: index)
+            scanned[index]?.barriers = barriers.share(of: index)
+            scanned[index]?.venues = venues
+        }
+        return try await inLanes(regions, atOnce: lanes) { [scanned] region in
+            defer { region.progress(1) }
+            return try await region.write(scanned[region.index])
+        }
+        .flatMap { $0 }
     }
 
-    private func lanes(for extracts: [URL]) -> Int {
-        let largest = extracts.map { FileTools.size(of: $0) }.max() ?? 0
+    /// - Parameter largest: the bytes of the largest extract.
+    private func lanes(holding largest: Int64) -> Int {
         let lanes = Machine.lanes(Self.mostAtOnce, holdingEach: Double(largest) * Self.memoryPerByte / 1_073_741_824)
-        if lanes < min(Self.mostAtOnce, extracts.count) {
+        if lanes < min(Self.mostAtOnce, recipe.regions.count) {
             log.append(
                 "\(Machine.memoryGB) GB of memory — annotating"
                     + " \(lanes == 1 ? "one region" : "\(lanes) regions") at a time"
@@ -56,9 +75,14 @@ struct AnnotateStep: BuildStep {
         return lanes
     }
 
-    private func annotate(_ regions: [RegionAnnotation], atOnce lanes: Int) async throws -> [String] {
+    /// - Returns: what `work` made of each region, in their order.
+    private func inLanes<Made: Sendable>(
+        _ regions: [RegionAnnotation],
+        atOnce lanes: Int,
+        _ work: @escaping @Sendable (RegionAnnotation) async throws -> Made
+    ) async throws -> [Made] {
         // Not returned through the group: see `ExtractLocator.newestAnswering`.
-        let files = Locked([[String]](repeating: [], count: regions.count))
+        let made = Locked([Made?](repeating: nil, count: regions.count))
         try await withThrowingTaskGroup(of: Void.self) { group in
             var next = 0
             var running = 0
@@ -67,9 +91,8 @@ struct AnnotateStep: BuildStep {
                 // The stage reads as waiting only when every lane does.
                 board.beginLane(.split)
                 group.addTask {
-                    let made = try await region.run()
-                    region.progress(1)
-                    files.withLock { $0[region.index] = made }
+                    let one = try await work(region)
+                    made.withLock { $0[region.index] = one }
                 }
                 next += 1
                 running += 1
@@ -85,6 +108,6 @@ struct AnnotateStep: BuildStep {
                 board.endLane(.split)
             }
         }
-        return files.withLock { $0 }.flatMap { $0 }
+        return made.withLock { $0 }.compactMap { $0 }
     }
 }

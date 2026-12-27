@@ -1,13 +1,13 @@
 import Foundation
 
 struct MakeGPIAnswer {
-    let report: MakeGPI.Report
+    let report: GPIReport
     let destination: URL
 
     func give() {
         var notes = ["\(report.fromNodes) from nodes, \(report.fromAreas) from areas"]
         if report.uninformative > 0 { notes.append("\(report.uninformative) dropped as uninformative") }
-        if report.excluded > 0 { notes.append("\(report.excluded) omitted as hidden") }
+        if report.hidden > 0 { notes.append("\(report.hidden) omitted as hidden") }
         CLILog.line(
             String(
                 format: "%d described POI(s) → %@ (%.1f kB)%@",
@@ -24,7 +24,7 @@ struct MakeGPIAnswer {
             "fromNodes": .int(report.fromNodes),
             "fromAreas": .int(report.fromAreas),
             "uninformative": .int(report.uninformative),
-            "excluded": .int(report.excluded)
+            "excluded": .int(report.hidden)
         ])
     }
 }

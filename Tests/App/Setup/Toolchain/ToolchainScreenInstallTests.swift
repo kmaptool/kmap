@@ -26,6 +26,7 @@ final class ToolchainScreenInstallTests: XCTestCase {
     }
 
     override func setUp() async throws {
+        Paths.bootstrap()
         ctx = AppContext(packs: PackNewsCheck(packs: [], ask: { _ in nil }))
         ctx.useForTesting(tools: [
             tool(.mkgmap), tool(.patch, name: "seam patch"),
@@ -49,7 +50,7 @@ final class ToolchainScreenInstallTests: XCTestCase {
         var packs: [DataPack] = []
         for id in ids {
             let file = try scratchFolder().appendingPathComponent("\(id.rawValue).zip")
-            try FileTools.write(Data(count: Int(DataPack.smallestPack) + 1), to: file)
+            try FileTools.write(ZipFixture.whole(bytes: Int(DataPack.smallestPack) + 1), to: file)
             packs.append(DataPack(id: id, url: file, file: file, what: id.rawValue, withoutIt: ""))
         }
         let tools = ctx.tools

@@ -1,25 +1,24 @@
 import Foundation
 
-/// Turns a decoded TYP back into source the mkgmap TYP compiler will accept.
-///
-/// The output is a reconstruction, not the source the file was compiled from: comments,
-/// section order and the letters chosen for a palette are not held in the binary. What
-/// survives is everything that governs what the device draws.
+/// Turns a decoded TYP back into source for the TYP compiler of mkgmap. The source is a
+/// reconstruction: comments, the order of sections and the letters of a palette are not in the
+/// binary.
 enum TypDecompiler {
-    /// Whether an element has anything to draw with. One that does not is dropped rather
-    /// than given an invented colour: a section with no `Xpm` is refused by the compiler,
-    /// and a type with no section is left for the device to draw its own way.
+    /// An element with nothing to draw is dropped: the compiler refuses a section without `Xpm`,
+    /// and a type without a section is drawn by the device.
     static func isUsable(_ element: TypBinary.Element) -> Bool {
-        // A true-colour icon of more colours than a palette holds has no palette the text
-        // form can write: dropped with the note rather than written with no picture.
-        if let image = element.dayImage, !image.palette.isEmpty { return true }
+        // An icon with more colours than a palette can have is not writable as text, and is dropped
+        // with the note.
+        if let image = element.dayImage, isWritable(image) { return true }
         if element.bitmap != nil { return true }
         return element.colours.contains { $0 != nil }
     }
 
-    /// Writes TYP source for a decoded file.
-    ///
-    /// - Parameter origin: what to name as the source in the header comment.
+    private static func isWritable(_ image: TypBinary.PointImage) -> Bool {
+        !image.palette.isEmpty && image.width > 0 && image.height > 0
+    }
+
+    /// - Parameter origin: named as the source in the header comment.
     static func source(_ typ: TypBinary, origin: String? = nil) -> String {
         var out: [String] = []
         out.append(contentsOf: preamble(typ, origin: origin))
@@ -83,8 +82,7 @@ enum TypDecompiler {
             )
             out.append("; which is the check that says the whole file was understood.")
         } else {
-            // A section that did not decode cleanly may still be mostly right, so the
-            // inexact ones are marked rather than dropped.
+            // A section that did not decode cleanly may be mostly right, so it is kept with a mark.
             out.append(
                 "; \(typ.exactCount) of \(typ.all.count) elements ended exactly where "
                     + "the next one begins. The"
@@ -100,8 +98,7 @@ enum TypDecompiler {
         }
 
         if !dropped.isEmpty {
-            // Named rather than merely counted: a type missing from the output is one the
-            // device draws its own way.
+            // Named, as the device draws a missing type its own way.
             out.append(";")
             out.append(
                 "; \(dropped.count) element(s) had nothing readable to draw with and "
@@ -117,7 +114,7 @@ enum TypDecompiler {
         return out
     }
 
-    /// The dropped codes, a few to a line so a long list stays readable.
+    /// The dropped codes, a few per line.
     private static func wrapCodes(_ elements: [TypBinary.Element]) -> [String] {
         let names = elements.sorted { ($0.kind.rawValue, $0.code) < ($1.kind.rawValue, $1.code) }
             .map { "\($0.kind.rawValue) \(TypeMeaning.hex($0.code))" }
@@ -141,13 +138,12 @@ enum TypDecompiler {
         ]
     }
 
-    /// The draw order, level by level. A polygon missing from this table is not drawn at
-    /// all, so the table is written out whole however long it runs.
+    /// Written whole: a polygon missing from the table is not drawn.
     private static func drawOrder(_ typ: TypBinary) -> [String] {
         guard !typ.drawOrder.isEmpty else { return [] }
 
-        // Levels are renumbered from one. The binary marks groups with separators whose
-        // count does not map back to source numbering; only the stacking order matters.
+        // Levels are renumbered from 1: the binary has only separators between groups, and only the
+        // order matters.
         let ordered = Array(Set(typ.drawOrder.map(\.level))).sorted()
         let renumbered = Dictionary(
             uniqueKeysWithValues:
@@ -163,8 +159,7 @@ enum TypDecompiler {
                 level = source
                 out.append("; --- level \(level) " + String(repeating: "-", count: 50))
             }
-            // One record can name the same type twice where two index entries share it;
-            // writing it twice is harmless but noisy, and the source form names it once.
+            // 2 index entries may share a type, which the source names once.
             let line = "Type=\(hex(entry.code)),\(source)"
             guard written.insert(line).inserted else { continue }
             out.append(line)
@@ -192,7 +187,7 @@ enum TypDecompiler {
         if let english = element.labels.first(where: { $0.language == 0 })?.text,
             !english.isEmpty
         {
-            out.append("; \(english)")
+            out.append("; \(line(english))")
         }
 
         switch element.kind {
@@ -208,8 +203,7 @@ enum TypDecompiler {
             out.append(contentsOf: pattern(element))
             if let width = element.lineWidth {
                 out.append("LineWidth=\(width)")
-                // Only a real border: the tag tells the compiler that two colours mean
-                // fill and casing rather than day and night.
+                // Only a real border: with it 2 colours are fill and casing, not day and night.
                 if let border = element.borderWidth, border > 0 {
                     out.append("BorderWidth=\(border)")
                 }
@@ -218,12 +212,11 @@ enum TypDecompiler {
             out.append(contentsOf: pattern(element))
         }
 
-        // Empty labels are written out too: the file is reconstructed, not tidied.
+        // Empty labels are written too: the file is reconstructed, not tidied.
         for label in element.labels {
-            out.append("String=\(String(format: "0x%02x", label.language)),\(label.text)")
+            out.append("String=\(String(format: "0x%02x", label.language)),\(line(label.text))")
         }
-        // Omitting FontStyle is meaningful - it leaves the style at whatever the device
-        // uses - so it is written only where the file actually carried one.
+        // Without FontStyle the device uses its own, so it is written only where the file has one.
         if let style = element.fontStyle, style != "Default" {
             out.append("FontStyle=\(style)")
         }
@@ -234,14 +227,18 @@ enum TypDecompiler {
         return out
     }
 
+    /// A label of a damaged file may have a line break in it, which would end its entry.
+    private static func line(_ label: String) -> String {
+        String(label.map { $0.isNewline ? " " : $0 })
+    }
+
     /// The `Xpm=` of a line or polygon: solid colours, or a pattern with its palette.
     private static func pattern(_ element: TypBinary.Element) -> [String] {
-        // An element with nothing to draw with never reaches here: it is dropped rather
-        // than given an invented colour.
+        // Elements with nothing to draw are dropped before.
         let colours = element.colours.isEmpty ? ["#808080"] : element.colours
         guard let bitmap = element.bitmap else {
-            // A solid element lists only the colours it has: in a solid Xpm the compiler
-            // counts `none` as a colour and every slot after it reads one out of step.
+            // Only the colours it has: in a solid Xpm the compiler counts `none` as a colour, which
+            // shifts the slots after it.
             let solid = colours.compactMap { $0 }
             var out = ["Xpm=\"0 0 \(solid.count) 0\""]
             for (index, colour) in solid.enumerated() {
@@ -255,8 +252,8 @@ enum TypDecompiler {
         for (index, colour) in colours.enumerated() {
             out.append(paletteLine(key: key(index, width: 1), colour: colour))
         }
-        // Only the first two keys appear in the rows: the pattern is one bit deep, and the
-        // device swaps in the night pair itself.
+        // Only the first 2 keys are in the rows: the pattern is 1 bit deep, and the device uses the
+        // night pair itself.
         for row in bitmap {
             out.append(
                 "\""
@@ -267,12 +264,10 @@ enum TypDecompiler {
         return out
     }
 
-    /// A point's image, palette and pixels.
     private static func image(_ image: TypBinary.PointImage, tag: String) -> [String] {
         let colours = image.palette
-        guard !colours.isEmpty, image.width > 0, image.height > 0 else { return [] }
-        // A palette deeper than the alphabet needs two characters per pixel: Garmin icons
-        // run to 256 colours, which no single-character alphabet covers.
+        guard isWritable(image) else { return [] }
+        // An icon has up to 256 colours, more than 1 character per pixel can name.
         let keyWidth = colours.count <= XpmBlock.keyAlphabet.count ? 1 : 2
 
         var out = ["\(tag)=\"\(image.width) \(image.height) \(colours.count) \(keyWidth)\""]
@@ -293,13 +288,11 @@ enum TypDecompiler {
         "\"\(key) c \(colour ?? "none")\""
     }
 
-    /// The palette key for a slot, in a fixed order, so the same TYP decompiles to the
-    /// same text every time.
+    /// In a fixed order, so that the same TYP gives the same text.
     private static func key(_ index: Int, width: Int) -> String {
         XpmBlock.key(index, width: width)
     }
 
-    /// A type code in the form the compiler reads back as the same type - the one
-    /// spelling the rule files, the TYP source and the reassignments share.
+    /// The spelling shared by the rule files, the TYP source and the reassignments.
     private static func hex(_ code: Int) -> String { TypeMeaning.hex(code) }
 }

@@ -13,7 +13,7 @@ struct RemovedNodes {
         var missing = wanted
         var untagged = Set<Int64>(), members = Set<Int64>()
         let ring = BlockRing { WayNodeTraces(wanted: wanted) }
-        try ring.decode(blobs, log: nil) { block in
+        try ring.decode(blobs, notes: nil) { block in
             try checkStop()
             missing.subtract(block.tagged)
             missing.subtract(block.untagged)

@@ -20,8 +20,9 @@ enum UsageText {
           kmap dem-cost <region>[+<region>…] [--sources=<list>]
                                         what the elevation download will weigh, per source,
                                         before any build
-          kmap fetch-dem <area> [--source view1|view3]
-                                        fetch elevation tiles without building anything
+          kmap fetch-dem <cell> [--source view1|view3]
+                                        fetch elevation tiles without building anything;
+                                        a cell is named by its south-west corner: N44E034
 
         Options for every command
           --json                        one JSON object per line on stdout for driving kmap from

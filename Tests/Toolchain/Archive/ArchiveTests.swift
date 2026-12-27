@@ -37,7 +37,7 @@ final class ArchiveTests: XCTestCase {
     func testReadingOneEntrySendsItToStandardOutputRatherThanToDisk() {
         XCTAssertEqual(
             unzip.read("mkgmap-version.properties", from: jar).arguments,
-            ["-p", jar.nativePath, "mkgmap-version.properties"]
+            ["-P", "", "-p", jar.nativePath, "mkgmap-version.properties"]
         )
         // Without the O bsdtar writes a file.
         XCTAssertEqual(
@@ -65,12 +65,24 @@ final class ArchiveTests: XCTestCase {
         let into = URL(fileURLWithPath: "/tmp/staging", isDirectory: true)
         XCTAssertEqual(
             unzip.unpack(jar, into: into, matching: ["styles/default/*"]).arguments,
-            ["-q", "-o", jar.nativePath, "styles/default/*", "-d", into.nativePath]
+            ["-P", "", "-q", "-o", jar.nativePath, "styles/default/*", "-d", into.nativePath]
         )
         XCTAssertEqual(
             bsdtar.unpack(jar, into: into, matching: ["styles/default/*"]).arguments,
             ["-xf", jar.nativePath, "-C", into.nativePath, "styles/default/*"]
         )
+    }
+
+    func testAnEntryIsNoGlob() {
+        XCTAssertEqual(Archive.pattern(of: "[L36]/N44E034.hgt"), #"\[L36\]/N44E034.hgt"#)
+        XCTAssertEqual(Archive.pattern(of: #"a*b?c\d"#), #"a\*b\?c\\d"#)
+    }
+
+    func testOnlyUnzipHasAWarningAndAFullDisk() {
+        XCTAssertEqual([0, 1, 50].map(unzip.hasUnpacked), [true, true, false])
+        XCTAssertEqual([0, 1, 50].map(bsdtar.hasUnpacked), [true, false, false])
+        XCTAssertEqual([0, 1, 50].map(unzip.isDiskFull), [false, false, true])
+        XCTAssertFalse(bsdtar.isDiskFull(50))
     }
 
     func testWithNoPatternTheWholeArchiveComesOut() {

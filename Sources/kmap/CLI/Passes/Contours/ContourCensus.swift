@@ -9,7 +9,7 @@ struct ContourCensus {
     let repeated: Int
     let longest: Int
 
-    init(of traced: [Contours.Line]) {
+    init(of traced: [ContourLine]) {
         lines = traced.count
         vertices = traced.reduce(0) { $0 + $1.points.count }
         closed = traced.filter(\.closed).count

@@ -6,15 +6,21 @@ struct CodeEvidence {
     /// By OSM id, so a way drawn on 5 levels counts once.
     var sources: [Int64: [String: String]] = [:]
     var elements = 0
+    /// How many elements the zoomed-out level with the most of them has.
+    var furtherOut = 0
     var unmatched = 0
     var ambiguous = 0
     /// Identified elements per resolution: a road set for the zoomed-out levels shows as a code
     /// living only at the coarse end.
     var resolutions: [Int: Int] = [:]
-    /// The zoom each source was seen at: 1 code may draw 2 meanings, 1 meaning a different code
-    /// per zoom.
-    var sourceZoom: [Int64: Int16] = [:]
-    /// The ground each area covers, in map units squared: a number shared by 2 meanings wears the
-    /// one covering more.
-    var extent: [Int64: Double] = [:]
+    /// Of each source: 1 code may draw 2 meanings, 1 meaning a different code per zoom.
+    var sightings: [Int64: SourceSighting] = [:]
+
+    /// - Parameter sighting: nil where the zoom is not known.
+    mutating func add(_ id: Int64, tags: [String: String], _ sighting: SourceSighting?) {
+        sources[id] = tags
+        guard let sighting else { return }
+        sightings[id, default: SourceSighting(resolution: sighting.finest)].add(sighting)
+        resolutions[sighting.finest, default: 0] += 1
+    }
 }

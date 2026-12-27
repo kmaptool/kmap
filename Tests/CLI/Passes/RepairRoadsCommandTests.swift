@@ -15,24 +15,29 @@ final class RepairRoadsCommandTests: XCTestCase {
         }
     }
 
+    private func folders(_ pass: AnnotatePass) -> [URL]? {
+        guard case .folders(let folders) = pass.repair.terrain else { return nil }
+        return folders
+    }
+
     func testEveryFlagReachesThePass() {
         let source = URL(fileURLWithPath: "/a.pbf"), out = URL(fileURLWithPath: "/b.pbf")
         let plain = RepairRoadsCommand.pass(CLIFlags([]), from: source, to: out)
-        XCTAssertEqual(plain.repairRadius, BuildRecipe.defaultHealRadius)
-        XCTAssertTrue(plain.bridgeObstacles)
-        XCTAssertFalse(plain.dropDuplicateDescriptions || plain.markDuplicateVenues)
-        XCTAssertEqual(plain.dem, [CopernicusDEM.glo30.cacheDirectory])
+        XCTAssertEqual(plain.repair.radius, BuildRecipe.defaultHealRadius)
+        XCTAssertTrue(plain.repair.bridgesObstacles)
+        XCTAssertFalse(plain.labels.dropsRepeatedDescriptions || plain.markDuplicateVenues)
+        XCTAssertEqual(folders(plain), [CopernicusDEM.glo30.cacheDirectory])
         let flags = [
             "--limit=3", "--no-bridges", "--labels=ru", "--drop-duplicate-descriptions", "--mark-duplicate-venues",
             "--sources=view3,copernicus1"
         ]
         let asked = RepairRoadsCommand.pass(CLIFlags(flags), from: source, to: out)
-        XCTAssertEqual(asked.repairRadius, 3)
-        XCTAssertFalse(asked.bridgeObstacles)
+        XCTAssertEqual(asked.repair.radius, 3)
+        XCTAssertFalse(asked.repair.bridgesObstacles)
         XCTAssertEqual(asked.language, "ru")
-        XCTAssertTrue(asked.dropDuplicateDescriptions && asked.markDuplicateVenues)
-        XCTAssertEqual(asked.dem, DEMDirectories.ranked(chosen: ["view3", "copernicus1"]))
-        XCTAssertNotEqual(asked.dem, plain.dem)
+        XCTAssertTrue(asked.labels.dropsRepeatedDescriptions && asked.markDuplicateVenues)
+        XCTAssertEqual(folders(asked), DEMDirectories.ranked(chosen: ["view3", "copernicus1"]))
+        XCTAssertNotEqual(folders(asked), folders(plain))
     }
 
     func testALanguageTheLinksAreNotNamedInIsRefused() {

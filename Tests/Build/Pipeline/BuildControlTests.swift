@@ -64,4 +64,13 @@ final class BuildControlTests: XCTestCase {
         XCTAssertTrue(control.wasCancelled)
         XCTAssertEqual(stopped.value, 0)
     }
+
+    func testAFullDiskEndsTheBuildToo() {
+        let control = BuildControl()
+        XCTAssertNoThrow(try control.rethrowIfFinal(DownloadError.badStatus(502)))
+        XCTAssertThrowsError(try control.rethrowIfFinal(CancellationError()))
+        XCTAssertThrowsError(try control.rethrowIfFinal(CocoaError(.fileWriteOutOfSpace))) {
+            XCTAssertTrue(FileTools.isOutOfSpace($0))
+        }
+    }
 }

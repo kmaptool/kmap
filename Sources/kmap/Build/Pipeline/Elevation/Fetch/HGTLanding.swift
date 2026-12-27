@@ -2,63 +2,60 @@ import Foundation
 
 /// Written beside the cache and moved in: existing means done, for a later build and another kmap.
 struct HGTLanding: Sendable {
-    private static let abandonedAfter: TimeInterval = 3600
-
     let log: Log
+    let seams: HGTSeams
 
-    /// Left by a killed conversion, `N45E006.hgt.<hex>.part`. A younger one may be another kmap's.
-    static func removeAbandonedParts(in directory: URL) {
-        let entries =
-            (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        for entry in entries
-        where entry.pathExtension == "part" && entry.lastPathComponent.contains(".hgt.")
-            && CacheClearing.isOwn(entry.lastPathComponent, in: .source) && FileTools.isRegularFile(entry)
-        {
-            guard let changed = FileTools.modified(of: entry), Date().timeIntervalSince(changed) > abandonedAfter else {
-                continue
-            }
-            FileTools.removeIfPresent(entry)
+    func land(_ cell: DegreeCell, from mosaic: ElevationMosaic) throws {
+        let directory = seams.directory, destination = seams.file(of: cell)
+        // Another kmap converted it meanwhile, and may have let its download go.
+        guard !seams.grid.isWhole(destination) else {
+            mosaic.release(cell)
+            return
         }
+        var draft = try draft(of: cell, from: mosaic)
+        let filled = draft.fillMargin()
+        if !filled.isEmpty {
+            log.append("\(cell.tileName): edges filled — \(filled.map(\.rawValue).joined(separator: ", "))")
+        }
+        let making = ElevationPart(of: destination)
+        defer { FileTools.removeIfPresent(making.url) }
+        try making.write(draft.tile)
+        try HGTFolderLock.holding(directory) { try place(&draft, of: cell, from: making, at: destination) }
     }
 
-    func land(
-        _ cell: (lat: Int, lon: Int),
-        from mosaic: HGTConversion.Mosaic,
-        to destination: URL,
-        nodes: Int
+    private func draft(of cell: DegreeCell, from mosaic: ElevationMosaic) throws -> HGTDraft {
+        defer { mosaic.release(cell) }
+        return try HGTConversion(mosaic: mosaic, grid: seams.grid).draft(cell)
+    }
+
+    private func place(
+        _ draft: inout HGTDraft,
+        of cell: DegreeCell,
+        from making: ElevationPart,
+        at destination: URL
     ) throws {
-        let name = HGTName.of(lat: cell.lat, lon: cell.lon)
-        let directory = destination.deletingLastPathComponent()
-        // Another kmap converted it meanwhile, and may have let its download go.
-        guard !FileTools.exists(destination) else {
-            mosaic.release(cellLat: cell.lat, cellLon: cell.lon)
-            return
-        }
-        SweptOnce.sweep(directory) { Self.removeAbandonedParts(in: $0) }
-        let making = directory.appendingPathComponent("\(name).hgt.\(UUID().uuidString.prefix(8)).part")
-        defer { FileTools.removeIfPresent(making) }
-        try HGTConversion.write(cell: cell, from: mosaic, to: making, nodes: nodes)
-        mosaic.release(cellLat: cell.lat, cellLon: cell.lon)
-
-        // With no neighbour in the mosaic the outer row and column came out 0.
-        if let filled = (try? FixHGTEdges.repair(making, cell: cell, in: directory)) ?? nil {
-            log.append("\(name).hgt: filled \(filled) edge(s)")
-        }
-
-        // mkgmap reads a short file as a wall of zeroes.
-        let expected = nodes * nodes * 2
-        let size = FileTools.size(of: making)
-        guard size == expected else { throw HGTCutShort(size: size, expected: expected) }
-        // Another kmap may have moved in the same tile meanwhile.
+        let grid = draft.grid
+        if grid.isWhole(destination) { return }
+        if seams.join(&draft.tile, of: cell, lines: draft.margin.east) { try making.write(draft.tile) }
+        try FileTools.refuseFolder(at: destination)
+        FileTools.removeIfPresent(destination)
+        // Where locks do not work, another kmap may have moved in the same tile meanwhile.
         do {
-            try FileTools.move(making, to: destination)
+            try FileTools.move(making.url, to: destination)
         } catch {
-            if !FileTools.exists(destination) { throw error }
+            if !grid.isWhole(destination) { throw error }
             return
         }
-        let refreshed = FixHGTEdges.refreshNeighbours(of: destination, cell: cell, in: directory)
-        if !refreshed.isEmpty {
-            log.append("\(name).hgt: edge shared with \(refreshed.joined(separator: ", ")) made to agree")
+        let shared = try seams.share(draft.tile, of: cell)
+        if !shared.changed.isEmpty {
+            let names = shared.changed.map(\.tileName).joined(separator: ", ")
+            log.append("\(cell.tileName): edge shared with \(names) matched")
+        }
+        if !shared.failed.isEmpty {
+            let names = shared.failed.map(\.tileName).joined(separator: ", ")
+            log.warn(
+                "\(names): could not be written — the edge shared with \(cell.tileName) stays unmatched until the next build"
+            )
         }
     }
 }

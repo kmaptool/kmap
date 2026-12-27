@@ -35,7 +35,7 @@ struct MapOptions {
         // Most of the index, and nobody searches them by name.
         options.append("--poi-excl-index=0x2f12,0x6605,0x2f17")
         options.append("--location-autofill=is_in,nearest")
-        if FileTools.exists(Paths.boundsData) {
+        if DataPack.bounds.isInstalled {
             options.append("--bounds=\(Paths.boundsData.path)")
         }
         return options

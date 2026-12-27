@@ -16,21 +16,41 @@ final class DataPackCheckTests: XCTestCase {
             )
         }
         let (here, gone) = (try pack(.sea, "here"), try pack(.bounds, "gone"))
-        try Data(count: 2_000_000).write(to: here.file)
+        try ZipFixture.whole(bytes: 2_000_000).write(to: here.file)
         let build = PipelineFixture.context()
         build.settings.overrideForRun { $0.toolchainUpdates = .everyBuild }
         let before = build.settings.settings.dataChecked
         defer { build.settings.update { $0.dataChecked = before } }
         let updates = await DataPackCheck(context: build, packs: [here, gone]).run()
         XCTAssertEqual(updates.count, 0)
-        XCTAssertEqual(build.log.snapshot().map(\.text), ["here: server not reached"])
+        let said = build.log.snapshot().map(\.text)
+        XCTAssertEqual(said.count, 1)
+        XCTAssertTrue(said[0].hasPrefix("here: update check failed, the copy on disk is used — "), said[0])
         XCTAssertNotNil(build.settings.settings.dataChecked["sea"], "not asked again too soon")
         XCTAssertNil(build.settings.settings.dataChecked["bounds"])
     }
 
+    /// Its fetch may fail or be stopped, and the next build requests it again.
+    func testAPackWithNewsIsNotSettledByTheCheck() async throws {
+        let file = try scratchFolder().appendingPathComponent("pack")
+        try ZipFixture.whole(bytes: 2_000_000).write(to: file)
+        let pack = DataPack(id: .sea, url: file, file: file, what: "pack", withoutIt: "")
+        let build = PipelineFixture.context()
+        build.settings.overrideForRun { $0.toolchainUpdates = .everyBuild }
+        let before = build.settings.settings.dataChecked
+        defer { build.settings.update { $0.dataChecked = before } }
+        build.settings.update { $0.dataChecked = [:] }
+        let check = DataPackCheck(context: build, packs: [pack]) { _ in
+            DataPackNews(size: 10, lastModified: nil, published: nil)
+        }
+        let updates = await check.run()
+        XCTAssertEqual(updates.count, 1)
+        XCTAssertNil(build.settings.settings.dataChecked["sea"])
+    }
+
     func testWithUpdatesOffNoMirrorIsAsked() async throws {
         let file = try scratchFolder().appendingPathComponent("pack")
-        try Data(count: 2_000_000).write(to: file)
+        try ZipFixture.whole(bytes: 2_000_000).write(to: file)
         let url = try XCTUnwrap(URL(string: "https://kmap.invalid/pack"))
         let build = PipelineFixture.context()
         build.settings.overrideForRun { $0.toolchainUpdates = .never }
@@ -45,7 +65,7 @@ final class DataPackCheckTests: XCTestCase {
 
     func testAStoppedCheckIsNoCheck() async throws {
         let file = try scratchFolder().appendingPathComponent("pack")
-        try Data(count: 2_000_000).write(to: file)
+        try ZipFixture.whole(bytes: 2_000_000).write(to: file)
         let pack = DataPack(id: .sea, url: file, file: file, what: "pack", withoutIt: "")
         let build = PipelineFixture.context()
         build.settings.overrideForRun { $0.toolchainUpdates = .everyBuild }

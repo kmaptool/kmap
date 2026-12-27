@@ -20,6 +20,13 @@ struct ZoomBand: Equatable {
 
     var text: String { "resolution \(low)-\(high)" }
 
+    /// Whether it reaches further out, and as close.
+    func isWider(than other: ZoomBand) -> Bool { low < other.low && high >= other.high }
+
+    func joined(with other: ZoomBand) -> ZoomBand {
+        ZoomBand(low: min(low, other.low), high: max(high, other.high))
+    }
+
     func replacing(in line: String) -> String {
         guard let found = line.range(of: Self.pattern, options: .regularExpression) else { return line }
         return line.replacingCharacters(in: found, with: text)

@@ -201,7 +201,7 @@ final class ScreenKeysTests: XCTestCase {
     }
 
     func testEnterOnAnUnstyledTypeSaysToAddASectionInstead() async throws {
-        // The rules tell which types the TYP misses.
+        // The types that the TYP misses are found by the rules.
         _ = try await RealBaseStyle.directory()
         let document = StyleDocument.load(style)
         let rows = document.rows(.polygon)
@@ -797,7 +797,7 @@ final class ScreenKeysTests: XCTestCase {
         let screen = ProfilesScreen()
         settle(screen)
         _ = screen.handle(.char("в"), ctx: ctx)
-        // Asked, or refused with 1 profile: either is an answer.
+        // A question, or a refusal with 1 profile.
         XCTAssertTrue(
             screen.footerHints.contains { $0.label == "keep it" }
                 || ctx.settings.profiles.count == 1
@@ -901,7 +901,7 @@ final class ScreenKeysTests: XCTestCase {
 
     private func installFakeSeaPack() throws {
         Paths.ensure(Paths.tools)
-        try FileTools.write(Data(repeating: 0, count: 2_000_000), to: Paths.seaData)
+        try FileTools.write(ZipFixture.whole(bytes: 2_000_000), to: Paths.seaData)
         addTeardownBlock { FileTools.removeIfPresent(Paths.seaData) }
     }
 

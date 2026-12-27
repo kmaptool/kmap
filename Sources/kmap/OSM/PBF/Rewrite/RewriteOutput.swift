@@ -5,18 +5,29 @@ import Foundation
 struct RewriteOutput {
     private let writer: PBFWriter
     private let additions: RepairAdditions
+    private let shouldStop: @Sendable () -> Bool
     private var contours: ContourBlobs
     private var tally = RewriteTally()
     private var hasAddedNodes = false
     private var hasAddedWays = false
 
-    init(writer: PBFWriter, additions: RepairAdditions, contours: [URL]) {
+    init(
+        writer: PBFWriter,
+        additions: RepairAdditions,
+        contours: [URL],
+        shouldStop: @escaping @Sendable () -> Bool = { false }
+    ) {
         self.writer = writer
         self.additions = additions
+        self.shouldStop = shouldStop
         self.contours = ContourBlobs(files: contours)
     }
 
-    var failure: Error? { writer.writeFailure }
+    /// Throws once the rewrite is stopped or the file cannot be written.
+    func check() throws {
+        if shouldStop() { throw CancellationError() }
+        if let failure = writer.writeFailure { throw failure }
+    }
 
     mutating func copy(header: UnsafeRawBufferPointer, blob: UnsafeRawBufferPointer) {
         writer.copy(header: header, blob: blob)
@@ -59,7 +70,7 @@ struct RewriteOutput {
         let nodes = additions.nodes
         writer.nodes(nodes)
         tally.addedNodes = nodes.count
-        tally.contourBlocks += try contours.copy(.nodes, into: writer)
+        tally.contourBlocks += try contours.copy(.nodes, into: writer, check: check)
     }
 
     private mutating func addWays() throws {
@@ -67,6 +78,6 @@ struct RewriteOutput {
         let ways = additions.ways
         writer.ways(ways)
         tally.addedWays = ways.count
-        tally.contourBlocks += try contours.copy(.ways, into: writer)
+        tally.contourBlocks += try contours.copy(.ways, into: writer, check: check)
     }
 }

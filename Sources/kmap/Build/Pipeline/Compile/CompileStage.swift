@@ -31,6 +31,7 @@ struct CompileStage: BuildStep {
         )
         try await TileCompile(
             context: context,
+            relief: relief,
             launcher: launcher,
             tiles: tiles,
             outputDir: tileDir,

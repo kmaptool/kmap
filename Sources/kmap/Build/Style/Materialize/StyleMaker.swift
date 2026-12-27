@@ -50,11 +50,12 @@ struct StyleMaker {
         try shared.snapshot(folder, to: copy, expecting: marker)
     }
 
-    /// Without the choices of any build, for `recover`. The caller removes the folder.
+    /// As a build with no choices draws them, for `recover`. The caller removes the folder.
     func neutralRules(log: Log, runner: ProcessRunner) async throws -> URL {
         let folder = StyleFolders.staging(for: "neutral")
         do {
             try await makeRules(in: folder, choices: StyleChoices(), log: log, runner: runner)
+            try RulePasses.apply(RulePasses.choices(StyleChoices()), to: RuleFiles(directory: folder), log: log)
         } catch {
             FileTools.removeIfPresent(folder)
             throw error
@@ -78,14 +79,14 @@ struct StyleMaker {
     }
 
     /// Nil where the style has none of its own.
-    private func sheet(of style: MapStyle) throws -> String? {
+    private func sheet(of style: MapStyle) throws -> RecoveredSheet? {
         guard case .importedTYP = style.origin, let folder = style.styleDirectory, StyleFolders.isRecovered(folder),
             let url = style.typURL.flatMap({ TypLibrary.sheet(of: $0) })
         else { return nil }
         guard let text = try? String(contentsOf: url, encoding: .utf8) else {
             throw StyleError.sheetUnreadable(Paths.display(url))
         }
-        return text
+        return RecoveredSheet(text: text, typ: MapPalette.source(of: style))
     }
 
     private func makeBase(_ choices: StyleChoices, log: Log, runner: ProcessRunner) async throws {
@@ -110,7 +111,7 @@ struct StyleMaker {
     /// English text it quotes.
     private func makeRecovered(
         _ folder: URL,
-        sheet: String,
+        sheet: RecoveredSheet,
         choices: StyleChoices,
         log: Log,
         runner: ProcessRunner
@@ -122,8 +123,8 @@ struct StyleMaker {
         try await makeRules(in: build, choices: choices, log: log, runner: runner)
         let files = RuleFiles(directory: build)
         try RulePasses.apply(RulePasses.choices(choices), to: files, log: log)
-        let result = try SubstitutionApply(sheet).apply(to: files)
-        let fitted = try ZoomBandFit(choices.zoom.levels).apply(to: files)
+        let result = try SubstitutionApply(sheet.text, marking: RuleReassignment.sheetMark).apply(to: files)
+        let fitted = try ZoomBandFit(choices.zoom.levels, pictures: sheet.pictures).apply(to: files)
         if fitted > 0 { log.append("\(fitted) zoom band(s) fitted onto this build's ladder") }
         try finish(files, choices: choices, log: log)
         try shared.install(build, as: folder, marker: marker)
@@ -137,7 +138,7 @@ struct StyleMaker {
 
     /// The labels, and the reassignments a person made over finished rules.
     private func finish(_ files: RuleFiles, choices: StyleChoices, log: Log) throws {
-        try RulePasses.apply(RulePasses.labels(StyleWords(cyrillic: choices.cyrillic)), to: files, log: log)
+        try RulePasses.apply(RulePasses.labels(choices), to: files, log: log)
         guard !RuleReassignments.isEmpty() else { return }
         let mine = try SubstitutionApply(RuleReassignments.text()).apply(to: files)
         if mine.applied > 0 { log.ok("\(mine.applied) of your type reassignment(s) applied") }

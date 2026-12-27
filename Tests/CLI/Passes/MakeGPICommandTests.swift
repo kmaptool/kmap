@@ -3,22 +3,24 @@ import XCTest
 @testable import kmap
 
 final class MakeGPICommandTests: XCTestCase {
-    func testEveryFlagReachesThePass() {
+    func testEveryFlagReachesThePass() throws {
         let source = URL(fileURLWithPath: "/a.pbf"), out = URL(fileURLWithPath: "/b.gpi")
-        let plain = MakeGPICommand.pass(CLIFlags([]), from: source, to: out)
+        let plain = try MakeGPICommand.pass(CLIFlags([]), from: source, to: out)
         XCTAssertEqual(plain.sources, [source])
         XCTAssertEqual(plain.destination, out)
-        XCTAssertFalse(plain.showOnMap)
+        XCTAssertFalse(plain.showsOnMap)
         let flags = [
-            "--codepage=cp1252", "--category=Mine", "--prefer=ru", "--show-on-map", "--exclude=amenity=cafe",
+            "--codepage=cp1252", "--category=Mine", "--prefer=en", "--show-on-map", "--exclude=amenity=cafe",
             "--exclude=shop=*"
         ]
-        let asked = MakeGPICommand.pass(CLIFlags(flags), from: source, to: out)
-        XCTAssertEqual(asked.codepage, "cp1252")
+        let asked = try MakeGPICommand.pass(CLIFlags(flags), from: source, to: out)
+        XCTAssertEqual(asked.codePage, 1252)
         XCTAssertEqual(asked.category, "Mine")
-        XCTAssertEqual(asked.prefer, "ru")
-        XCTAssertTrue(asked.showOnMap)
-        XCTAssertEqual(asked.exclude, ["amenity=cafe", "shop=*"])
+        XCTAssertEqual(asked.language, "en")
+        XCTAssertEqual(asked.nameOrder, ["name:en", "name"])
+        XCTAssertTrue(asked.showsOnMap)
+        XCTAssertTrue(asked.hidden.hides("amenity", "cafe") && asked.hidden.hides("shop", "bakery"))
+        XCTAssertThrowsError(try MakeGPICommand.pass(CLIFlags(["--codepage=cp866"]), from: source, to: out))
     }
 
     /// It would have no effect.

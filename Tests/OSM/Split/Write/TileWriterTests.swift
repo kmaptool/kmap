@@ -41,7 +41,12 @@ final class TileWriterTests: SplitTestCase {
 
     func testNodesAcrossTheSeamAreContinuedPastItOneByOneAndInRuns() throws {
         let half = MapUnits.halfCircle
-        let seam = area(0, half - 8192, 8192, half)
+        for east in [half, half - 16_384] {
+            try checkANodeAcrossTheSeam(in: area(0, east - 8192, 8192, east))
+        }
+    }
+
+    private func checkANodeAcrossTheSeam(in seam: TileArea) throws {
         var run = NodeRun()
         run.append(1, 0.01, -179.99)
         let single = try TileWriter(url: path("single.osm.pbf"), area: seam)

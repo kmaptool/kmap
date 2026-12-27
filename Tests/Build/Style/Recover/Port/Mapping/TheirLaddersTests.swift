@@ -21,15 +21,15 @@ final class TheirLaddersTests: PortTestCase {
     func testTheSameCodeUnderAFamilyAddsUpItsCountAndArea() throws {
         let out = ladders(
             ["landuse=meadow": ["L52": 10], "landuse=grass": ["L52": 30]],
-            areas: ["landuse=meadow": ["L52": 1.5], "landuse=grass": ["L52": 2.5]]
+            extents: ["landuse=meadow": ["L52": 1.5], "landuse=grass": ["L52": 2.5]]
         )
         let rung = try XCTUnwrap(out["landuse=*"]?.first)
         XCTAssertEqual(out["landuse=*"]?.count, 1)
-        XCTAssertEqual(rung.count, 40)
-        XCTAssertEqual(rung.area, 4, accuracy: 1e-9)
+        XCTAssertEqual(rung.seen.count, 40)
+        XCTAssertEqual(rung.seen.extent, 4, accuracy: 1e-9)
     }
 
-    func testTheFinestZoomIsTheClosestTheyDrewItAt() throws {
+    func testTheZoomsAreThoseTheyDrewItAt() throws {
         let out = ladders(
             ["highway=track": ["La": 10, "L7": 10]],
             ours: ["highway=track": [0x0a]],
@@ -37,16 +37,11 @@ final class TheirLaddersTests: PortTestCase {
         )
         let rungs = try XCTUnwrap(out["highway=track"])
         XCTAssertEqual(rungs.first { $0.code == 0x0a }?.finest, 23)
+        XCTAssertEqual(rungs.first { $0.code == 0x0a }?.coarsest, 20)
         XCTAssertEqual(rungs.first { $0.code == 0x07 }?.finest, GarminGrid.fullResolution)
     }
 
-    func testACodeTheirTypHasNoSectionForTakesNoRung() {
-        let typ = TypSource.parse(ladder)
-        let out = ladders(["highway=track": ["L11f14": 10, "La": 10]], ours: ["highway=track": [0x0a]], typ: typ)
-        XCTAssertEqual(codes(out["highway=track"]), [0x11f14])
-    }
-
-    func testABlankPictureIsTheLookOnlyWhereNothingElseShows() {
+    func testEachCodeIsToldByWhatTheirTypShowsForIt() throws {
         let typ = TypSource.parse(
             ladder + """
 
@@ -60,12 +55,15 @@ final class TheirLaddersTests: PortTestCase {
                 """
         )
         let out = ladders(
-            ["highway=track": ["La": 10, "L11f14": 10], "highway=path": ["La": 10]],
-            ours: ["highway=track": [0x0a], "highway=path": [0x16]],
+            ["highway=track": ["La": 10, "L11f14": 10, "L7": 10]],
+            ours: ["highway=track": [0x0a]],
             typ: typ
         )
-        XCTAssertEqual(codes(out["highway=track"]), [0x11f14])
-        XCTAssertEqual(codes(out["highway=path"]), [0x0a])
+        let looks = try XCTUnwrap(out["highway=track"]).map { ($0.code, $0.look) }
+        XCTAssertEqual(
+            Dictionary(uniqueKeysWithValues: looks),
+            [0x0a: .blank, 0x11f14: .picture, 0x07: .device]
+        )
     }
 
     private func ladders(
@@ -73,15 +71,10 @@ final class TheirLaddersTests: PortTestCase {
         ours: [String: Set<Int>] = [:],
         zooms: [String: [Int: Int]] = [:],
         typ: TypSource? = nil,
-        areas: [String: [String: Double]] = [:]
+        extents: [String: [String: Double]] = [:]
     ) -> [String: [TheirRung]] {
-        TheirLadders.of(
-            codesByTag: codesByTag,
-            ourCodes: [.line: ours],
-            theirZooms: zooms,
-            theirTyp: typ,
-            theirAreas: areas
-        )[.line] ?? [:]
+        TheirLadders(theirZooms: zooms, theirTyp: typ)
+            .byMeaning(codesByTag: codesByTag, extents: extents, ourCodes: [.line: ours])[.line] ?? [:]
     }
 
     private func codes(_ rungs: [TheirRung]?) -> Set<Int> { Set((rungs ?? []).map(\.code)) }

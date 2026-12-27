@@ -1,6 +1,6 @@
 import Foundation
 
-/// None of these fails a build.
+/// A build goes on without a pack that does not come.
 struct DataPackStage: BuildStep {
     let context: BuildContext
     let packs: [DataPack]
@@ -35,20 +35,21 @@ struct DataPackStage: BuildStep {
                 log.warn("could not update \(update.pack.what) — \(failure). Building with the pack already here")
             } else {
                 done.append("\(update.pack.what) \(update.news.describedShortly)")
+                settings.update { $0.dataChecked[update.pack.id.rawValue] = Date() }
             }
         }
         if kept { done.append(done.isEmpty ? t("kept what was already here") : t("one kept")) }
         board.set(.dataUpdate, .done, (done + without).joined(separator: " · "))
     }
 
-    /// A cancel is thrown, any other failure returned as a phrase.
+    /// What ends the build is thrown, any other failure returned as a phrase.
     private func failure(of pack: DataPack, _ news: DataPackNews?) async throws -> String? {
         do {
             try control.stopIfCancelled()
             try await fetch(pack, news)
             return nil
         } catch {
-            try control.rethrowIfCancelled(error)
+            try control.rethrowIfFinal(error)
             let words = ErrorWords.of(error)
             return words.hasSuffix(".") ? String(words.dropLast()) : words
         }

@@ -56,6 +56,24 @@ final class BlobPayloadTests: PBFTestCase {
         }
     }
 
+    /// It would be read as an empty block.
+    func testARawBlobCutShortIsRefused() throws {
+        for left in [0, 4] {
+            let bytes: [UInt8] = [0x0A, 37] + [UInt8](repeating: 0, count: left)
+            try bytes.withUnsafeBytes { blob in
+                XCTAssertThrowsError(try BlobPayload(blob)) {
+                    guard case .truncated = $0 as? PBFError else { return XCTFail("\($0)") }
+                }
+            }
+        }
+    }
+
+    func testADamagedBlobHeaderIsNone() {
+        // The kind is longer than the header.
+        let bytes: [UInt8] = [0x18, 5, 0x0A, 9] + Array("OSMData".utf8)
+        bytes.withUnsafeBytes { XCTAssertNil(BlobHeader($0)) }
+    }
+
     func testABlobAtTheSizeLimitIsRead() throws {
         let plain = [UInt8](repeating: 7, count: PBFSchema.maxUncompressedBlob)
         let deflated = try XCTUnwrap(Deflate.deflate(plain))

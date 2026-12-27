@@ -81,4 +81,19 @@ final class LabelRulesTests: XCTestCase {
         let signed = applied([("name", "\u{2139}\u{FE0F} Info"), ("name:en", "Other")], rules)
         XCTAssertEqual(signed.tags[0], "name=Info")
     }
+
+    /// As the rules of a style take the first tag there is.
+    func testADescriptionThatReadsIsTaken() {
+        let rules = LabelRules(
+            cleans: true,
+            descriptionOrder: DescriptionKeys.order(language: "ru"),
+            codePage: CodePage.cyrillic
+        )
+        let chosen = applied([("description", georgian), ("description:en", "A port")], rules)
+        XCTAssertEqual(chosen.tags, ["description=A port", "description:en=A port"])
+        XCTAssertTrue(chosen.isChanged)
+        XCTAssertEqual(chosen.tally.renamed, 0)
+        let alone = applied([("description", georgian), ("name:en", "Batumi")], rules)
+        XCTAssertFalse(alone.isChanged, "a name is no description")
+    }
 }

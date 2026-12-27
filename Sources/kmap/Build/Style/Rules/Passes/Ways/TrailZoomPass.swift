@@ -10,7 +10,7 @@ struct TrailZoomPass: RulePass {
         "highway=bridleway [0x07 road_class=0 road_speed=0 resolution 23]",
         "highway=cycleway [0x11 road_class=0 road_speed=1 resolution 23]",
         "highway=via_ferrata [0x37 resolution 22]",
-        "natural=cliff {name '${name}'} [0x2b resolution 22]",
+        "natural=cliff {name '${name}'} [0x2b resolution 22 continue]",
         "man_made=cutline [0x23 resolution 21]",
         "(kmap:fell_edge=yes | (natural=fell & name=*)) & highway!=* {name '${name}'} "
             + "[0x12 resolution 21 continue with_actions]"

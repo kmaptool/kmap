@@ -1,51 +1,40 @@
 import Foundation
 
-/// As the cache stands before any source is asked.
+/// By what is in the cache before the fetch.
 struct FetchWeights {
     let relief: Relief
     let lists: DEMTileLists
 
-    func of(_ steps: [ElevationFetchSource]) async -> [Double] {
-        var weights: [Double] = []
-        var claimed = Set<String>()
+    func of(_ steps: [ElevationFetchSource]) async -> [FetchWork] {
+        var work: [FetchWork] = []
+        var claimed = Set<DegreeCell>()
         for step in steps {
-            guard let first = step.firstSource else {
-                weights.append(0)
-                continue
-            }
-            let cells = relief.store.sources.left(relief.ground.cells, to: first).filter {
-                !claimed.contains(HGTName.of(lat: $0.lat, lon: $0.lon))
-            }
-            let (fetched, taken) = await share(of: step, in: cells)
-            weights.append(Double(fetched))
-            claimed.formUnion(taken.map { HGTName.of(lat: $0.lat, lon: $0.lon) })
+            let cells = relief.store.sources.left(relief.ground.cells, to: step.first).filter { !claimed.contains($0) }
+            let share = await share(of: step, in: cells)
+            work.append(share.work)
+            claimed.formUnion(share.taken)
         }
-        return weights
+        return work
     }
 
-    /// - Returns: how many cells are downloaded, and those later sources need not bring.
+    /// - Returns: the work, and the cells later sources need not bring.
     private func share(
         of step: ElevationFetchSource,
-        in cells: [(lat: Int, lon: Int)]
-    ) async -> (fetched: Int, taken: [(lat: Int, lon: Int)]) {
+        in cells: [DegreeCell]
+    ) async -> (work: FetchWork, taken: [DegreeCell]) {
         switch step {
-        case .direct(let source as any DEMTileSource):
+        case .tiled(let source):
             let share = await lists.share(source, of: cells)
             // A downloaded tile is converted, not fetched.
-            let downloaded = share.unconverted.filter {
-                FileTools.exists(source.downloadedTif(lat: $0.lat, lon: $0.lon))
-            }
-            return (share.asked.count, downloaded + share.asked)
-        case .direct(let source as GEDTM30):
-            return (cells.filter { !source.isDone(lat: $0.lat, lon: $0.lon) }.count, cells)
-        case .direct:
-            return (0, [])
-        case .viewfinder(let resolutions):
+            let downloaded = share.unconverted.filter { FileTools.exists(source.downloadedTif($0)) }
+            let taken = downloaded + share.asked
+            return (FetchWork(downloads: share.asked.count, conversions: taken.count), taken)
+        case .gedtm(let source):
+            let left = cells.filter { !source.isDone($0) }.count
+            return (FetchWork(downloads: left, conversions: left), cells.filter { !source.marks.has($0) })
+        case .viewfinder(let first, _):
             // No index is loaded yet: every cell not cached counts.
-            let fetched = cells.filter {
-                ViewfinderFetch.fetches(HGTName.of(lat: $0.lat, lon: $0.lon), resolutions: resolutions) { _ in true }
-            }
-            return (fetched.count, cells)
+            return (FetchWork(downloads: cells.filter { !first.has($0) }.count, conversions: 0), cells)
         }
     }
 }

@@ -18,11 +18,11 @@ struct RingCoordsReader {
         return coords
     }
 
-    /// So the answer does not depend on which reader came first.
+    /// So that the result does not depend on which reader came first.
     private func readInOrder(_ file: Int, wanted: WantedIDs, into coords: RingCoords) throws {
         log("\(inputs.urls[file].lastPathComponent) holds a node at 2 places, reading it again in order")
         coords.forget(file: file)
-        let lastStands = inputs.count == 1
+        let lastStands = inputs.lastStands
         try inputs.reader(file).readInOrder(make: { OrderedRingNodeScan(wanted: wanted) }) { scan in
             for (rank, point) in scan.found {
                 coords.settle(point, at: rank, file: file, lastStands: lastStands)

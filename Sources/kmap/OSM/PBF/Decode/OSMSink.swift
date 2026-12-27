@@ -10,6 +10,8 @@ typealias LaneSafeMetatype = Any
 /// Tags and roles are indices in the strings of the block.
 protocol OSMSink: LaneSafeMetatype {
     var wantedParts: OSMParts { get }
+    /// Whether `edited` is to be called.
+    static var readsEdits: Bool { get }
 
     /// `tags` is keys and values in turn.
     mutating func node(
@@ -35,6 +37,8 @@ protocol OSMSink: LaneSafeMetatype {
         values: ArraySlice<Int32>,
         block: OSMBlock
     )
+    /// Before each node, way or relation: its last edit in seconds since 1970, nil in a file without.
+    mutating func edited(_ seconds: Int64?)
     /// For every group, wanted or not.
     mutating func sawGroup(_ part: OSMParts)
     mutating func begin(_ block: OSMBlock)
@@ -43,6 +47,8 @@ protocol OSMSink: LaneSafeMetatype {
 
 extension OSMSink {
     var wantedParts: OSMParts { .all }
+    static var readsEdits: Bool { false }
+    mutating func edited(_ seconds: Int64?) {}
     mutating func sawGroup(_ part: OSMParts) {}
     mutating func begin(_ block: OSMBlock) {}
     mutating func end(_ block: OSMBlock) {}

@@ -134,9 +134,9 @@
 # --- fields and lawns shared one number. Every style that draws both draws them apart:
 # carto's farmland is straw and its grass is green, and a borrowed style keeps a code
 # for each. On one number the lawns took the field's picture, or the fields the lawn's,
-# whichever was seen more. 0x55 is grassland already, and grass and meadow are its kin.
+# whichever was seen more. 0x55 is grassland, and a map may draw grass and leave it out.
 - landuse=meadow | landuse=grass [0x1c resolution 19]
-+ landuse=meadow | landuse=grass [0x55 resolution 19]  # kmap: grass with the grassland, not the fields
++ landuse=meadow | landuse=grass [0x2a resolution 19]  # kmap: neither the field's number nor the grassland's
 
 # --- a settlement begins where the wood does. kmap lays every wood's floor from
 # resolution 18 and mkgmap begins these 3 at 19, where a settlement under a wood

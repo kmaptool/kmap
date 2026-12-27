@@ -6,19 +6,21 @@ struct LabelRules {
     var keepsJoiners = false
     /// The name tags for mkgmap, the first one first. Empty leaves the names.
     var nameOrder: [String] = []
+    /// The description tags for mkgmap, the first one first. Empty leaves the descriptions.
+    var descriptionOrder: [String] = []
     var codePage = CodePage.westernEuropean
 
     var isEmpty: Bool { !dropsRepeatedDescriptions && !cleans }
 
-    private var renames: Bool { cleans && !nameOrder.isEmpty }
+    private var choosesTexts: Bool { cleans && !(nameOrder.isEmpty && descriptionOrder.isEmpty) }
 
     func traits(of strings: [String]) -> [StringTraits] {
-        let renames = renames
+        let choosesTexts = choosesTexts
         return strings.map { string in
             var traits: StringTraits = []
             if dropsRepeatedDescriptions, RepeatedDescription.isKey(string) { traits.insert(.descriptionKey) }
             if cleans, UnprintableText.isIn(string) { traits.insert(.unprintable) }
-            if renames, !ReadableName.reads(string, codePage: codePage) { traits.insert(.unreadable) }
+            if choosesTexts, !ReadableText.reads(string, codePage: codePage) { traits.insert(.unreadable) }
             return traits
         }
     }
@@ -39,9 +41,9 @@ struct LabelRules {
         if found.contains(.unprintable) {
             isChanged = UnprintableText.drop(from: &tags, keepingJoiners: keepsJoiners) || isChanged
         }
-        if renames, !found.isDisjoint(with: [.unprintable, .unreadable]),
-            ReadableName.choose(in: &tags, order: nameOrder, codePage: codePage)
-        {
+        guard choosesTexts, !found.isDisjoint(with: [.unprintable, .unreadable]) else { return isChanged }
+        if ReadableText.choose(in: &tags, order: descriptionOrder, codePage: codePage) { isChanged = true }
+        if ReadableText.choose(in: &tags, order: nameOrder, others: ReadableText.lastNameKeys, codePage: codePage) {
             tally.renamed += 1
             isChanged = true
         }

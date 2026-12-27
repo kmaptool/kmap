@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Writing a decoded TYP back out as source.
-///
-/// What the decompiler writes, the source parser must read back as the same thing. The two
-/// follow different specifications: the mkgmap binary writer and its text compiler.
+/// What the decompiler writes, the source parser reads back the same.
 final class TypDecompilerTests: XCTestCase {
     private func element(
         _ kind: MapElementKind,
@@ -60,7 +57,6 @@ final class TypDecompilerTests: XCTestCase {
         )
     }
 
-    /// Decompile, then read the result back with the source parser.
     private func roundTrip(_ typ: TypBinary) -> TypSource {
         TypSource.parse(TypDecompiler.source(typ))
     }
@@ -81,7 +77,7 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertNotNil(source.section(.polygon, 0x16))
     }
 
-    /// A point folds its subtype in even when the subtype is zero: `Type=0x2a00`.
+    /// Also a subtype of 0: `Type=0x2a00`.
     func testAPointFoldsItsSubtypeIn() {
         let image = TypBinary.PointImage(
             width: 1,
@@ -93,8 +89,7 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertNotNil(source.section(.point, 0x2a00))
     }
 
-    /// The compiler splits on magnitude: above 0xff a written type is a type and subtype
-    /// pair, so an extended type with no subtype keeps its trailing zeros.
+    /// The compiler takes a type above 0xff for a pair of type and subtype.
     func testAnExtendedTypeWithNoSubtypeKeepsItsTrailingZeros() {
         let source = roundTrip(binary([element(.polygon, type: 0x101, subtype: 0)]))
         XCTAssertNotNil(source.section(.polygon, 0x10100))
@@ -133,8 +128,7 @@ final class TypDecompilerTests: XCTestCase {
         )
     }
 
-    /// `none` belongs to a pattern, where it lets the ground show through. In a solid Xpm
-    /// the compiler counts it as a colour and every tag after it reads one slot out of step.
+    /// In a solid Xpm the compiler counts `none` as a colour, which shifts the slots after it.
     func testATransparentSlotIsDroppedFromASolidElementRatherThanWrittenAsNone() throws {
         let source = roundTrip(
             binary([
@@ -152,8 +146,7 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertEqual(section.lineWidth, 1)
     }
 
-    /// A zero border must not be written. The tag is what tells the compiler that two
-    /// colours mean fill and casing rather than day and night.
+    /// With a border 2 colours are fill and casing, not day and night.
     func testAZeroBorderIsNotWritten() throws {
         let source = roundTrip(
             binary([
@@ -229,8 +222,8 @@ final class TypDecompilerTests: XCTestCase {
     }
 
     func testATrueColourIconWithNoPaletteIsLeftOutWithTheNote() throws {
-        // A zero colour count means one RGB a pixel; the text form has no way to write
-        // it, and a point section with no Xpm is refused by the compiler.
+        // A colour count of 0 is 1 RGB per pixel, which the text form does not have. The compiler
+        // refuses a point section without an Xpm.
         let image = TypBinary.PointImage(width: 2, height: 2, palette: [], pixels: [[0, 0], [0, 0]])
         let source = roundTrip(binary([element(.point, type: 0x2b, colours: [], dayImage: image)]))
         XCTAssertNil(source.section(.point, 0x2b00))
@@ -283,8 +276,8 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertEqual(section.nightXpm?.colours, ["#000000"])
     }
 
-    /// Past the length of the one-character alphabet the palette keys widen, and the pixel
-    /// rows widen with them or every row resolves against the wrong entries.
+    /// Past the alphabet of 1 character the keys of the palette and the rows of pixels widen
+    /// together.
     func testAPaletteDeeperThanTheAlphabetWidensItsKeys() throws {
         let palette: [String?] = (0..<200).map { String(format: "#%02X0000", $0) }
         let image = TypBinary.PointImage(
@@ -332,7 +325,7 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertEqual(section.russianLabel, "Заповедник")
     }
 
-    /// A label with no text is reconstructed as it stands rather than tidied away.
+    /// The file is reconstructed, not tidied.
     func testALabelWithNoTextIsStillWritten() throws {
         let source = roundTrip(
             binary([
@@ -349,8 +342,7 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertEqual(section.label(language: 0x01), "")
     }
 
-    /// Omitting FontStyle leaves the size to the receiver, which is a different instruction
-    /// from naming the default.
+    /// Without FontStyle the receiver chooses the size.
     func testTheDefaultFontStyleIsOmittedRatherThanNamed() throws {
         let plain = roundTrip(binary([element(.polygon, type: 0x16, fontStyle: "Default")]))
         XCTAssertNil(try XCTUnwrap(plain.section(.polygon, 0x16)).fontStyle)
@@ -375,8 +367,8 @@ final class TypDecompilerTests: XCTestCase {
 
     // MARK: Draw order
 
-    /// A polygon absent from the draw order is not drawn, so every entry has to arrive.
-    /// Levels are renumbered from one: the table encodes stacking order, not the originals.
+    /// A polygon missing from the draw order is not drawn. Levels are renumbered from 1, as only
+    /// the order matters.
     func testTheDrawOrderArrivesWholeWithItsLevelsInOrder() {
         let source = roundTrip(
             binary(
@@ -396,8 +388,7 @@ final class TypDecompilerTests: XCTestCase {
 
     // MARK: Saying what was not understood
 
-    /// An element with nothing readable to draw with is left out rather than given an
-    /// invented colour; a section with no Xpm is refused by the compiler.
+    /// The compiler refuses a section without an Xpm.
     func testAnElementWithNothingToDrawWithIsLeftOutEntirely() {
         let text = TypDecompiler.source(
             binary([
@@ -412,8 +403,7 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertFalse(text.contains("#FF00FF"), "nothing is invented for it")
     }
 
-    /// A type missing from the file is drawn the receiver's own way, so it is named in the
-    /// header rather than only counted.
+    /// The receiver draws a missing type its own way.
     func testTheHeaderNamesWhatWasLeftOut() {
         let text = TypDecompiler.source(
             binary([
@@ -425,8 +415,7 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertTrue(text.contains("line 0x10405"), text)
     }
 
-    /// An element that did not end where the next began, but whose colours and width read,
-    /// is kept and marked rather than dropped.
+    /// It does not end where the next one begins, but its colours and width read.
     func testAnElementThatIsInexactButReadableIsKeptAndMarked() throws {
         let text = TypDecompiler.source(
             binary([
@@ -463,8 +452,7 @@ final class TypDecompilerTests: XCTestCase {
 
     // MARK: Reproducibility
 
-    /// The same TYP decompiles to the same text, so a file can be diffed against an
-    /// earlier copy of itself.
+    /// So that a file can be compared with an earlier copy.
     func testDecompilingTwiceGivesTheSameText() {
         let typ = binary(
             [
@@ -498,9 +486,8 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertEqual(image.palette, ["#332211", nil])
     }
 
-    /// Labels in a page kmap has no table for, Baltic here, come out in their own bytes
-    /// under the CodePage line, with no UTF-8 said: written so, mkgmap reads them as the
-    /// map did.
+    /// Labels in a page without a table, as Baltic, keep their bytes under the CodePage line,
+    /// without UTF-8 declared.
     func testLabelsInAPageKmapCannotReadKeepTheirBytes() throws {
         let baltic = CodePage.decodeLenient([0xC0, 0xE0], codePage: 1257)
         let typ = binary([element(.polygon, type: 0x16, labels: [(language: 4, text: baltic)])], codePage: 1257)
@@ -511,8 +498,8 @@ final class TypDecompilerTests: XCTestCase {
         XCTAssertTrue(TypSource.decoding(bytes).byteForByte, "and read back so")
     }
 
-    /// Code page 0, mkgmap's default, is no page: the file says UTF-8, or mkgmap would
-    /// look for a charset `cp0` and stop.
+    /// 0 is mkgmap's default and no page. Without UTF-8 declared, mkgmap would look for a charset
+    /// `cp0` and stop.
     func testCodePageZeroStillSaysUTF8() {
         XCTAssertFalse(TypSource.keptByteForByte(codePage: 0))
         let text = TypDecompiler.source(binary([element(.polygon, type: 0x16)], codePage: 0))
@@ -524,5 +511,21 @@ final class TypDecompilerTests: XCTestCase {
         let typ = binary([element(.polygon, type: 0x16), element(.line, type: 0x01)], codePage: 1257)
         let text = TypDecompiler.source(typ)
         XCTAssertTrue(text.unicodeScalars.allSatisfy(\.isASCII), text)
+    }
+
+    // MARK: Damaged files
+
+    func testAnIconWithoutASizeIsLeftOut() {
+        let empty = TypBinary.PointImage(width: 0, height: 5, palette: ["#112233"], pixels: [])
+        XCTAssertFalse(TypDecompiler.isUsable(element(.point, type: 0x2a, colours: [], dayImage: empty)))
+        XCTAssertTrue(TypDecompiler.isUsable(element(.line, type: 0x2a, colours: [], bitmap: [[0]])))
+    }
+
+    func testALabelStaysOnItsLine() {
+        let source = TypDecompiler.source(
+            binary([element(.polygon, type: 0x16, labels: [(0, "Salt\npan"), (4, "A\r\nB")])])
+        )
+        XCTAssertTrue(source.contains("\n; Salt pan\n"), source)
+        XCTAssertTrue(source.contains("\nString=0x00,Salt pan\nString=0x04,A B\n"), source)
     }
 }

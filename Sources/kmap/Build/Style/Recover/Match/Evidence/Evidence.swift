@@ -5,10 +5,14 @@ import Foundation
 struct Evidence: Sendable {
     /// Keyed by packed `slot`, built per element; the string key is needed only per report line.
     private var table: [Int: CodeEvidence] = [:]
+    private(set) var levels = MapLevels()
+    /// The holes with an area drawn in them, by the id of the way: of the others the edge alone is drawn.
+    private(set) var filledHoles: Set<Int64> = []
 
     init() {}
 
-    init(codes: [String: CodeEvidence]) {
+    init(codes: [String: CodeEvidence], levels: MapLevels = MapLevels()) {
+        self.levels = levels
         for code in codes.values { table[Self.slot(code.kind, code.type)] = code }
     }
 
@@ -35,17 +39,17 @@ struct Evidence: Sendable {
 
     /// A source seen by 2 workers counts once.
     mutating func merge(_ other: Evidence) {
+        filledHoles.formUnion(other.filledHoles)
         for (key, part) in other.table {
             guard var mine = table[key] else { table[key] = part; continue }
             mine.elements += part.elements
             mine.unmatched += part.unmatched
             mine.ambiguous += part.ambiguous
             for (id, tags) in part.sources { mine.sources[id] = tags }
-            // Half-integer areas sum exactly, however the cores split the work.
-            for (id, area) in part.extent { mine.extent[id, default: 0] += area }
-            for (id, zoom) in part.sourceZoom {
-                // The coarsest sighting: what a stroke is for shows at the far end.
-                mine.sourceZoom[id] = min(mine.sourceZoom[id] ?? zoom, zoom)
+            mine.sightings.merge(part.sightings) { held, other in
+                var both = held
+                both.add(other)
+                return both
             }
             mine.resolutions.merge(part.resolutions, uniquingKeysWith: +)
             table[key] = mine
@@ -61,7 +65,6 @@ struct Evidence: Sendable {
         in index: GroundIndex,
         resolution: Int? = nil
     ) -> EvidenceMatch {
-        let key = Self.slot(element.kind, element.type)
         switch element.kind {
         case .point:
             guard let cell = chain.first,
@@ -69,62 +72,49 @@ struct Evidence: Sendable {
             else { return .unmatched }
             guard slots.count == 1 else { return .ambiguous }
             let node = index.nodes[Int(slots[0])]
-            // In place through the defaulting subscript: copying the struct out and back copies
-            // its sources twice per element.
-            table[key, default: CodeEvidence(kind: element.kind, type: element.type)]
-                .sources[node.id] = node.tags
-            if let resolution {
-                table[key]?.resolutions[resolution, default: 0] += 1
-                let held = table[key]?.sourceZoom[node.id]
-                table[key]?.sourceZoom[node.id] = min(
-                    held ?? Int16(resolution),
-                    Int16(resolution)
-                )
-            }
+            see(element.kind, element.type, node.id, node.tags, resolution.map { SourceSighting(resolution: $0) })
             return .matched
         case .line, .area:
-            guard
-                let slot = ElementMatcher.way(
-                    of: chain,
-                    in: index,
-                    ring: element.kind == .area
-                )
-            else { return .unmatched }
-            let way = index.ways[Int(slot)]
-            table[key, default: CodeEvidence(kind: element.kind, type: element.type)]
-                .sources[way.id] = index.tags(ofWay: slot)
-            if element.kind == .area {
-                table[key]?.extent[way.id, default: 0] += GarminGrid.area(of: chain)
+            let found = ElementMatcher.ways(of: chain, in: index, ring: element.kind == .area) {
+                filledHoles.insert(index.ways[Int($0)].id)
             }
-            if let resolution {
-                table[key]?.resolutions[resolution, default: 0] += 1
-                let held = table[key]?.sourceZoom[way.id]
-                table[key]?.sourceZoom[way.id] = min(
-                    held ?? Int16(resolution),
-                    Int16(resolution)
+            guard let best = found.first else { return .unmatched }
+            if element.kind == .area, index.isTwofold(best.slot) { return .ambiguous }
+            let traced = found.reduce(0) { $0 + $1.aligned }
+            for part in found {
+                let way = index.ways[Int(part.slot)]
+                see(
+                    element.kind,
+                    element.type,
+                    way.id,
+                    way.tags,
+                    resolution.map {
+                        SourceSighting(
+                            resolution: $0,
+                            extent: element.extent(of: chain, share: part.aligned, of: traced),
+                            whole: way.extent(as: element.kind)
+                        )
+                    }
                 )
             }
             return .matched
         }
     }
 
-    mutating func witness(
-        kind: ElementKind,
-        type: Int,
-        way: Int64,
-        tags: [String: String],
-        resolution: Int? = nil
+    /// In place through the defaulting subscript: copying the record out and back copies its
+    /// sources twice per element.
+    mutating func see(
+        _ kind: ElementKind,
+        _ type: Int,
+        _ id: Int64,
+        _ tags: [String: String],
+        _ sighting: SourceSighting?
     ) {
-        table[Self.slot(kind, type), default: CodeEvidence(kind: kind, type: type)]
-            .sources[way] = tags
-        if let resolution {
-            table[Self.slot(kind, type)]?.resolutions[resolution, default: 0] += 1
-            let held = table[Self.slot(kind, type)]?.sourceZoom[way]
-            table[Self.slot(kind, type)]?.sourceZoom[way] = min(held ?? Int16(resolution), Int16(resolution))
-        }
+        table[Self.slot(kind, type), default: CodeEvidence(kind: kind, type: type)].add(id, tags: tags, sighting)
     }
 
-    mutating func tally(_ dump: ElementDump, matches: UnsafeBufferPointer<UInt8>) {
+    mutating func tally(_ dump: ElementDump, coarse: ElementDump, matches: UnsafeBufferPointer<UInt8>) {
+        levels = MapLevels(closest: dump.levels, others: coarse.levels)
         for at in 0..<dump.count {
             let element = dump.elements[at]
             let key = Self.slot(element.kind, element.type)
@@ -134,6 +124,14 @@ struct Evidence: Sendable {
             case .ambiguous: table[key]?.ambiguous += 1
             case .unmatched: table[key]?.unmatched += 1
             }
+        }
+        var counts: [Int16: [Int: Int]] = [:]
+        for (element, level) in zip(coarse.elements, coarse.resolutions) {
+            counts[level, default: [:]][Self.slot(element.kind, element.type), default: 0] += 1
+        }
+        for (slot, count) in counts.values.joined() {
+            guard let most = table[slot]?.furtherOut, count > most else { continue }
+            table[slot]?.furtherOut = count
         }
     }
 }

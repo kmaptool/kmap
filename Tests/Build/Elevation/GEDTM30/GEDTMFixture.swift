@@ -2,95 +2,94 @@ import Foundation
 
 @testable import kmap
 
-/// A small BigTIFF of the real layout, its pixel (0, 0) centred on 10E, 45N + 2 arc seconds.
+/// A BigTIFF of the layout of GEDTM30: 4 tiles of 1024 pixels down and 4 or more across, pixel (0,
+/// 0) centred on 10 E and 2 arc-seconds north of 45 N.
 enum GEDTMFixture {
     static let nodata: Float = 3.4e38
-    private static let width = 6, height = 6, tile = 4
+    static let tile = 1024
 
-    static func file(sea: Bool = false) -> Data {
-        var tiles: [[UInt8]] = []
-        for tileRow in 0..<2 {
-            for tileColumn in 0..<2 {
-                var raw: [UInt8] = []
-                for r in 0..<tile {
-                    var previous: UInt32 = 0
-                    for c in 0..<tile {
-                        let row = tileRow * tile + r, column = tileColumn * tile + c
-                        let v = sea ? nodata : (row < height && column < width ? value(row, column) : 0)
-                        let word = v.bitPattern
-                        raw += le(UInt64(word &- previous), 4)
-                        previous = word
-                    }
-                }
-                tiles.append(Deflate.deflate(raw)!)
-            }
-        }
-        var body: [UInt8] = []
-        var offsets: [UInt64] = []
-        for t in tiles {
-            offsets.append(UInt64(16 + body.count))
-            body += t
-        }
+    /// - Parameters:
+    ///   - isEmpty: with tiles of 0 bytes, as of open sea.
+    ///   - isArea: whether the tiepoint is of a corner of the pixel or of its centre.
+    ///   - across: tiles in a row.
+    ///   - shift: bytes before the tiles.
+    ///   - north: arc-seconds from 45 N to the centre of the first pixel.
+    ///   - east: arc-seconds from 10 E to it.
+    static func file(
+        sea: Bool = false,
+        isEmpty: Bool = false,
+        isArea: Bool = true,
+        firstOffset: UInt64? = nil,
+        north: Double = 2,
+        east: Double = 0,
+        across: Int = 4,
+        shift: Int = 0
+    ) -> Data {
+        var body = [UInt8](repeating: 0, count: shift), offsets: [UInt64] = [], counts: [UInt64] = []
         func place(_ bytes: [UInt8]) -> UInt64 {
             let at = UInt64(16 + body.count)
             body += bytes
             return at
         }
-        let offsetsAt = place(offsets.flatMap { le($0, 8) })
-        let countsAt = place(tiles.flatMap { le(UInt64($0.count), 4) })
-        let step = 1.0 / 3600
-        let scaleAt = place([step, step, 0].flatMap { le($0.bitPattern, 8) })
-        let tie = [0, 0, 0, 10 - step / 2, 45 + 2 * step + step / 2, 0]
-        let tieAt = place(tie.flatMap { le($0.bitPattern, 8) })
-        // (tag, type, count, value or offset)
-        let nodataText = UInt64(littleEndianBytes: Array("3.4e38".utf8) + [0, 0])
-        var entries: [(Int, Int, Int, UInt64)] = []
-        entries.append((256, 3, 1, UInt64(width)))
-        entries.append((257, 3, 1, UInt64(height)))
-        entries.append((258, 3, 1, 32))
-        entries.append((259, 3, 1, 8))
-        entries.append((277, 3, 1, 1))
-        entries.append((317, 3, 1, 2))
-        entries.append((322, 3, 1, UInt64(tile)))
-        entries.append((323, 3, 1, UInt64(tile)))
-        entries.append((324, 16, 4, offsetsAt))
-        entries.append((325, 4, 4, countsAt))
-        entries.append((339, 3, 1, 3))
-        entries.append((33550, 12, 3, scaleAt))
-        entries.append((33922, 12, 6, tieAt))
-        entries.append((42113, 2, 7, nodataText))
-        let ifd = UInt64(16 + body.count)
-        var out: [UInt8] = [0x49, 0x49]
-        out += le(43, 2)
-        out += le(8, 2)
-        out += le(0, 2)
-        out += le(ifd, 8)
-        out += body
-        out += le(UInt64(entries.count), 8)
-        for (tag, type, count, field) in entries {
-            out += le(UInt64(tag), 2)
-            out += le(UInt64(type), 2)
-            out += le(UInt64(count), 8)
-            out += le(field, 8)
+        for index in 0..<across * 4 {
+            let bytes = isEmpty ? [] : Deflate.deflate(raw(index, sea: sea)) ?? []
+            offsets.append(place(bytes))
+            counts.append(UInt64(bytes.count))
         }
-        out += le(0, 8)
+        if let firstOffset { offsets[0] = firstOffset }
+        let step = 1.0 / 3600, half = isArea ? step / 2 : 0
+        let offsetsAt = place(offsets.flatMap { little($0, 8) })
+        let countsAt = place(counts.flatMap { little($0, 4) })
+        let scaleAt = place([step, step, 0].flatMap { little($0.bitPattern, 8) })
+        let tieAt = place(
+            [0, 0, 0, 10 + east * step - half, 45 + north * step + half, 0].flatMap { little($0.bitPattern, 8) }
+        )
+        let keysAt = place([1, 1, 0, 1, 1025, 0, 1, isArea ? 1 : 2].flatMap { little($0, 2) })
+        let nodataAt = place(Array("3.4e38".utf8) + [0, 0, 0])
+        let entries: [(tag: TIFFTag, type: TIFFFieldType, count: Int, field: UInt64)] = [
+            (.imageWidth, .short, 1, UInt64(across * tile)), (.imageLength, .short, 1, UInt64(4 * tile)),
+            (.bitsPerSample, .short, 1, 32), (.compression, .short, 1, 8), (.samplesPerPixel, .short, 1, 1),
+            (.predictor, .short, 1, 2), (.tileWidth, .short, 1, UInt64(tile)), (.tileLength, .short, 1, UInt64(tile)),
+            (.tileOffsets, .long8, offsets.count, offsetsAt), (.tileByteCounts, .long, counts.count, countsAt),
+            (.sampleFormat, .short, 1, 3), (.modelPixelScale, .double, 3, scaleAt),
+            (.modelTiepoint, .double, 6, tieAt), (.geoKeyDirectory, .short, 8, keysAt),
+            (.gdalNodata, .text, 9, nodataAt)
+        ]
+        var out: [UInt8] = [0x49, 0x49, 43, 0, 8, 0, 0, 0]
+        out += little(UInt64(16 + body.count), 8)
+        out += body
+        out += little(UInt64(entries.count), 8)
+        for entry in entries.sorted(by: { $0.tag.rawValue < $1.tag.rawValue }) {
+            out += little(UInt64(entry.tag.rawValue), 2)
+            out += little(UInt64(entry.type.rawValue), 2)
+            out += little(UInt64(entry.count), 8)
+            out += little(entry.field, 8)
+        }
+        out += little(0, 8)
         return Data(out)
     }
 
-    private static func le(_ value: UInt64, _ width: Int) -> [UInt8] {
+    /// The height of a tile: 10.5, 20.5 and so on.
+    static func height(of tile: Int) -> Float { Float(tile + 1) * 10 + 0.5 }
+
+    /// With the horizontal predictor. Tile 0 has a hole at row 3, column 1 and -2.5 m at row 2,
+    /// column 2.
+    private static func raw(_ index: Int, sea: Bool) -> [UInt8] {
+        let level = sea ? nodata : height(of: index)
+        var bytes = [UInt8](repeating: 0, count: tile * tile * 4)
+        func put(_ row: Int, _ column: Int, _ word: UInt32) {
+            for (i, byte) in little(UInt64(word), 4).enumerated() { bytes[(row * tile + column) * 4 + i] = byte }
+        }
+        for row in 0..<tile { put(row, 0, level.bitPattern) }
+        guard index == 0, !sea else { return bytes }
+        for (row, column, height) in [(3, 1, nodata), (2, 2, Float(-2.5))] {
+            put(row, column, height.bitPattern &- level.bitPattern)
+            put(row, column + 1, level.bitPattern &- height.bitPattern)
+        }
+        return bytes
+    }
+
+    private static func little(_ value: UInt64, _ width: Int) -> [UInt8] {
         (0..<width).map { UInt8(truncatingIfNeeded: value >> (8 * UInt64($0))) }
-    }
-
-    /// Pixel (row, column) holds row * 10 + column + 0.5, except a negative one and a hole.
-    private static func value(_ row: Int, _ column: Int) -> Float {
-        if row == 3 && column == 1 { return nodata }
-        if row == 2 && column == 2 { return -2.5 }
-        return Float(row * 10 + column) + 0.5
-    }
-}
-
-private extension UInt64 {
-    init(littleEndianBytes bytes: [UInt8]) {
-        self = bytes.prefix(8).enumerated().reduce(0) { $0 | UInt64($1.element) << (8 * UInt64($1.offset)) }
     }
 }

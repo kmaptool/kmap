@@ -2,6 +2,7 @@ import Foundation
 
 struct RecoverCommand: CLICommand {
     let arguments: [String]
+    var readsSettings: Bool { true }
 
     func run() async -> Int32 {
         let flags = CLIFlags(arguments, valued: ["extract", "out", "sheet"], switches: ["more", "attach"])

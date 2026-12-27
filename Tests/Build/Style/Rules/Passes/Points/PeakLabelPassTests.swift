@@ -20,4 +20,19 @@ final class PeakLabelPassTests: RuleTestCase {
         )
         XCTAssertEqual(log.snapshot().count, 2)
     }
+
+    /// As inc/name gives a label once.
+    func testTheHeightOfANumberedSummitGoesAheadOfTheNameRules() throws {
+        let metres = try run(SummitHeightPass(), on: "include 'inc/name';\n" + stock, in: "points")
+        let rules = try run(PeakLabelPass(), on: metres, in: "points")
+        XCTAssertLessThan(
+            try XCTUnwrap(
+                rules.range(
+                    of:
+                        "(natural=peak | natural=volcano) & ref=* & ele=* { name '${ref} ${name} ${ele}' | '${ref} ${ele}' }"
+                )
+            ).lowerBound,
+            try XCTUnwrap(rules.range(of: "include 'inc/name'")).lowerBound
+        )
+    }
 }

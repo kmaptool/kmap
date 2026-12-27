@@ -19,11 +19,11 @@ final class PortClaimsTests: PortTestCase {
         )
         let byGround = PortMapping(
             codesByTag: evidence,
-            rules: rules,
-            theirAreas: [
+            theirExtents: [
                 "landuse=farmland": ["A24": 5_000_000],
                 "landuse=grass": ["A17": 300_000]
-            ]
+            ],
+            rules: rules
         ).ported()
         XCTAssertEqual(byGround.first(where: { $0.ours == 0x1c })?.theirs, 0x24)
     }

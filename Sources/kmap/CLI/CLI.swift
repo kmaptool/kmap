@@ -52,12 +52,13 @@ enum CLI {
         if name != "install", HelpCommand.isAsked(in: arguments) {
             return HelpCommand(arguments: []).run()
         }
-        guard let command = commands[name] else {
+        guard let command = commands[name]?.init(arguments: arguments) else {
             let code = CLIOutput.failure("unknown command: \(name)", code: CLIExit.refused)
             CLILog.line("")
             CLILog.line(UsageText.whole)
             return code
         }
-        return await command.init(arguments: arguments).run()
+        if command.readsSettings, let why = CLISettings.check() { return CLIOutput.failure(why) }
+        return await command.run()
     }
 }

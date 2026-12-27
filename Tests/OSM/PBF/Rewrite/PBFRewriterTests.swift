@@ -33,7 +33,7 @@ final class PBFRewriterTests: PBFTestCase {
     }
 
     private func rewriter(_ source: URL) -> PBFRewriter {
-        PBFRewriter(url: source, plan: RepairPlan(), network: RoadNetwork(), language: "")
+        PBFRewriter(url: source, plan: RepairPlan(), language: "")
     }
 
     func testAnExtractWithNothingToRepairComesOutWithEveryObjectIntact() throws {
@@ -89,7 +89,7 @@ final class PBFRewriterTests: PBFTestCase {
         let source = try makeExtract(path("in.osm.pbf"))
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
-        pass.barriers = [7: "minor", 9: "path"]
+        pass.barriers = [7: .minor, 9: .path]
         let tally = try pass.write(to: out)
 
         let after = try read(out)
@@ -124,7 +124,7 @@ final class PBFRewriterTests: PBFTestCase {
         let source = try makeExtract(path("in.osm.pbf"))
         let out = path("out.osm.pbf")
         var pass = rewriter(source)
-        pass.repeatedVenues = [1000]
+        pass.venues.add(.way(1000), RepeatedVenue(within: [.node(1)], contact: VenueContact()))
         let tally = try pass.write(to: out)
 
         let after = try read(out)
@@ -271,7 +271,7 @@ final class PBFRewriterTests: PBFTestCase {
 
         var plan = RepairPlan()
         plan.bridges = [
-            RepairPlan.Bridge(
+            RepairBridge(
                 node: 1 << 40,
                 lat: 44.51,
                 lon: 33.51,
@@ -279,13 +279,10 @@ final class PBFRewriterTests: PBFTestCase {
                 word: "kerb",
                 height: 0,
                 length: 3,
-                middle: (44.505, 33.505),
-                way: -1,
-                segment: 0,
-                along: 0
+                middle: (44.505, 33.505)
             )
         ]
-        var pass = PBFRewriter(url: source, plan: plan, network: RoadNetwork(), language: "")
+        var pass = PBFRewriter(url: source, plan: plan, language: "")
         pass.contours = [contours]
         let out = path("out.osm.pbf")
         let tally = try pass.write(to: out)
@@ -362,7 +359,7 @@ final class PBFRewriterTests: PBFTestCase {
         let added = try written { $0.contours = [contours] }
         XCTAssertEqual(added.ids, [1, 2, 5_000_001, 10, 6_000_000, 20])
         XCTAssertEqual(added.tags, 2)
-        let moved = try written { $0.barriers = [2: "track"] }
+        let moved = try written { $0.barriers = [2: .minor] }
         XCTAssertEqual(moved.ids, [1, 2, 10, 20])
         XCTAssertEqual(moved.tally.barriers, 1)
         let tidied = try written { $0.labels.dropsRepeatedDescriptions = true }
@@ -512,7 +509,7 @@ final class PBFRewriterTests: PBFTestCase {
         }
         var plan = RepairPlan()
         plan.bridges = [
-            RepairPlan.Bridge(
+            RepairBridge(
                 node: 1000,
                 lat: 44,
                 lon: 33,
@@ -520,16 +517,13 @@ final class PBFRewriterTests: PBFTestCase {
                 word: "fence",
                 height: 1,
                 length: 1,
-                middle: (lat: 44, lon: 33),
-                way: 0,
-                segment: 0,
-                along: 0.5
+                middle: (lat: 44, lon: 33)
             )
         ]
         // The second file has its nodes apart, so only the ways and the relations share a block.
         for blobs in [blob([1, 2], [10], [20]), blob([1, 2], [], []) + blob([], [10], [20])] {
             try FileTools.write(Data(blobs), to: source)
-            let pass = PBFRewriter(url: source, plan: plan, network: RoadNetwork(), language: "en")
+            let pass = PBFRewriter(url: source, plan: plan, language: "en")
             let tally = try pass.write(to: path("out.osm.pbf"))
             XCTAssertEqual(try ids(path("out.osm.pbf")), [1, 2, 1000, 1001, 10, 1000, 20])
             XCTAssertEqual(tally.addedNodes, 2)
@@ -537,9 +531,56 @@ final class PBFRewriterTests: PBFTestCase {
         }
         // The nodes are added already.
         try FileTools.write(Data(blob([1, 2], [9], []) + blob([], [10], [20])), to: source)
-        let pass = PBFRewriter(url: source, plan: plan, network: RoadNetwork(), language: "en")
+        let pass = PBFRewriter(url: source, plan: plan, language: "en")
         _ = try pass.write(to: path("out.osm.pbf"))
         XCTAssertEqual(try ids(path("out.osm.pbf")), [1, 2, 1000, 1001, 9, 10, 1000, 20])
+    }
+
+    /// Each version of the way may have a node to insert, and either is put where it belongs.
+    func testAWayTwiceInTheExtractGetsTheNodesOfBoth() throws {
+        let source = try makeExtract(
+            path("twice.osm.pbf"),
+            nodes: (1...6).map { PBFNode(id: $0, lat: 44, lon: 33 + Double($0) * 1e-3, tags: []) },
+            ways: [
+                PBFWay(id: 10, refs: [1, 2], tags: [("highway", "path")]),
+                PBFWay(id: 10, refs: [3, 4], tags: [("highway", "path")])
+            ]
+        )
+        var plan = RepairPlan()
+        for (anchor, node) in [(1, 5), (3, 6)] as [(Int64, Int64)] {
+            var change = RepairChange(end: node)
+            change.inserts = [(10, WayInsert(node, at: 0, of: [anchor, anchor + 1], place: .at(0.5)), 44, 33)]
+            plan.record(change)
+        }
+        let pass = PBFRewriter(url: source, plan: plan, language: "")
+        _ = try pass.write(to: path("out.osm.pbf"))
+        XCTAssertEqual(try read(path("out.osm.pbf")).ways.map(\.refs), [[1, 5, 2], [3, 6, 4]])
+    }
+
+    /// The contours may be many times the extract.
+    func testAStopIsHeardBetweenTheBlobsOfTheContours() throws {
+        let source = try makeExtract(path("in.osm.pbf"), nodes: [PBFNode(id: 1, lat: 44, lon: 33, tags: [])])
+        for hasNodes in [true, false] {
+            let writer = try PBFWriter(to: path("contours.pbf"))
+            writer.header()
+            for id in Int64(0)..<50 {
+                if hasNodes {
+                    writer.nodes([PBFNode(id: 1 << 42 + id, lat: 1, lon: 1, tags: [])])
+                } else {
+                    writer.ways([PBFWay(id: 1 << 42 + id, refs: [1, 1], tags: [])])
+                }
+            }
+            try writer.finish()
+            var pass = rewriter(source)
+            pass.contours = [path("contours.pbf")]
+            let asked = Locked(0)
+            // The ways are copied after the search for the nodes.
+            let last = hasNodes ? 10 : 70
+            pass.shouldStop = { asked.takeNext() >= last }
+            XCTAssertThrowsError(try pass.write(to: path("out.osm.pbf"))) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertEqual(asked.takeNext(), last + 1)
+            XCTAssertFalse(FileTools.exists(path("out.osm.pbf")))
+        }
     }
 
     /// Blobs of other kinds among the data, past the first batch.
@@ -552,7 +593,7 @@ final class PBFRewriterTests: PBFTestCase {
         }
         try FileTools.write(Data(bytes), to: source)
         var pass = rewriter(source)
-        pass.barriers = [1: "track", 3: "path", 63: "track", 98: "path"]
+        pass.barriers = [1: .minor, 3: .path, 63: .minor, 98: .path]
         let shares = Locked<[Double]>([])
         pass.progress = ProgressReport { share in shares.withLock { $0.append(share) } }
         let tally = try pass.write(to: path("out.osm.pbf"))

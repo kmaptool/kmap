@@ -122,6 +122,8 @@ final class SubstitutionApplyTests: RuleTestCase {
         XCTAssertTrue(SubstitutionApply.isHidden("office=government [0x3008 resolution 24]", in: text))
         let shops = "shop=car [0x2f07 resolution 22]\n# shop=car_repair [0x2f03 resolution 24]  # kmap: hidden"
         XCTAssertFalse(SubstitutionApply.isHidden("shop=car [0x2f07 resolution 24]", in: shops))
+        let well = "# a=b & \(JavaPattern.nameSaying("колод")) [0x01]  # kmap: hidden"
+        XCTAssertTrue(SubstitutionApply.isHidden("a=b & \(JavaPattern.nameSaying("well")) [0x01]", in: well))
     }
 
     /// A typing error in a sheet edited by hand would pass unseen.
@@ -150,5 +152,30 @@ final class SubstitutionApplyTests: RuleTestCase {
         let sheet = "@@ points\n- shop=car [0x10 resolution 24]\n+ shop=car [0x11 resolution 24]\n"
         XCTAssertEqual(try SubstitutionApply(sheet).apply(to: files).missed.count, 1)
         XCTAssertEqual(try read("points"), stock)
+    }
+
+    /// Also in a rule found by its condition, as the label is another here.
+    func testTheTypesOfAMarkedSheetAreToldApart() throws {
+        let mark = RuleReassignment.sheetMark
+        try files.write("a=b [0x10 resolution 24]\nford=yes { name 'Brod' } [0x10 resolution 24]\n", to: "points")
+        let sheet = """
+            @@ points
+            - a=b [0x10 resolution 24]
+            + a=b [0x11 resolution 24 continue]
+            + a=b [0x10 resolution 24]
+            @@ points
+            - ford=yes { name 'Ford' } [0x10 resolution 24]
+            + ford=yes { name 'Ford' } [0x12 resolution 24]
+            """
+        XCTAssertEqual(try SubstitutionApply(sheet, marking: mark).apply(to: files).applied, 2)
+        XCTAssertEqual(
+            try read("points"),
+            """
+            a=b [0x11 resolution 24 continue]  \(mark)
+            a=b [0x10 resolution 24]  \(mark)
+            ford=yes { name 'Brod' } [0x12 resolution 24]  \(mark)
+
+            """
+        )
     }
 }

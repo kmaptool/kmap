@@ -102,10 +102,11 @@ struct RenumberedRule {
             file: "lines",
             old: "barrier=wall | barrier=fence | barrier=hedge | barrier=ditch"
                 + " {add name='${barrier|subst:\"_=> \"}'} [0x17 resolution 24]",
-            new: "barrier=hedge {add name='${barrier|subst:\"_=> \"}'} [0x3e resolution 24]"
+            // `continue`, so a fenced school is still drawn.
+            new: "barrier=hedge {add name='${barrier|subst:\"_=> \"}'} [0x3e resolution 24 continue]"
                 + "  # kmap: not the fence's number\n"
                 + "barrier=wall | barrier=fence | barrier=ditch"
-                + " {add name='${barrier|subst:\"_=> \"}'} [0x17 resolution 24]"
+                + " {add name='${barrier|subst:\"_=> \"}'} [0x17 resolution 24 continue]"
         ),
         RenumberedRule(
             name: "abandoned railway",

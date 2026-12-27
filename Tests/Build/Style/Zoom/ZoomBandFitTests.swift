@@ -5,7 +5,7 @@ import XCTest
 final class ZoomBandFitTests: RuleTestCase {
     func testTheLadderIsEveryResolutionTheBuildDrawsAt() {
         for levels in [LevelsProfile.smooth, .standard] {
-            let ladder = ZoomBandFit(levels).ladder
+            let ladder = ZoomBandFit(levels, pictures: [:]).ladder
             XCTAssertEqual(ladder, ladder.sorted())
             XCTAssertEqual(ladder.last, GarminGrid.fullResolution)
             XCTAssertGreaterThan(ladder.count, 3)
@@ -13,9 +13,13 @@ final class ZoomBandFitTests: RuleTestCase {
         }
     }
 
-    private func fitted(_ text: String, _ ladder: [Int]) throws -> (text: String, fitted: Int) {
+    private func fitted(
+        _ text: String,
+        _ ladder: [Int],
+        pictures: [MapElementKind: Set<Int>] = [:]
+    ) throws -> (text: String, fitted: Int) {
         try files.write(text, to: "lines")
-        let count = try ZoomBandFit(ladder: ladder).apply(to: files)
+        let count = try ZoomBandFit(ladder: ladder, pictures: pictures).apply(to: files)
         return (try read("lines"), count)
     }
 
@@ -29,6 +33,10 @@ final class ZoomBandFitTests: RuleTestCase {
         XCTAssertEqual(try fitted("a=b [0x01 resolution 20-20]", []).text, "a=b [0x01 resolution 20-20]")
     }
 
+    private func reachingOut(_ rules: [String], pictures: Set<Int> = []) -> [String] {
+        ZoomBandFit(ladder: [], pictures: [.line: pictures]).reachingOut(rules, .line)
+    }
+
     func testTheCoarsestStrokeReachesAsFarAsItsRule() {
         let rules = [
             "# highway=trunk [0x100 resolution 1-2] is a comment", "highway=trunk [0x100 resolution 22-24 continue]",
@@ -37,8 +45,10 @@ final class ZoomBandFitTests: RuleTestCase {
         ]
         var reached = rules
         reached[2] = "highway=trunk [0x101 resolution 16-21 continue]"
-        XCTAssertEqual(ZoomBandFit.reachingOut(rules), reached)
-        XCTAssertEqual(ZoomBandFit.reachingOut(reached), reached)
+        XCTAssertEqual(reachingOut(rules), reached)
+        XCTAssertEqual(reachingOut(reached), reached)
+        XCTAssertEqual(reachingOut(rules, pictures: [0x01, 0x03, 0x101]), reached)
+        XCTAssertEqual(reachingOut(rules, pictures: [0x02]), rules, "the rule is seen there by itself")
     }
 
     func testAFloorSetApartIsOfTheSameRule() {
@@ -48,7 +58,9 @@ final class ZoomBandFitTests: RuleTestCase {
         ]
         var reached = rules
         reached[2] = "natural=scrub [0x100 resolution 18-21 continue]"
-        XCTAssertEqual(ZoomBandFit.reachingOut(rules), reached)
+        XCTAssertEqual(reachingOut(rules), reached)
+        XCTAssertEqual(reachingOut(rules, pictures: [0x4f]), reached)
+        XCTAssertEqual(reachingOut(rules, pictures: [0x5b]), rules)
     }
 
     func testAStrokeThatOnlyReachesOutIsKept() throws {

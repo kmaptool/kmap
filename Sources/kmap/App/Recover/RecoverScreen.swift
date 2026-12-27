@@ -157,6 +157,11 @@ final class RecoverScreen: Screen {
                 await MainActor.run { self.offer(ctx, frame: frame, short: true) }
             } catch  where Task.isCancelled {
                 await MainActor.run { self.stopped() }
+            } catch let trouble as RecoveryTrouble
+                where trouble.damagedExtract.map(SuspectExtract.putAsideDamaged) == true
+            {
+                log.warn("\(trouble)")
+                await MainActor.run { self.start(ctx) }
             } catch {
                 await MainActor.run { self.fail(error) }
             }
@@ -190,7 +195,7 @@ final class RecoverScreen: Screen {
                 if index.regions.isEmpty { try await index.load() }
                 let next = await GroundChoice(drawn: DrawnGround(of: img), index: index).next(asking: true)
                 await MainActor.run {
-                    // Esc while the size was asked.
+                    // Esc during the request for the size.
                     guard self.work?.isCancelled != true else { return self.stopped() }
                     if !next.picks.isEmpty {
                         self.offering = RecoverQuestions.download(next.picks)

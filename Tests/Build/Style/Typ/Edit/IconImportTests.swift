@@ -2,10 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// Turning a picture on disk into a TYP drawing.
-///
-/// A TYP icon is a palette of at most 256 colours with one transparent slot and no alpha,
-/// on a grid twenty pixels across. What has to be given up to fit is reported.
+/// A TYP icon has up to 256 colours, 1 of them transparent, no alpha, and 20 pixels a side. What is
+/// lost is reported.
 final class IconImportTests: XCTestCase {
     private var folder: URL!
 
@@ -16,8 +14,8 @@ final class IconImportTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: self.folder) }
     }
 
-    /// A PNG with a red block top-left and a blue one bottom-right, the rest clear. The
-    /// asymmetry catches a flipped icon. Written by `PNG` so it runs on every platform.
+    /// Red at the top left, blue at the bottom right, the rest clear: a flipped icon shows. Written
+    /// by `PNG`, for every platform.
     @discardableResult
     private func makeCornerPNG(_ name: String, size: Int, block: Int = 4) throws -> URL {
         let url = folder.appendingPathComponent(name)
@@ -38,8 +36,7 @@ final class IconImportTests: XCTestCase {
 
     // MARK: Colours arriving as themselves
 
-    /// Colours arrive unmanaged: drawing through a device colour space shifts them, and an
-    /// icon's colours are matched against a palette exactly.
+    /// A colour space of the device would shift the colours, which must match the palette exactly.
     func testAColourComesThroughExactlyAtTrueSize() throws {
         let result = try IconImport.load(try makeCornerPNG("exact.png", size: 20), size: 20)
         let colours = Set(result.block.palette.compactMap(\.colour))
@@ -53,7 +50,7 @@ final class IconImportTests: XCTestCase {
         XCTAssertEqual(result.warnings, [], "nothing had to be given up")
     }
 
-    // MARK: What is given up, and said
+    // MARK: Losses and their report
 
     func testScalingIsReportedRatherThanDoneQuietly() throws {
         let result = try IconImport.load(
@@ -72,8 +69,8 @@ final class IconImportTests: XCTestCase {
         )
     }
 
-    /// A TYP has one transparent colour and no alpha, so an antialiased rim is forced solid
-    /// or clear; the number of pixels forced is reported.
+    /// A TYP has no alpha, so the pixels of a soft edge become solid or clear. Their number is
+    /// reported.
     func testPartTransparentPixelsAreCountedAndForced() throws {
         let result = try IconImport.load(
             try makeCornerPNG(
@@ -99,11 +96,11 @@ final class IconImportTests: XCTestCase {
 
     // MARK: The palette ceiling
 
-    /// A point image indexes its palette with at most eight bits, so 256 colours is the
-    /// ceiling; a deeper picture is reduced and the reduction is reported.
+    /// An image has at most 8 bits per pixel. A picture with more colours is reduced, and that is
+    /// reported.
     func testAPictureWithMoreColoursThanTheFormatAllowsIsCappedAndSaysSo() throws {
         let size = 20
-        // 400 distinct colours on a 20×20 grid: one per pixel.
+        // 400 colours on a 20 x 20 grid, 1 per pixel.
         var rgba = [UInt8](repeating: 0, count: size * size * 4)
         for pixel in 0..<(size * size) {
             let i = pixel * 4
@@ -120,7 +117,7 @@ final class IconImportTests: XCTestCase {
         XCTAssertEqual(result.block.declaredColours, result.block.palette.count)
     }
 
-    /// Palette keys must be distinct, or the pixels of one colour resolve to another.
+    /// With equal keys the pixels of 1 colour would have another.
     func testEveryPaletteKeyIsDistinctHoweverDeepThePaletteGets() throws {
         let result = try IconImport.load(try makeCornerPNG("keys.png", size: 20), size: 20)
         let keys = result.block.palette.map(\.key)
@@ -130,7 +127,6 @@ final class IconImportTests: XCTestCase {
 
     // MARK: The drawing that comes out
 
-    /// The imported drawing survives being written into a TYP and read back.
     func testTheDrawingWritesIntoATypAndReadsBackTheSame() throws {
         let result = try IconImport.load(try makeCornerPNG("round.png", size: 20), size: 20)
 
@@ -186,5 +182,14 @@ final class IconImportTests: XCTestCase {
             try IconImport.load(url, size: 300),
             "a point image stores its width in one byte"
         )
+    }
+
+    /// mkgmap writes their count as a byte, and 0 means true colour.
+    func testAPictureHasAtMost255SolidColours() throws {
+        var rgba: [UInt8] = []
+        for y in 0..<20 { for x in 0..<20 { rgba += [UInt8(x * 12), UInt8(y * 12), 0, 255] } }
+        let url = folder.appendingPathComponent("many.png")
+        try FileTools.write(PNG.encode(width: 20, height: 20, rgba: rgba), to: url)
+        XCTAssertEqual(try IconImport.load(url, size: 20).block.palette.compactMap(\.colour).count, 255)
     }
 }

@@ -1,8 +1,9 @@
 import Foundation
 
-/// A description that only repeats the name, which the rules of mkgmap cannot see.
+/// A description that only repeats the name.
 enum RepeatedDescription {
-    private static let nameKeys = ["name", "name:ru"]
+    /// Looked at in any language of the map.
+    static let nameKeys = ["name", "name:ru"] + ReadableText.lastNameKeys
     private static let keys = ["description", "description:ru", "description:en"]
     /// In a label they take the place of the kind.
     private static let labelTakers = ["brand", "operator"]
@@ -12,7 +13,7 @@ enum RepeatedDescription {
         let names = names(in: tags, keepsKind: keepsKind)
         guard !names.isEmpty else { return 0 }
         let before = tags.count
-        tags.removeAll { isRepeat($0, $1, of: names) }
+        tags.removeAll { keys.contains($0.0) && isRepeat($0.1, of: names) }
         return before - tags.count
     }
 
@@ -25,30 +26,23 @@ enum RepeatedDescription {
         refs.first != refs.last || refs.count < 2 || tags.contains { $0.0 == "barrier" }
     }
 
-    /// Without a name the label is the kind and the ref.
-    private static func names(in tags: [(String, String)], keepsKind: Bool) -> [[String]] {
+    /// What a label shows: the names, or the kind and the `ref`.
+    static func shown(names: [String], kinds: [String], ref: String?) -> [TextWords] {
+        let ref = TextWords(ref ?? "")
+        return (names.map { TextWords($0) } + kinds.map { TextWords($0) + ref }).filter { !$0.isEmpty }
+    }
+
+    static func isRepeat(_ description: String, of shown: [TextWords]) -> Bool {
+        shown.contains(where: TextWords(description).isPart)
+    }
+
+    /// Without a name the label is the kind.
+    private static func names(in tags: [(String, String)], keepsKind: Bool) -> [TextWords] {
+        func value(_ key: String) -> String? { tags.first { $0.0 == key }?.1 }
         guard tags.contains(where: { keys.contains($0.0) }) else { return [] }
-        let names = nameKeys.compactMap { key in tags.first { $0.0 == key }.map { words($0.1) } }
-            .filter { !$0.isEmpty }
+        let names = shown(names: nameKeys.compactMap(value), kinds: [], ref: nil)
         guard names.isEmpty, keepsKind || !tags.contains(where: { labelTakers.contains($0.0) }) else { return names }
-        let ref = tags.first { $0.0 == "ref" }.map { words($0.1) } ?? []
-        return tags.compactMap { key, value in MakeGPI.russianLabels["\(key)=\(value)"].map { words($0) + ref } }
-            .filter { !$0.isEmpty }
-    }
-
-    private static func words(_ text: String) -> [String] {
-        text.lowercased().split { !($0.isLetter || $0.isNumber) }.map(String.init)
-    }
-
-    /// Whole words in a row: "Spring" of "Holy Spring", not "closed" of "Closedown Beach".
-    private static func isRepeat(_ key: String, _ value: String, of names: [[String]]) -> Bool {
-        guard keys.contains(key) else { return false }
-        let described = words(value)
-        return names.contains { name in
-            name.count >= described.count
-                && (0...(name.count - described.count)).contains {
-                    name[$0..<($0 + described.count)].elementsEqual(described)
-                }
-        }
+        let kinds = tags.compactMap { KindNames.russian(key: $0, value: $1) }
+        return shown(names: [], kinds: kinds, ref: value("ref"))
     }
 }

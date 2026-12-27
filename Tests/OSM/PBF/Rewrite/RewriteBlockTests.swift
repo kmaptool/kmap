@@ -45,8 +45,12 @@ final class RewriteBlockTests: BlockTestCase {
             }
         }
         var buffers = DecodeBuffers()
+        let rebuilder = BlockRebuilder(
+            tables: RewriteTables(),
+            labels: LabelRules(dropsRepeatedDescriptions: true)
+        )
         let block = try w.withUnsafeBytes {
-            try RewriteBlock($0, buffers: &buffers, labels: LabelRules(dropsRepeatedDescriptions: true))
+            try RewriteBlock($0, buffers: &buffers, for: rebuilder)
         }
         let run = block.relations
         XCTAssertEqual(run.rows.map(\.id), [7])

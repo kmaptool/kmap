@@ -9,10 +9,10 @@ struct MkgmapInstall: InstallStep {
     func run() async throws {
         // The unpacker is checked before the download.
         try context.unpacker()
-        let zip = Paths.tools.appendingPathComponent(release.file)
+        let zip = StagingSweep.archive(release.file, for: .mkgmap)
         try await fetch(to: zip)
         defer { FileTools.removeIfPresent(zip) }
-        let staging = Paths.tools.appendingPathComponent("\(StagingSweep.mkgmap)\(UUID().uuidString.prefix(8))")
+        let staging = StagingSweep.folder(StagingSweep.mkgmap)
         Paths.ensure(staging)
         defer { FileTools.removeIfPresent(staging) }
 
@@ -42,31 +42,22 @@ struct MkgmapInstall: InstallStep {
         try await context.unpack(zip, into: staging)
         let jars = FileTools.allFiles(under: staging, extension: "jar")
         guard let jar = jars.first(where: { $0.lastPathComponent == MkgmapRelease.jarName }) else {
-            throw InstallError("\(MkgmapRelease.jarName) was not inside \(zip.lastPathComponent)")
+            throw InstallError("\(MkgmapRelease.jarName) was not inside \(release.file)")
         }
         return jar
     }
 
-    /// Whole: `--version` works for a jar without its libraries too.
+    /// The jar after its libraries, as `--version` works without them too. The rest of the folder stays,
+    /// as the patched jar and a person's own files.
     private func install(_ jar: URL) throws {
-        let fresh = Paths.tools.appendingPathComponent(StagingSweep.freshMkgmap, isDirectory: true)
-        FileTools.removeIfPresent(fresh)
-        Paths.ensure(fresh)
-        do {
-            try FileTools.copy(jar, to: fresh.appendingPathComponent(MkgmapRelease.jarName))
-            let libraries = MkgmapJar.libraries(beside: jar)
-            if FileTools.exists(libraries) {
-                try FileTools.copy(libraries, to: fresh.appendingPathComponent(libraries.lastPathComponent))
-            }
-            // The patched jar stays, and the source it is built from.
-            for name in [MkgmapPatch.jarName] + MkgmapRelease.sources.values.map(\.file) {
-                let kept = MkgmapRelease.folder.appendingPathComponent(name)
-                if FileTools.exists(kept) { try FileTools.copy(kept, to: fresh.appendingPathComponent(name)) }
-            }
-            try place([(MkgmapRelease.folder, fresh)])
-        } catch {
-            FileTools.removeIfPresent(fresh)
-            throw error
+        let folder = MkgmapRelease.folder, libraries = MkgmapJar.libraries(beside: jar)
+        Paths.ensure(folder)
+        var pairs = [(destination: MkgmapRelease.jar, fresh: jar)]
+        if FileTools.exists(libraries) {
+            pairs.insert((MkgmapJar.libraries(beside: MkgmapRelease.jar), libraries), at: 0)
         }
+        try place(pairs)
+        for entry in (try? FileTools.entries(of: folder)) ?? []
+        where MkgmapRelease.isOldSource(entry.lastPathComponent) { FileTools.removeIfPresent(entry) }
     }
 }

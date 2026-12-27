@@ -1,38 +1,45 @@
 import Foundation
 
-/// The single-byte Windows code pages a Garmin map declares in its header and stores its
-/// labels in. The tables are carried here rather than taken from Foundation, which outside
-/// Darwin supports only UTF-8, UTF-16, ASCII and Latin-1. Generated from the unicode.org
-/// mappings.
+/// The single-byte Windows code pages of Garmin labels. The tables are here, as Foundation outside
+/// Darwin has only UTF-8, UTF-16, ASCII and Latin-1. Generated from the mappings of unicode.org.
 enum CodePage {
     /// UTF-8, which a TYP may declare instead of a single-byte page.
     static let utf8 = 65001
 
-    /// The single-byte pages builds use, by the numbers the format writes them as.
+    /// By their numbers in the format.
     static let westernEuropean = 1252
     static let cyrillic = 1251
     static let centralEuropean = 1250
     static let arabic = 1256
 
-    /// The pages a build may ask mkgmap for: Java's `cp<N>` for the Windows and DOS pages
-    /// a Garmin draws, and UTF-8. Any other number stops mkgmap at the compile.
+    /// The pages mkgmap takes: the `cp<N>` of Java for the Windows and DOS pages that a Garmin
+    /// draws, and UTF-8. Another number stops mkgmap at the compile.
     static let mkgmapTakes = Set(
         [utf8, 437, 737, 775, 850, 852, 855, 857, 858, 860, 861, 862, 863, 864, 865, 866, 869, 874, 932, 936, 949, 950]
             + Array(1250...1258)
     )
 
-    /// Longitude in degrees east of which map names are likely Cyrillic. Drives a warning
-    /// only; it sets nothing.
+    /// Degrees east from which map names are likely Cyrillic. Only for a warning.
     static let cyrillicMeridian = 19.0
 
     /// The pages with a table here. Anything else falls back to Latin-1, as mkgmap does.
     static var supported: [Int] { Array(highHalves.keys).sorted() }
 
+    /// Whether a text can be written in the page letter by letter.
+    static func hasTable(_ page: Int) -> Bool {
+        page == utf8 || highHalves[page] != nil
+    }
+
+    /// The page of a word: "cp1251", "1251" or "utf8". Nil for one without a table.
+    static func named(_ name: String) -> Int? {
+        let word = name.trimmingCharacters(in: .whitespaces).lowercased()
+        if word == "utf8" || word == "utf-8" { return utf8 }
+        return Int(word.hasPrefix("cp") ? String(word.dropFirst(2)) : word).flatMap { hasTable($0) ? $0 : nil }
+    }
+
     // MARK: Decoding
 
-    /// Decodes `bytes` as text in `codePage`.
-    ///
-    /// - Returns: The text, or nil where a byte has no character in that page.
+    /// - Returns: nil where a byte has no character in the page.
     static func decode<Bytes: Collection>(_ bytes: Bytes, codePage: Int) -> String?
     where Bytes.Element == UInt8 {
         if codePage == utf8 { return String(bytes: bytes, encoding: .utf8) }
@@ -51,7 +58,7 @@ enum CodePage {
         return String(scalars)
     }
 
-    /// Decodes every byte as the scalar of the same value. Never fails.
+    /// Each byte is the scalar of the same value.
     static func latin1<Bytes: Collection>(_ bytes: Bytes) -> String where Bytes.Element == UInt8 {
         String(String.UnicodeScalarView(bytes.map { UnicodeScalar($0) }))
     }
@@ -74,12 +81,11 @@ enum CodePage {
 
     // MARK: Encoding
 
-    /// Encodes `text` as bytes in `codePage`.
-    ///
-    /// - Parameter lossy: Substitutes `?` for a character the page cannot hold.
-    /// - Returns: The bytes, or nil when not `lossy` and a character does not fit.
+    /// - Parameter lossy: writes `?` for a character not in the page.
+    /// - Returns: nil where a character is not in the page, unless `lossy`.
     static func encode(_ text: String, codePage: Int, lossy: Bool = false) -> [UInt8]? {
-        if codePage == utf8 { return Array(text.utf8) }
+        // ASCII is the lower half of each page.
+        if codePage == utf8 || text.utf8.allSatisfy({ $0 < 0x80 }) { return Array(text.utf8) }
         guard let table = reverse(codePage) else {
             // Latin-1 is the identity on the first 256 scalars.
             var out = [UInt8]()
@@ -95,9 +101,11 @@ enum CodePage {
             }
             return out
         }
-        // These pages hold precomposed forms only, so compose first, as Foundation does.
+        // These pages have precomposed characters only, so the text is composed first. Nothing
+        // below U+0300, the first combining mark, changes.
         var out = [UInt8]()
-        let composed = text.precomposedStringWithCanonicalMapping
+        let isComposed = text.unicodeScalars.allSatisfy { $0.value < 0x300 }
+        let composed = isComposed ? text : text.precomposedStringWithCanonicalMapping
         out.reserveCapacity(composed.unicodeScalars.count)
         for scalar in composed.unicodeScalars {
             if scalar.value < 0x80 {
@@ -111,11 +119,6 @@ enum CodePage {
             }
         }
         return out
-    }
-
-    /// Whether every character of `text` has a byte in `codePage`.
-    static func canHold(_ text: String, codePage: Int) -> Bool {
-        encode(text, codePage: codePage, lossy: false) != nil
     }
 
     // MARK: The tables
@@ -141,7 +144,7 @@ enum CodePage {
         }
     }
 
-    /// Bytes 0x80–0xFF for each page; 0x00–0x7F is ASCII in all of them.
+    /// Bytes 0x80-0xFF for each page; 0x00-0x7F is ASCII in all of them.
     private static let highHalves: [Int: [UInt16]] = [
         // Windows-1250, central European.
         1250: [

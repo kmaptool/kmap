@@ -43,11 +43,11 @@ final class BlockRing<Sink: OSMSink>: @unchecked Sendable {
     /// Calls `apply` for each block in file order, on this thread.
     func decode(
         _ blobs: [UnsafeRawBufferPointer],
-        log: BlobPartsLog?,
+        notes: BlobNotes?,
         apply: (inout Sink) throws -> Void
     ) throws {
         let workers = min(Machine.readers, blobs.count)
-        start(blobs, workers: workers, log: log)
+        start(blobs, workers: workers, notes: notes)
         // The file is unmapped after a throw.
         defer { stop(workers: workers) }
         for index in 0..<blobs.count {
@@ -60,13 +60,13 @@ final class BlockRing<Sink: OSMSink>: @unchecked Sendable {
     }
 
     /// Not the dispatch pool, which the work of `apply` needs.
-    private func start(_ blobs: [UnsafeRawBufferPointer], workers: Int, log: BlobPartsLog?) {
+    private func start(_ blobs: [UnsafeRawBufferPointer], workers: Int, notes: BlobNotes?) {
         nonisolated(unsafe) let blobs = blobs
         for _ in 0..<workers {
             running.enter()
             let worker = Thread { [self] in
                 while let index = claim(below: blobs.count) {
-                    fill(index % slots, from: blobs[index], blob: index, log: log)
+                    fill(index % slots, from: blobs[index], blob: index, notes: notes)
                 }
                 running.leave()
             }
@@ -86,13 +86,13 @@ final class BlockRing<Sink: OSMSink>: @unchecked Sendable {
         return index
     }
 
-    private func fill(_ slot: Int, from blob: UnsafeRawBufferPointer, blob index: Int, log: BlobPartsLog?) {
+    private func fill(_ slot: Int, from blob: UnsafeRawBufferPointer, blob index: Int, notes: BlobNotes?) {
         do {
             try inflated[slot].inflate(blob)
             let held = try inflated[slot].withBytes {
                 try BlockDecoder.decode($0, into: &sinks[slot], buffers: &buffers[slot])
             }
-            log?.note(index, holds: held)
+            try notes?.note(index, holds: held)
         } catch {
             failures[slot] = error
         }

@@ -7,7 +7,7 @@ final class SplitStageTests: SplitTestCase {
         let build = try build(), input = try input()
         var annotated: [String]?
         let set = try await stage(build).run([input], cut: TileCut(nodes: 1_000_000), annotated: &annotated)
-        XCTAssertEqual(annotated, [input.path], "nothing to annotate")
+        XCTAssertEqual(annotated?.map { URL(fileURLWithPath: $0).lastPathComponent }, ["annotated.osm.pbf"])
         XCTAssertEqual(set.nodeCap, 1_000_000)
         let tile = try XCTUnwrap(set.tiles.first)
         XCTAssertEqual(tile.mapID, "\(build.recipe.mapIDBase)")

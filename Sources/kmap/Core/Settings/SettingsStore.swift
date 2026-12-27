@@ -1,6 +1,6 @@
 import Foundation
 
-/// Loads and saves `Settings`, tolerating a missing or malformed file.
+/// The settings of a run. The file is written at the first change, not before.
 final class SettingsStore: Sendable {
     private struct State {
         /// What the file holds, and what a save writes.
@@ -13,6 +13,8 @@ final class SettingsStore: Sendable {
         var settings: Settings
         /// Why the last save failed; nil once one succeeds.
         var saveFailure: Error?
+        /// The damaged file in its place, or the copy kept of it once a change is saved.
+        var damaged: URL?
 
         mutating func refresh() {
             var effective = persisted
@@ -21,12 +23,21 @@ final class SettingsStore: Sendable {
         }
     }
 
-    /// The interface writes and a build reads, from tasks of its own, so every read and
-    /// write goes through the lock.
+    /// The interface writes it and a build reads it from tasks, so every access is under the lock.
     private let state: Locked<State>
 
-    /// Where a damaged settings file is kept: what could not be read has its default value.
-    let damaged: URL?
+    /// Why the settings file cannot be opened. The settings are the default ones, and none is saved.
+    let unopened: Error?
+
+    init() {
+        let found = SettingsFile.opened()
+        var persisted = found.settings ?? .default
+        Self.addFirstProfileIfNone(to: &persisted)
+        unopened = found.refusal
+        state = Locked(
+            State(persisted: persisted, settings: persisted, damaged: found.isDamaged ? Paths.settingsFile : nil)
+        )
+    }
 
     /// The stored settings with this run's overrides applied.
     var settings: Settings { state.withLock { $0.settings } }
@@ -34,41 +45,45 @@ final class SettingsStore: Sendable {
     /// Why the last change could not be written, for a caller that did not keep the result.
     var saveFailure: Error? { state.withLock { $0.saveFailure } }
 
-    init() {
-        let (stored, damaged) = SettingsFile.opened()
-        let persisted = stored ?? .default
-        self.damaged = damaged
-        state = Locked(State(persisted: persisted, settings: persisted))
-        // The build form needs a profile; `ensureProfile` writes nothing once one exists.
-        ensureProfile()
-    }
+    /// Where the content of a damaged settings file is: what could not be read has its default value.
+    var damaged: URL? { state.withLock { $0.damaged } }
 
-    /// Applies a durable change: written to the file, and visible to this run unless an
-    /// override covers the same field.
-    ///
-    /// Made to what the file holds now, under a lock: a TUI and a command line each save,
-    /// and a change made to this run's older copy would undo the other's.
+    /// A durable change, saved to the file, and in effect unless an override covers the field. Made
+    /// to the current file under a lock: with the older copy of this run the change of another run
+    /// would be lost.
     @discardableResult
     func update(_ mutate: (inout Settings) -> Void) -> Result<Void, Error> {
         Paths.bootstrap()
         return SettingsFile.locked {
-            let fresh = SettingsFile.load().settings
-            state.withLock {
-                if let fresh { $0.persisted = fresh }
+            let found = SettingsFile.read()
+            let changed = state.withLock {
+                if let fresh = found.settings { $0.persisted = fresh }
+                // A file without profiles gets one before the change, which may be to it, and after.
+                Self.addFirstProfileIfNone(to: &$0.persisted)
                 mutate(&$0.persisted)
-                // The file read again may have lost its profiles to a hand or another tool;
-                // the form needs 1.
-                if $0.persisted.profiles.isEmpty { Self.addFirstProfile(to: &$0.persisted) }
+                Self.addFirstProfileIfNone(to: &$0.persisted)
                 $0.refresh()
+                return $0.persisted
             }
-            return save()
+            // The failure is for the caller to show: a read-only home or a full disk must not pass
+            // as saved.
+            do {
+                let copy = try SettingsFile.replace(found, with: changed)
+                state.withLock {
+                    $0.saveFailure = nil
+                    // The file itself is whole now.
+                    if copy != nil || $0.damaged == Paths.settingsFile { $0.damaged = copy }
+                }
+                return .success(())
+            } catch {
+                state.withLock { $0.saveFailure = error }
+                return .failure(error)
+            }
         }
     }
 
-    /// Applies a change for this process only, as command-line flags do.
-    ///
-    /// Held as a layer over the stored settings, so a later durable change saves a copy
-    /// that never contained the override.
+    /// For this process only, as the flags of the command line. A layer over the stored settings,
+    /// so a later saved change does not include it.
     func overrideForRun(_ mutate: @escaping (inout Settings) -> Void) {
         state.withLock {
             $0.overrides.append(mutate)
@@ -76,12 +91,11 @@ final class SettingsStore: Sendable {
         }
     }
 
-    /// Returns the family id for a map, allocated on first use and kept afterwards.
-    ///
-    /// - Parameter key: One region's id, or the joined ids of the regions built together.
+    /// The family id of a map, given at the first use and kept.
+    /// - Parameter key: the id of a region, or the joined ids of several.
     func familyID(for key: String) -> Int {
         if let known = settings.familyIDs[key], !BuildRecipe.reservedFamilyIDs.contains(known) { return known }
-        // Chosen inside the update, from the ids every run has given out so far.
+        // Chosen in the update, from the ids given by all runs so far.
         var chosen = 0
         update { settings in
             if let known = settings.familyIDs[key] {
@@ -98,16 +112,15 @@ final class SettingsStore: Sendable {
         return chosen
     }
 
-    /// The id a map would be given, saving nothing: its own where it has one, else the
-    /// next free. What a form shows before anything is built; the build keeps it.
+    /// Its own id, or the next free one, which is not saved. For a form before the build.
     func previewFamilyID(for key: String) -> Int {
         let settings = settings
         if let known = settings.familyIDs[key], !BuildRecipe.reservedFamilyIDs.contains(known) { return known }
         return Self.nextFreeFamilyID(in: settings)
     }
 
-    /// From 6300, a band clear of Garmin's own product ids; past it, on round the range
-    /// rather than 2 maps on 1 id.
+    /// From 6300, clear of Garmin's own product ids. Past the end the search goes on from the start
+    /// of the range, so that 2 maps do not get 1 id.
     static func nextFreeFamilyID(in settings: Settings) -> Int {
         let taken = Set(settings.familyIDs.values).union(BuildRecipe.reservedFamilyIDs)
         let range = BuildRecipe.familyIDRange
@@ -115,24 +128,8 @@ final class SettingsStore: Sendable {
         return order.first { !taken.contains($0) } ?? range.lowerBound
     }
 
-    /// The reserved id this map had before it was given a new one, if no build has said
-    /// so yet.
+    /// The reserved id that the map had before, if no build has reported the change yet.
     func movedFamilyID(for key: String) -> Int? {
         settings.movedFamilyIDs[key]
-    }
-
-    /// Writes the file. The failure is the caller's to show: a read-only home or a full
-    /// disk must not be reported as saved.
-    @discardableResult
-    func save() -> Result<Void, Error> {
-        Paths.bootstrap()
-        do {
-            try SettingsFile.write(state.withLock { $0.persisted })
-            state.withLock { $0.saveFailure = nil }
-            return .success(())
-        } catch {
-            state.withLock { $0.saveFailure = error }
-            return .failure(error)
-        }
     }
 }

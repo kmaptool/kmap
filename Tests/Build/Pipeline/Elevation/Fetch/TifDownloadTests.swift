@@ -5,33 +5,46 @@ import XCTest
 
 final class TifDownloadTests: XCTestCase {
     private let body = Data((0..<50_000).map { UInt8(truncatingIfNeeded: $0) })
-    private let cells: [(lat: Int, lon: Int)] = [(44, 34), (44, 35), (45, 34)]
+    private let cells = [cell(44, 34), cell(44, 35), cell(45, 34)]
     private let asked = Counter()
 
     func testATileThatIsNotThereIsOpenSea() async throws {
         let source = try source(), build = PipelineFixture.context()
-        let absent = try await TifDownload(context: build, source: source, listed: false).run(cells, report: .silent)
-        XCTAssertEqual(absent, 1)
-        XCTAssertEqual(try Data(contentsOf: source.downloadedTif(lat: 44, lon: 34)), body)
-        XCTAssertEqual(try Data(contentsOf: source.downloadedTif(lat: 45, lon: 34)), body)
+        let arrivals = try await TifDownload(context: build, source: source, listed: false).run(cells, report: .silent)
+        XCTAssertTrue(build.control.servers.hasAnswered(source.server.url("/")))
+        XCTAssertEqual(arrivals.absent.count, 1)
+        XCTAssertEqual(try Data(contentsOf: source.downloadedTif(cell(44, 34))), body)
+        XCTAssertEqual(try Data(contentsOf: source.downloadedTif(cell(45, 34))), body)
         XCTAssertFalse(build.log.snapshot().contains { $0.text.contains("N44E035") })
     }
 
     func testARefusedTileOfTheSourcesOwnListIsNotSea() async throws {
         let source = try source(), build = PipelineFixture.context()
-        let absent = try await TifDownload(context: build, source: source, listed: true).run(cells, report: .silent)
-        XCTAssertEqual(absent, 0)
-        XCTAssertTrue(build.log.snapshot().contains { $0.text.hasPrefix("N44E035: the source lists it but refused") })
+        let arrivals = try await TifDownload(context: build, source: source, listed: true).run(cells, report: .silent)
+        XCTAssertEqual(arrivals.absent, [])
+        XCTAssertEqual(arrivals.refused, [cell(44, 35)])
+        XCTAssertTrue(build.log.snapshot().contains { $0.text.hasPrefix("N44E035: not received from the source") })
     }
 
     /// Another kmap may bring it while this one waits.
     func testATileThatIsThereIsNotAskedFor() async throws {
         let source = try source()
-        try FileTools.write(Data("here".utf8), to: source.downloadedTif(lat: 44, lon: 34))
+        try FileTools.write(Data("here".utf8), to: source.downloadedTif(cell(44, 34)))
         _ = try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
-            .run([(44, 34)], report: .silent)
+            .run([cell(44, 34)], report: .silent)
         XCTAssertEqual(asked.value, 0)
-        XCTAssertEqual(try Data(contentsOf: source.downloadedTif(lat: 44, lon: 34)), Data("here".utf8))
+        XCTAssertEqual(try Data(contentsOf: source.downloadedTif(cell(44, 34))), Data("here".utf8))
+    }
+
+    /// The person's folder of tiles may be gone.
+    func testALinkToNothingGivesWayToTheTile() async throws {
+        let source = try source(), tif = source.downloadedTif(cell(44, 34))
+        try FileManager.default.createSymbolicLink(at: tif, withDestinationURL: tif.appendingPathExtension("gone"))
+        let arrivals = try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
+            .run([cell(44, 34)], report: .silent)
+        XCTAssertEqual(arrivals.unsettled, [])
+        XCTAssertEqual(FileTools.type(of: tif), .typeRegular)
+        XCTAssertEqual(try Data(contentsOf: tif), body)
     }
 
     /// To be in the cache is the mark of a whole file.
@@ -45,16 +58,109 @@ final class TifDownloadTests: XCTestCase {
         )
     }
 
+    /// Of the file, so the others come.
+    func testARefusedTileDoesNotStopTheOthers() async throws {
+        let source = try source(status: 403)
+        let arrivals = try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
+            .run(cells, report: .silent)
+        XCTAssertNil(arrivals.trouble)
+        XCTAssertEqual(arrivals.refused, [cell(44, 35)])
+        XCTAssertEqual(arrivals.unsettled, [])
+        XCTAssertTrue(FileTools.exists(source.downloadedTif(cell(45, 34))))
+        let unreached = arrivals.unreached(of: "Test")
+        XCTAssertEqual(unreached.map(\.isCutShort), [false])
+    }
+
+    /// What came before the failure is kept, and nothing is requested after it.
+    func testAServerThatFailsEndsTheDownload() async throws {
+        let source = try source(status: 501)
+        let arrivals = try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
+            .run(cells, report: .silent)
+        XCTAssertNotNil(arrivals.trouble)
+        XCTAssertTrue(arrivals.unsettled.contains(cell(44, 35)))
+        XCTAssertEqual(arrivals.absent, [])
+    }
+
+    /// Taken for a failure of the server, it would leave the tiles to the other sources.
+    func testAStopIsNoFailureOfTheServer() async throws {
+        let isAsked = Locked(false), (body, wanted) = (body, cells)
+        let source = try source { request in
+            isAsked.withLock { $0 = true }
+            usleep(500_000)
+            return .serving(body, to: request)
+        }
+        let run = Task {
+            try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
+                .run(wanted, report: .silent)
+        }
+        try await eventually("the request", within: 10) { isAsked.withLock { $0 } }
+        run.cancel()
+        do {
+            _ = try await run.value
+            XCTFail("stopped, and no failure")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+    }
+
+    /// 2 builds with 1 cache.
+    func testATileIsDownloadedOnce() async throws {
+        let source = try source(), cells = [cell(44, 34)]
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<2 {
+                group.addTask {
+                    let build = PipelineFixture.context()
+                    let arrivals = try await TifDownload(context: build, source: source, listed: false)
+                        .run(cells, report: .silent)
+                    XCTAssertEqual(arrivals.unsettled, [])
+                }
+            }
+            try await group.waitForAll()
+        }
+        XCTAssertEqual(asked.value, 2, "1 for each connection")
+    }
+
+    /// 1 answer, and the next is the tile.
+    func testAPassingAnswerIsAskedAgain() async throws {
+        let first = Counter(), body = body
+        let source = try source { request in
+            first.increment()
+            return first.value == 1
+                ? .init(status: 408, headers: [("Content-Length", "0")]) : .serving(body, to: request)
+        }
+        let arrivals = try await TifDownload(context: PipelineFixture.context(), source: source, listed: true)
+            .run(cells, report: .silent)
+        XCTAssertEqual(arrivals.fetched, cells)
+    }
+
+    func testATileOfAnotherLengthThanAnnouncedDoesNotStopTheOthers() async throws {
+        let body = body
+        let source = try source { request in
+            let sent = request.method == "HEAD" ? Data() : body.prefix(40_000)
+            let length = request.method == "HEAD" ? body.count : sent.count
+            return .init(status: 200, headers: [("Content-Length", "\(length)")], body: Data(sent))
+        }
+        let arrivals = try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
+            .run(cells, report: .silent)
+        XCTAssertNil(arrivals.trouble)
+        XCTAssertEqual(arrivals.refused, [cell(44, 35)])
+        XCTAssertEqual(arrivals.fetched, [cell(44, 34), cell(45, 34)])
+    }
+
     /// N44E035 is not there.
-    private func source() throws -> TifTestSource {
+    private func source(status: Int = 404) throws -> TifTestSource {
+        try source { _ in .init(status: status, headers: [("Content-Length", "0")]) }
+    }
+
+    /// - Parameter odd: the answer for N44E035.
+    private func source(
+        odd: @escaping @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply
+    ) throws -> TifTestSource {
         let (body, asked) = (body, asked)
         let server = try LoopbackServer { request in
             if request.method != "HEAD" { asked.increment() }
-            guard !request.path.contains("N44E035") else {
-                return .init(status: 404, headers: [("Content-Length", "0")])
-            }
-            let headers = [("Content-Length", "\(body.count)")]
-            return .init(status: 200, headers: headers, body: request.method == "HEAD" ? Data() : body)
+            guard !request.path.contains("N44E035") else { return odd(request) }
+            return .serving(body, to: request)
         }
         let source = TifTestSource(server: server)
         Paths.ensure(source.tifCacheDirectory)
@@ -63,6 +169,25 @@ final class TifDownloadTests: XCTestCase {
             FileTools.removeIfPresent(source.tifCacheDirectory)
         }
         return source
+    }
+
+    /// Another kmap converted it meanwhile, and let the download go.
+    func testATileConvertedDuringTheWaitIsNotAskedFor() async throws {
+        let source = try source(), wanted = cell(44, 34), build = PipelineFixture.context()
+        let assembling = source.tifCacheDirectory.appendingPathComponent("N44E034.assembling")
+        var held: HeldLock? = try await Downloader(log: Log()).holdingDownload(of: assembling)
+        let run = Task {
+            try await TifDownload(context: build, source: source, listed: false).run([wanted], report: .silent)
+        }
+        try await eventually("the wait", within: 10) { !build.log.snapshot().isEmpty }
+        Paths.ensure(source.cacheDirectory)
+        addTeardownBlock { FileTools.removeIfPresent(source.cacheDirectory) }
+        try FileTools.write(Data(count: source.grid.bytes), to: source.cachedTile(wanted))
+        withExtendedLifetime(held) {}
+        held = nil
+        let arrivals = try await run.value
+        XCTAssertEqual(arrivals.unsettled, [])
+        XCTAssertEqual(asked.value, 0)
     }
 }
 #endif

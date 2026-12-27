@@ -57,7 +57,7 @@ final class BlockFrameTests: BlockTestCase {
                 for word in words { table.stringField(PBFSchema.stringEntry, word) }
             }
         }
-        let strings = block.bytes.withUnsafeBytes { BlockFrame($0).block.strings.all() }
+        let strings = try block.bytes.withUnsafeBytes { try BlockFrame($0).block.strings.all() }
         XCTAssertEqual(strings, ["", "ref", "a"])
     }
 

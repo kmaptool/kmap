@@ -1,27 +1,24 @@
 import Foundation
 
-/// A TYP kmap could take a copy of.
+/// The folder of TYPs that kmap may edit. A TYP on a mounted drive or in a `.img` is of the product
+/// it came with, so it is copied first. An import never overwrites a file here, which may be
+/// edited.
 enum TypLibrary {
     static var directory: URL { Paths.root.appendingPathComponent("typ", isDirectory: true) }
 
-    /// Where builds used to drop TYPs lifted out of `.img` containers. Skipped when
-    /// listing, and left in place: every file in it duplicates one in the folder above.
+    /// TYPs extracted from `.img` files by old versions. Left in place and not listed: each is also
+    /// in the folder above.
     static var legacyExtractedDirectory: URL {
         directory.appendingPathComponent("extracted", isDirectory: true)
     }
 
     // MARK: What is in the library
 
-    /// Every TYP in the library, compiled or source, sorted by name.
-    ///
-    /// - Parameter directory: passed only by tests, to point at a throwaway folder.
+    /// Compiled or source, by name.
+    /// - Parameter directory: for the tests.
     static func contents(in directory: URL = TypLibrary.directory) -> [URL] {
         let found =
-            (try? FileManager.default.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            )) ?? []
+            (try? FileTools.entries(of: directory, options: .skipsHiddenFiles)) ?? []
         return
             found
             .filter { ["typ", "txt"].contains($0.pathExtension.lowercased()) }
@@ -37,17 +34,14 @@ enum TypLibrary {
 
     // MARK: Writing
 
-    /// True when a file is one kmap may write to, that is, one in the library. Every write
-    /// goes through this: outside sit shipped products, the working copy of kmap's own TYP
-    /// that every build rewrites from the embedded asset, and the asset itself.
+    /// Whether the file is in the library. Every write goes through this: outside are the products
+    /// of others, and the TYP of kmap, which every build rewrites.
     static func mayWrite(to url: URL, library: URL = TypLibrary.directory) -> Bool {
         url.standardizedFileURL.deletingLastPathComponent().path
             == library.standardizedFileURL.path
     }
 
-    /// Writes edited TYP source back over a library file.
-    ///
-    /// - Throws: `ImportError.failed` for any destination outside the library.
+    /// - Throws: `ImportError.failed` outside the library.
     static func save(
         _ text: String,
         to url: URL,
@@ -71,11 +65,9 @@ enum TypLibrary {
         }
     }
 
-    /// Puts TYP source into the library under a free name, and returns where it landed.
-    /// Makes editable a style that cannot be edited where it lies, such as the built-in
-    /// working copy, which every build rewrites from the embedded asset.
-    ///
-    /// - Parameter original: the file the text came from, whose encoding it keeps.
+    /// Puts TYP source into the library under a free name, as for a built-in style, which every
+    /// build rewrites. Returns the place.
+    /// - Parameter original: the file the text came from, whose encoding is kept.
     @discardableResult
     static func adopt(
         source text: String,
@@ -103,8 +95,8 @@ enum TypLibrary {
         return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n")
     }
 
-    /// A file kept byte for byte has a byte for each character: one past that, a Cyrillic
-    /// label typed into a Baltic style say, would be written `?` and lost unseen.
+    /// A file kept byte for byte has 1 byte per character: one outside the page, as a Cyrillic
+    /// label in a Baltic style, would become `?`.
     private static func refuseWhatThePageCannotHold(_ text: String, in name: String, byteForByte: Bool) throws {
         guard byteForByte, let lost = text.unicodeScalars.first(where: { $0.value > 0xFF }) else { return }
         throw ImportError.failed(
@@ -114,9 +106,7 @@ enum TypLibrary {
 
     // MARK: Managing what is in it
 
-    /// Removes a style from the library, refusing anything outside it. Takes with it the
-    /// untouched original kept beside a decompiled import and any recovered sheet, both
-    /// of which exist only to serve this entry.
+    /// With its kept original and its sheet. Refuses a file outside the library.
     static func delete(_ url: URL, library: URL = TypLibrary.directory) throws {
         guard mayWrite(to: url, library: library) else {
             throw ImportError.failed("\(Paths.display(url)) is not in kmap's TYP library")
@@ -132,9 +122,8 @@ enum TypLibrary {
         carryImport(of: url, to: nil, library: library)
     }
 
-    /// Gives a style a different name, keeping its extension, and returns where it landed.
-    /// The id is made from the name, so renaming changes it and a style that was the
-    /// default stops being found by it.
+    /// Keeps the extension and returns the new place. The id comes from the name, so a renamed
+    /// default style is not the default any more.
     @discardableResult
     static func rename(
         _ url: URL,
@@ -155,7 +144,7 @@ enum TypLibrary {
         } catch {
             throw ImportError.failed(error.localizedDescription)
         }
-        // The kept original follows its source, so the pair stays a pair.
+        // The kept original goes along.
         let originals = originalsDirectory(in: library)
         if let was = original(of: url, library: library) {
             let now = originals.appendingPathComponent(
@@ -164,7 +153,7 @@ enum TypLibrary {
             FileTools.removeIfPresent(now)
             try? FileTools.move(was, to: now)
         }
-        // The recovered sheet follows its source as well.
+        // So does the recovered sheet.
         if let kept = sheet(of: url, library: library) {
             let now = sheetsDirectory(in: library).appendingPathComponent(
                 destination.deletingPathExtension().lastPathComponent + ".txt"
@@ -176,9 +165,8 @@ enum TypLibrary {
         return destination
     }
 
-    /// Starts a style from nothing. Empty of sections on purpose: a type with no section
-    /// is left to the device, and every code the style does not cover is listed on the
-    /// coverage screen.
+    /// Without sections: the device draws what the style does not cover, which the coverage screen
+    /// lists.
     @discardableResult
     static func create(
         named name: String,
@@ -224,7 +212,7 @@ enum TypLibrary {
         FileTools.isDirectoryItself(url)
     }
 
-    /// A second copy of an entry, under a dated name, with its original copied along.
+    /// Under a dated name, with a copy of its original.
     @discardableResult
     static func duplicate(
         _ url: URL,
@@ -241,8 +229,7 @@ enum TypLibrary {
         } catch {
             throw ImportError.failed(error.localizedDescription)
         }
-        // The pair stays a pair: a copy with no original of its own could not be
-        // restored, and would read as never imported.
+        // Without an original the copy could not be restored.
         if let kept = original(of: url, library: library) {
             let beside = originalsDirectory(in: library).appendingPathComponent(
                 destination.deletingPathExtension().lastPathComponent + ".typ"

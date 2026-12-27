@@ -34,9 +34,10 @@ final class TileCompileTests: XCTestCase {
             ],
             nodeCap: 1_000_000
         )
-        let (tileDir, argsFile) = try CompileStage(context: build, relief: Relief(build.recipe)).writeTileArgs(tiles)
+        let (tileDir, argsFile) = try CompileStage(context: build, relief: Relief(build)).writeTileArgs(tiles)
         try await TileCompile(
             context: build,
+            relief: Relief(build),
             launcher: launcher,
             tiles: tiles,
             outputDir: tileDir,
@@ -48,7 +49,7 @@ final class TileCompileTests: XCTestCase {
     }
 
     #if !os(Windows)
-    /// mkgmap may say so and exit 0.
+    /// mkgmap may report it and exit with 0.
     func testAnOverflowFailsWithTheTilesItNames() async throws {
         for end in ["exit 0", "exit 1"] {
             do {
@@ -71,14 +72,25 @@ final class TileCompileTests: XCTestCase {
         }
     }
 
-    func testCellsWithNoElevationAreCounted() async throws {
-        let build = try await compile("echo 'HGTReader: N45E006 not found'; echo 'HGTReader: N45E007 not found'")
+    /// N00E000 is of the map.
+    func testCellsBeyondTheMapWithNoElevationAreCounted() async throws {
+        let cells = ["N45E006", "N45E007", "N00E000"].map { "echo 'HGTReader: \($0) not found'" }
+        let build = try await compile(cells.joined(separator: "; "))
         let words = tn(
             "%d elevation cell(s) beyond the region's outline have no data —"
                 + " the relief there reads as sea level, and so does the map",
             2
         )
         XCTAssertTrue(build.log.snapshot().contains { $0.text == words })
+    }
+
+    /// The fetch had no coastline data: N00E000 of the map may be sea, and mkgmap has that data.
+    func testLandOfTheMapWithNoElevationIsNamed() async throws {
+        for (said, told) in [("N00E000", 1), ("N45E006", 0)] {
+            let build = try await compile("echo 'HGTReader: \(said) not found'", unsure: [DegreeCell(lat: 0, lon: 0)])
+            let words = UnreachedCells.unpublished(["N00E000"])
+            XCTAssertEqual(build.log.snapshot().filter { $0.severity == .warn && $0.text == words }.count, told, said)
+        }
     }
 
     /// The JVM writes its recording on exit.
@@ -119,11 +131,14 @@ final class TileCompileTests: XCTestCase {
     private func compile(
         _ lines: String,
         java: Int = 21,
+        unsure: Set<DegreeCell> = [],
         warm: (StandInMkgmap) -> WarmStartPlan = { _ in WarmStartPlan() }
     ) async throws -> BuildContext {
         let tools = try scratchFolder(), mkgmap = try StandInMkgmap(in: tools, java: java)
         try mkgmap.on(.compile, lines)
         let build = PipelineFixture.context(workRoot: try scratchFolder()) {
+            let box = BBox(minLon: 0.2, minLat: 0.2, maxLon: 0.8, maxLat: 0.8)
+            $0.region = Region(id: "test/here", name: "Here", parentID: nil, pbfURL: nil, bbox: box, boxes: [box])
             $0.familyID = 6300
             $0.heapGB = 3
         }
@@ -139,9 +154,12 @@ final class TileCompileTests: XCTestCase {
             },
             nodeCap: 500_000
         )
-        let (folder, arguments) = try CompileStage(context: build, relief: Relief(build.recipe)).writeTileArgs(tiles)
+        let relief = Relief(build)
+        relief.unsure.withLock { $0 = unsure }
+        let (folder, arguments) = try CompileStage(context: build, relief: relief).writeTileArgs(tiles)
         try await TileCompile(
             context: build,
+            relief: relief,
             launcher: mkgmap.launcher,
             tiles: tiles,
             outputDir: folder,

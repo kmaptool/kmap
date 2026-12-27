@@ -79,11 +79,17 @@ class BlockTestCase: PBFTestCase {
         return w.bytes
     }
 
-    func decode(_ bytes: [UInt8]) -> RewriteBlock {
+    func decode(_ bytes: [UInt8]) -> RewriteBlock { try! decodeChecked(bytes) }
+
+    func decodeChecked(_ bytes: [UInt8]) throws -> RewriteBlock {
         var storage = bytes
-        return try! storage.withUnsafeMutableBytes { raw in
+        return try storage.withUnsafeMutableBytes { raw in
             var buffers = DecodeBuffers()
-            return try RewriteBlock(UnsafeRawBufferPointer(raw), buffers: &buffers, labels: LabelRules())
+            return try RewriteBlock(
+                UnsafeRawBufferPointer(raw),
+                buffers: &buffers,
+                for: BlockRebuilder(tables: RewriteTables(), labels: LabelRules())
+            )
         }
     }
 }

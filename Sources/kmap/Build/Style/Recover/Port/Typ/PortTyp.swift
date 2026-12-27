@@ -10,9 +10,6 @@ enum PortTyp {
         unstyled: [MapElementKind: Set<Int>] = [:],
         twinsAs: [(ours: Int, meaning: String, as: Int)] = []
     ) -> String {
-        let markedEnds = ported.contains {
-            $0.kind == .point && $0.ours == FerrataEndPass.code && theirs.section(.point, $0.theirs) != nil
-        }
         var out = header(
             familyID: familyID,
             productID: productID,
@@ -52,7 +49,6 @@ enum PortTyp {
                 drawOrder.append((port.ours, level + 3))
             }
         }
-        if !markedEnds { out += ferrataEndSquare(cyrillic: !TypSource.keptByteForByte(codePage: codePage)) }
         if !drawOrder.isEmpty {
             out.append("[_drawOrder]")
             for entry in drawOrder.sorted(by: { ($0.level, $0.code) < ($1.level, $1.code) }) {
@@ -187,21 +183,6 @@ enum PortTyp {
         {
             out.insert(String(format: "SubType=0x%02x", subtype), at: at + 1)
         }
-        return out
-    }
-
-    /// The square of the reference TYP, so the place can be tapped.
-    private static func ferrataEndSquare(cyrillic: Bool) -> [String] {
-        let square = [
-            "aaaaaaaaa", "abbbbbbba", "abbbbbbba", "abbaaabba", "abbaaabba", "abbaaabba",
-            "abbbbbbba", "abbbbbbba", "aaaaaaaaa"
-        ].map { "\"" + $0 + "\"" }
-        let code = FerrataEndPass.code
-        var out = ["[_point]", String(format: "Type=0x%02x", code >> 8), String(format: "SubType=0x%02x", code & 0xff)]
-        out += ["DayXpm=\"9 9 2 1\"", "\"a c #F8FCF8\"", "\"b c #6E6A66\""] + square
-        out.append("String=0x00,Via ferrata")
-        if cyrillic { out.append("String=0x19,Виа феррата") }
-        out += ["[end]", ""]
         return out
     }
 }

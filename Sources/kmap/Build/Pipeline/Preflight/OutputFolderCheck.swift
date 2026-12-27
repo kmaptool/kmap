@@ -8,7 +8,7 @@ struct OutputFolderCheck {
     private var standing: URL {
         var at = folder.standardizedFileURL
         // Counted, as the root of an absent drive has no end above it.
-        for _ in at.pathComponents where FileTools.type(of: at) == nil { at = at.deletingLastPathComponent() }
+        for _ in at.pathComponents where !FileTools.isTaken(at) { at = at.deletingLastPathComponent() }
         return at
     }
 

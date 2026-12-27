@@ -102,16 +102,12 @@ struct RecipeSummaryPanel {
 
     private func summarizeElevation(into column: inout SummaryColumn, ctx: AppContext) {
         let theme = column.theme
-        let unknown = recipe.unknownElevationSources
-        guard unknown.isEmpty else {
-            column.line(
-                BuildError.unknownElevationSource(unknown.joined(separator: ", ")).localizedDescription,
-                tone: theme.warn
-            )
+        if let error = recipe.elevationSourceError {
+            column.line(error.localizedDescription, tone: theme.warn)
             return
         }
         // The old figure is of the old source.
-        if cost.isRunning || cost.estimates.isEmpty {
+        if !cost.hasAnswered {
             column.line(
                 t("%@ working out what this costs to fetch", String(Widgets.spinner(ctx.frame))),
                 tone: theme.faint
@@ -119,7 +115,7 @@ struct RecipeSummaryPanel {
         }
         let costs = cost.isRunning ? [] : cost.estimates
         if let first = costs.first {
-            let cached = costs.map(\.cached).max() ?? 0
+            let cached = costs.last?.held ?? 0
             column.line(
                 tn("elevation: %d cell(s) after the outline trim", first.cells)
                     + (cached > 0 ? "  ·  " + t("%d already in the cache", cached) : ""),
@@ -131,13 +127,13 @@ struct RecipeSummaryPanel {
         }
         let fetching = costs.filter { ($0.bytes ?? 0) > 0 }
         if fetching.count > 1 {
-            let total = fetching.reduce(Int64(0)) { $0 + ($1.bytes ?? 0) }
+            let total = ElevationEstimate.total(of: costs)
             column.line(
-                t("%@ to download in all", Fmt.bytes(total)),
-                tone: total > Self.largeDownload ? theme.warn : theme.faint
+                t("%@ to download in all", Fmt.bytes(total.bytes) + (total.isWhole ? "" : "+")),
+                tone: total.bytes > Self.largeDownload ? theme.warn : theme.faint
             )
         }
-        let tiles = regions.reduce(0) { $0 + $1.demTileCount }
+        let tiles = costs.first?.cells ?? 0
         if recipe.contours && recipe.contourInterval <= Self.fineInterval && tiles > Self.manyTiles {
             column.line(
                 t("a %d m interval over this many tiles makes a large map and a long build", recipe.contourInterval),
@@ -147,7 +143,7 @@ struct RecipeSummaryPanel {
     }
 
     /// What it fetches, how much, and how sure the figure is.
-    private func costLine(_ cost: ElevationCost.Estimate) -> String {
+    private func costLine(_ cost: ElevationEstimate) -> String {
         var said = cost.source + "  ·  "
         if cost.wanted == 0 {
             return said + t("nothing to fetch — cached or already covered")

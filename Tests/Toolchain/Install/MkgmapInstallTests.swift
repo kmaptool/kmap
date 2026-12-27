@@ -17,8 +17,9 @@ final class MkgmapInstallTests: InstallTestCase {
         Paths.ensure(MkgmapRelease.folder)
         try FileTools.write("old", to: MkgmapRelease.jar)
         try FileTools.write("patched", to: MkgmapPatch.jar)
+        try FileTools.write("mine", to: MkgmapRelease.folder.appendingPathComponent("mine.txt"))
         try await MkgmapInstall(context: context(), release: release()).run()
-        XCTAssertEqual(try names(in: MkgmapRelease.folder), ["lib", "mkgmap-patched.jar", "mkgmap.jar"])
+        XCTAssertEqual(try names(in: MkgmapRelease.folder), ["lib", "mine.txt", "mkgmap-patched.jar", "mkgmap.jar"])
         XCTAssertEqual(try text(MkgmapRelease.jar), "new")
         XCTAssertEqual(try text(MkgmapPatch.jar), "patched")
         XCTAssertEqual(try names(in: Paths.tools), ["mkgmap"], "nothing is left beside it")
@@ -38,8 +39,27 @@ final class MkgmapInstallTests: InstallTestCase {
         let source = MkgmapRelease.folder.appendingPathComponent("mkgmap-r4924-src.zip")
         Paths.ensure(MkgmapRelease.folder)
         try FileTools.write("source", to: source)
+        try FileTools.write("old", to: MkgmapRelease.folder.appendingPathComponent("mkgmap-r4919-src.zip"))
+        try FileTools.write("mine", to: MkgmapRelease.folder.appendingPathComponent("mkgmap-r4919-src.zip.txt"))
         try await MkgmapInstall(context: context(), release: release()).run()
         XCTAssertEqual(try text(source), "source")
+        XCTAssertEqual(
+            try names(in: MkgmapRelease.folder),
+            ["lib", "mkgmap-r4919-src.zip.txt", "mkgmap-r4924-src.zip", "mkgmap.jar"]
+        )
+    }
+
+    /// Nothing of it is read or copied.
+    func testAPersonsFolderBehindALinkIsUsedAsItIs() async throws {
+        let own = folder.appendingPathComponent("own"), locked = own.appendingPathComponent("locked.txt")
+        Paths.ensure(own)
+        Paths.ensure(Paths.tools)
+        try FileTools.write("mine", to: locked)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        try FileManager.default.createSymbolicLink(at: MkgmapRelease.folder, withDestinationURL: own)
+        try await MkgmapInstall(context: context(), release: release()).run()
+        XCTAssertFalse(FileTools.isDirectoryItself(MkgmapRelease.folder), "the link stays")
+        XCTAssertEqual(try names(in: own), ["lib", "locked.txt", "mkgmap.jar"])
     }
 
     func testAStoppedRunnerUnpacksNothing() async throws {

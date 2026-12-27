@@ -25,6 +25,26 @@ final class AreaLookupTests: XCTestCase {
         XCTAssertEqual(lookup.areas(at: MapPoint(lat: deep, lon: Self.side + deep)).sorted, [1])
     }
 
+    func testAPointBeyondTheMapIsOnTheSidesPastTheBand() {
+        let lookup = AreaLookup(areas: twoAreas, shapeOverlap: 100), side = Self.side
+        func sides(_ lat: Int32, _ lon: Int32) -> MapSides { lookup.sides(of: MapPoint(lat: lat, lon: lon)) }
+        XCTAssertEqual(sides(side / 2, side), [])
+        XCTAssertEqual(sides(-100, -100), [], "in the band")
+        XCTAssertEqual(sides(-101, -101), [.south, .west])
+        XCTAssertEqual(sides(side + 99, side * 2 + 99), [])
+        XCTAssertEqual(sides(side + 100, side * 2 + 100), [.north, .east])
+        XCTAssertEqual(sides(0, MapUnits.halfCircle), .east)
+        XCTAssertEqual(sides(0, -MapUnits.halfCircle), .east, "the same place")
+        XCTAssertEqual(sides(0, side * 2 - MapUnits.halfCircle), .west)
+    }
+
+    func testSidesGoOnAcrossTheSeam() {
+        let half = MapUnits.halfCircle
+        let lookup = AreaLookup(areas: [TileArea(minLat: 0, minLon: half - 4096, maxLat: 2048, maxLon: half)])
+        XCTAssertEqual(lookup.sides(of: MapPoint(lat: 0, lon: 5000 - half)), .east)
+        XCTAssertEqual(lookup.sides(of: MapPoint(lat: 0, lon: half - 9000)), .west)
+    }
+
     func testAPointOnASharedEdgeBelongsToBothNeighbours() {
         let lookup = AreaLookup(areas: twoAreas)
         XCTAssertEqual(lookup.areas(at: MapPoint(lat: Self.side / 2, lon: Self.side)).sorted, [0, 1])

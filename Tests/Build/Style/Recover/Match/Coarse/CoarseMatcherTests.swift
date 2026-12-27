@@ -40,4 +40,65 @@ final class CoarseMatcherTests: MatchTestCase {
         await CoarseMatcher.match(dump, index: index, answered: answered, into: &again)
         XCTAssertEqual(again.codes["P900"]?.resolutions[22], 1)
     }
+
+    func testARingOfTwoMeaningsTellsNeitherZoomedOut() async throws {
+        let nodes: [Int64] = [1, 3, 5, 305, 303, 301]
+        let ring = nodes + [1]
+        var dump = ElementDump()
+        dump.cells = ring.map { GarminGrid.onLattice(cell($0), shift: 2) }
+        dump.elements = [DumpedElement(kind: .area, type: 0x32, from: 0, count: Int32(ring.count))]
+        dump.resolutions = [22]
+        for (meaning, sources) in [("wood", nil), ("water", 1)] as [(String, Int?)] {
+            let index = try ground(
+                nodes: nodes.sorted(),
+                ways: [(10, ring, [("natural", "water")])],
+                relations: [
+                    PBFRelation(
+                        id: 100,
+                        members: [.init(kind: 1, ref: 10, role: "outer")],
+                        tags: [("type", "multipolygon"), ("natural", meaning)]
+                    )
+                ]
+            )
+            var evidence = Evidence()
+            await CoarseMatcher.match(dump, index: index, into: &evidence)
+            XCTAssertEqual(evidence.codes["A32"]?.sources.count, sources, meaning)
+        }
+    }
+
+    func testAWoodCutAroundAGladeIsNotTheGladeZoomedOut() async throws {
+        let glade: [Int64] = [505, 507, 509, 709, 809, 807, 805, 705, 505]
+        let piece: [Int64] = [505, 507, 509, 709, 809, 807, 811, 311, 303, 505]
+        let index = try ground(
+            nodes: Set(glade + piece).sorted(),
+            ways: [(10, glade, [("natural", "grassland")])]
+        )
+        for (ring, sources) in [(glade, 1), (piece, nil)] as [([Int64], Int?)] {
+            var dump = ElementDump()
+            dump.cells = ring.map { GarminGrid.onLattice(cell($0), shift: 2) }
+            dump.elements = [DumpedElement(kind: .area, type: 0x50, from: 0, count: Int32(ring.count))]
+            dump.resolutions = [22]
+            var evidence = Evidence()
+            await CoarseMatcher.match(dump, index: index, into: &evidence)
+            XCTAssertEqual(evidence.codes["A50"]?.sources.count, sources)
+            XCTAssertEqual(
+                evidence.codes["A50"]?.sightings[10]?.extent,
+                sources.map { _ in GarminGrid.area(of: dump.cells) }
+            )
+        }
+    }
+
+    func testARiverIsNotTheWaterAroundIt() async throws {
+        let line: [Int64] = [1, 3, 5, 305, 303, 301], ring = line + [1]
+        for (kind, sources) in [(ElementKind.area, nil), (.line, 1)] as [(ElementKind, Int?)] {
+            let index = try ground(nodes: line.sorted(), ways: [(10, line, [("waterway", "river")])])
+            var dump = ElementDump()
+            dump.cells = ring.map { GarminGrid.onLattice(cell($0), shift: 2) }
+            dump.elements = [DumpedElement(kind: kind, type: 0x41, from: 0, count: Int32(ring.count))]
+            dump.resolutions = [22]
+            var evidence = Evidence()
+            await CoarseMatcher.match(dump, index: index, into: &evidence)
+            XCTAssertEqual(evidence.codes[Evidence.key(kind, 0x41)]?.sources.count, sources)
+        }
+    }
 }

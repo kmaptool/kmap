@@ -1,37 +1,8 @@
 import Foundation
 
-/// Water of an extract as rings, in 3 passes: multipolygons, ways, nodes. Relations come last in a
+/// Reads the water of an extract in 3 passes: relations, ways, nodes. Relations come last in a
 /// file, so the ways of a lake are not known before a pass over them.
-enum WaterScan {
-    static func bodies(
-        in url: URL,
-        shouldStop: @escaping () -> Bool = { false },
-        progress: ProgressReport = .silent
-    ) throws -> WaterBodies {
-        let course = Self.course
-        let lakes = try readMultipolygons(
-            in: url,
-            shouldStop: shouldStop,
-            progress: progress.part(.relations, of: course)
-        )
-        let ways = try readWays(
-            in: url,
-            members: lakes.memberIDs,
-            shouldStop: shouldStop,
-            progress: progress.part(.ways, of: course)
-        )
-        let wanted = IDSort.unique(of: [ways.refs])
-        guard !wanted.isEmpty else {
-            progress(1)
-            return WaterBodies()
-        }
-        let reader = PBFReader(url: url, shouldStop: shouldStop, progress: progress.part(.nodes, of: course))
-        let places = try NodePlacesReader(reader: reader).places(of: wanted)
-        let bodies = assemble(lakes, ways, places)
-        progress(1)
-        return bodies
-    }
-
+struct WaterScan {
     private enum Step: Hashable, Sendable {
         case relations, ways, nodes, rings
     }
@@ -41,172 +12,82 @@ enum WaterScan {
         (.relations, 8.7), (.ways, 5.8), (.nodes, 2.7), (.rings, 1.0)
     ])
 
-    // MARK: Multipolygons
+    let url: URL
+    var shouldStop: () -> Bool = { false }
+    var progress = ProgressReport.silent
 
-    struct Multipolygons {
-        /// By relation. An island is an inner ring.
-        var members: [[(way: Int64, island: Bool)]] = []
-        /// The ways of all the relations, sorted.
-        var memberIDs: [Int64] = []
-    }
-
-    private static func readMultipolygons(
-        in url: URL,
-        shouldStop: @escaping () -> Bool,
-        progress: ProgressReport
-    ) throws -> Multipolygons {
-        var found = Multipolygons()
-        var reader = PBFReader(url: url, shouldStop: shouldStop)
-        reader.progress = progress
-        try reader.readInOrder(make: { Relations() }) { part in
-            found.members.append(contentsOf: part.members)
-            part.members.removeAll(keepingCapacity: true)
+    func bodies() throws -> WaterBodies {
+        var relations = WaterRelations()
+        try reader(.relations).readInOrder(make: { WaterRelations() }) { part in
+            relations.relations.append(contentsOf: part.relations)
+            part.relations.removeAll(keepingCapacity: true)
         }
-        found.memberIDs = IDSort.unique(of: [found.members.flatMap { $0.map(\.way) }])
-        return found
-    }
-
-    private struct Relations: OSMSink {
-        let wantedParts: OSMParts = .relations
-        var members: [[(way: Int64, island: Bool)]] = []
-
-        mutating func relation(
-            id: Int64,
-            memberKinds: ArraySlice<Int32>,
-            memberIDs: ArraySlice<Int64>,
-            memberRoles: ArraySlice<Int32>,
-            keys: ArraySlice<Int32>,
-            values: ArraySlice<Int32>,
-            block: OSMBlock
-        ) {
-            var isMultipolygon = false, isWater = false
-            for (key, value) in zip(keys, values) {
-                let word = block.text(Int(key))
-                if word == "type" {
-                    isMultipolygon = block.text(Int(value)) == "multipolygon"
-                } else if WaterBodies.isWater(key: word, value: block.text(Int(value))) {
-                    isWater = true
-                }
-            }
-            guard isMultipolygon, isWater else { return }
-            var ways: [(way: Int64, island: Bool)] = []
-            for ((kind, member), role) in zip(zip(memberKinds, memberIDs), memberRoles)
-            where kind == wayKind {
-                ways.append((member, block.text(Int(role)) == "inner"))
-            }
-            if !ways.isEmpty { members.append(ways) }
+        let members = relations.ways
+        var ways = WaterWays(members: [])
+        try reader(.ways).readInOrder(make: { WaterWays(members: members) }) { part in
+            ways.absorb(part)
+            part = WaterWays(members: members)
         }
-
-        /// As in `OSMMemberKind`.
-        private let wayKind: Int32 = 1
-    }
-
-    // MARK: Ways
-
-    struct Ways {
-        var ids: [Int64] = []
-        /// Water by its own tags, not only a member.
-        var standalone: [Bool] = []
-        var starts: [Int32] = [0]
-        var refs: [Int64] = []
-    }
-
-    private static func readWays(
-        in url: URL,
-        members: [Int64],
-        shouldStop: @escaping () -> Bool,
-        progress: ProgressReport
-    ) throws -> Ways {
-        var found = Ways()
-        var reader = PBFReader(url: url, shouldStop: shouldStop)
-        reader.progress = progress
-        try reader.readInOrder(make: { WaySink(members: members) }) { part in
-            found.ids.append(contentsOf: part.found.ids)
-            found.standalone.append(contentsOf: part.found.standalone)
-            let base = Int32(found.refs.count)
-            found.refs.append(contentsOf: part.found.refs)
-            for start in part.found.starts.dropFirst() { found.starts.append(base + start) }
-            part.found = Ways()
+        guard !ways.refs.isEmpty else {
+            progress(1)
+            return WaterBodies()
         }
-        return found
+        let places = try NodePlacesReader(reader: reader(.nodes)).places(of: IDSort.unique(of: [ways.refs]))
+        let bodies = bodies(of: relations, ways, at: places)
+        progress(1)
+        return bodies
     }
 
-    private struct WaySink: OSMSink {
-        let wantedParts: OSMParts = .ways
-        /// Sorted.
-        let members: [Int64]
-        var found = Ways()
-
-        mutating func way(
-            id: Int64,
-            refs list: ArraySlice<Int64>,
-            keys: ArraySlice<Int32>,
-            values: ArraySlice<Int32>,
-            block: OSMBlock
-        ) {
-            var water = false
-            if list.count >= WaterBodies.fewestRingPoints, list.first == list.last {
-                for (key, value) in zip(keys, values)
-                where WaterBodies.isWater(key: block.text(Int(key)), value: block.text(Int(value))) {
-                    water = true
-                    break
-                }
-            }
-            guard water || isMember(id) else { return }
-            found.ids.append(id)
-            found.standalone.append(water)
-            found.refs.append(contentsOf: list)
-            found.starts.append(Int32(found.refs.count))
-        }
-
-        private func isMember(_ id: Int64) -> Bool {
-            var low = 0, high = members.count
-            while low < high {
-                let middle = (low + high) / 2
-                if members[middle] < id { low = middle + 1 } else { high = middle }
-            }
-            return low < members.count && members[low] == id
-        }
+    private func reader(_ step: Step) -> PBFReader {
+        PBFReader(url: url, shouldStop: shouldStop, progress: progress.part(step, of: Self.course))
     }
 
-    // MARK: Joining the passes
-
-    private static func assemble(
-        _ lakes: Multipolygons,
-        _ ways: Ways,
-        _ places: NodePlaces
-    ) -> WaterBodies {
+    private func bodies(of relations: WaterRelations, _ ways: WaterWays, at places: NodePlaces) -> WaterBodies {
         var bodies = WaterBodies()
-        func ring(of chain: some Sequence<Int64>, island: Bool, standalone: Bool, group: Int32 = -1) -> WaterBodies.Ring
-        {
+        func ring(_ nodes: some Sequence<Int64>, _ part: WaterRingPart) -> WaterRing {
             var points: [Float] = []
-            for id in chain {
-                guard let place = places.place(of: id) else { continue }
+            for place in nodes.lazy.compactMap(places.place) {
                 points.append(Float(place.lat))
                 points.append(Float(place.lon))
             }
-            return WaterBodies.Ring(points: points, island: island, standalone: standalone, group: group)
+            return WaterRing(points: points, part: part)
         }
-
+        var numbers: [Int64: Int] = [:]
+        for (way, id) in ways.ids.enumerated() { numbers[id] = way }
+        var filled = Set<Int>()
+        for (id, members) in relations.relations {
+            func rings(ofIslands isIsland: Bool) -> RingAssembly {
+                RingAssembly(
+                    joining: members.filter { $0.isIsland == isIsland }
+                        .compactMap { numbers[$0.way].map(ways.nodes) }
+                )
+            }
+            let islands = rings(ofIslands: true), cut = islands.open.map { $0 + $0.prefix(1) }
+            let nesting = WaterNesting(
+                rings: rings(ofIslands: false).closed,
+                islands: islands.closed + cut
+            ) { ring($0, .shore(id)) }
+            for shore in nesting.shores { bodies.add(ring(shore, .shore(id))) }
+            for island in islands.closed + nesting.unnamed { bodies.add(ring(island, .island(id))) }
+            for island in cut { bodies.add(ring(island, .cutIsland(id))) }
+            filled.formUnion(ponds(among: members.compactMap { numbers[$0.way] }, of: ways, in: nesting.shores))
+        }
         // A shore with water tags of its own is not filled again: that would flood the islands.
-        let shores = Set(lakes.members.joined().filter { !$0.island }.map(\.way))
-        var chainOf: [Int64: Range<Int>] = [:]
-        for (at, id) in ways.ids.enumerated() {
-            let range = Int(ways.starts[at])..<Int(ways.starts[at + 1])
-            chainOf[id] = range
-            if ways.standalone[at], !shores.contains(id) {
-                bodies.add(ring(of: ways.refs[range], island: false, standalone: true))
-            }
-        }
-        for (group, relation) in lakes.members.enumerated() {
-            for island in [false, true] {
-                let pieces = relation.filter { $0.island == island }
-                    .compactMap { chainOf[$0.way].map { Array(ways.refs[$0]) } }
-                for chain in WaterBodies.closedChains(of: pieces) {
-                    bodies.add(ring(of: chain, island: island, standalone: false, group: Int32(group)))
-                }
-            }
+        for way in ways.isPond.indices where ways.isPond[way] && !filled.contains(way) {
+            bodies.add(ring(ways.nodes(of: way), .pond))
         }
         return bodies
+    }
+
+    /// The ways that are water by their own tags and make a shore alone.
+    private func ponds(among members: [Int], of ways: WaterWays, in shores: [[Int64]]) -> [Int] {
+        let ponds = members.filter { ways.isPond[$0] }
+        guard !ponds.isEmpty else { return [] }
+        let shores = Set(shores)
+        return ponds.filter {
+            let nodes = ways.nodes(of: $0)
+            // Of 2 ways round the same water the assembly keeps 1.
+            return shores.contains(nodes) || shores.contains(nodes.reversed())
+        }
     }
 }

@@ -3,33 +3,40 @@ import Foundation
 /// Their look on kmap's numbers, from the neutral rules where given: the last build's rules lack
 /// what it hid.
 struct RecoveredLook {
-    let typ: TypBinary?
-    let log: Log
-    let rulesDirectory: URL?
+    /// Nil where the map has no TYP.
+    let theirs: TypSource?
+    private let log: Log
+    private let rules: RuleSetIndex?
 
-    func write(into report: inout RecoveryReport) {
-        guard let typ else {
-            log.append("the map carries no TYP — there is no look to recover")
-            return
-        }
-        let theirs = TypSource.parse(TypDecompiler.source(typ))
-        guard
-            let rules = RuleSetIndex.read(
-                styleDirectory: rulesDirectory ?? StyleFolders.base
-            )
-        else {
-            log.warn("kmap's own rules are not materialized yet — build once, then recover")
-            return
-        }
-        var zooms: [String: [Int: Int]] = [:]
-        for (key, outcome) in report.outcomes { zooms[key] = outcome.resolutions }
-        let ported = PortMapping(
+    init(typ: TypBinary?, log: Log, rulesDirectory: URL?) {
+        theirs = typ.map { TypSource.parse(TypDecompiler.source($0)) }
+        rules = RuleSetIndex.read(styleDirectory: rulesDirectory ?? StyleFolders.base)
+        self.log = log
+    }
+
+    /// - Parameter zooms: how often each of their codes was seen at each.
+    func mapping(_ report: RecoveryReport, zooms: [String: [Int: Int]]) -> PortMapping? {
+        guard let theirs, let rules else { return nil }
+        return PortMapping(
             codesByTag: report.codesByTag,
+            theirExtents: report.extentByTag,
             rules: rules,
             theirZooms: zooms,
             theirTyp: theirs,
-            theirAreas: report.areaByTag
-        ).ported()
+            byNumbers: report.byNumbers,
+            ground: report.ground
+        )
+    }
+
+    func write(_ ported: [PortedCode], into report: inout RecoveryReport) {
+        guard let theirs else {
+            log.append("the map carries no TYP — there is no look to recover")
+            return
+        }
+        guard let rules else {
+            log.warn("kmap's own rules are not materialized yet — build once, then recover")
+            return
+        }
         report.codePage = theirs.codePage
         report.style = PortTyp.typ(
             from: theirs,

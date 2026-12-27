@@ -6,13 +6,12 @@ final class BuildPipeline: Sendable {
     private let state = Locked(BuildPipelineState())
 
     init(recipe: BuildRecipe, settings: SettingsStore, toolchain: Toolchain, showing: LogSeverity = .info) {
-        Paths.ensure(Paths.logs)
-        let logFile = Paths.logs.appendingPathComponent("\(recipe.areaSlug)-\(Int(Date().timeIntervalSince1970)).log")
+        let name = "\(recipe.areaSlug)-\(Int(Date().timeIntervalSince1970))"
         context = BuildContext(
             recipe: recipe,
             settings: settings,
             toolchain: toolchain,
-            log: Log(mirrorTo: logFile, showing: showing)
+            log: Log(mirrorTo: LogFile.new(name, in: Paths.logs), showing: showing)
         )
     }
 

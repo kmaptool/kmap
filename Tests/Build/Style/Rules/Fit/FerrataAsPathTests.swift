@@ -46,6 +46,8 @@ final class FerrataAsPathTests: RuleTestCase {
         for text in [
             "highway=via_ferrata & kmap:own_twin!=yes [0x0e road_class=0 continue]\n"
                 + "highway=via_ferrata [0x37 resolution 22]  # kmap: was 0x2b",
+            "highway=via_ferrata & kmap:own_twin!=yes [0x0e road_class=0 continue]\n"
+                + "highway=via_ferrata [0x37 resolution 22]  # kmap: by the sheet",
             "highway=via_ferrata [0x37 resolution 22]"
         ] { XCTAssertEqual(try fitted(FerrataAsPath(), text), text) }
     }

@@ -3,7 +3,7 @@ import Foundation
 struct BurnPeaksAnswer {
     private static let rejectedNameWidth = 22
 
-    let report: BurnPeaks.Report
+    let report: BurnPeaksReport
 
     func give(quiet: Bool) {
         let gains = report.gains.sorted()

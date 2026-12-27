@@ -5,7 +5,7 @@ enum PBFHeader {
         try InflatedBlob(blob).withBytes { bytes in
             var block = ProtoReader(bytes)
             while let field = block.nextField() {
-                if field.number == PBFSchema.headerBBox { return box(block.lengthDelimited()) }
+                if field.number == PBFSchema.headerBBox { return box(block.lengthDelimited(wire: field.wire)) }
                 block.skip(wire: field.wire)
             }
             return nil
@@ -25,6 +25,12 @@ enum PBFHeader {
     static func hasLocations(in blob: UnsafeRawBufferPointer) -> Bool {
         let features = (try? features(PBFSchema.headerOptionalFeature, in: blob)) ?? []
         return features.contains(PBFSchema.locationsFeature)
+    }
+
+    /// Whether the objects are in the order of nodes, ways, relations, each by id.
+    static func isSorted(in blob: UnsafeRawBufferPointer) -> Bool {
+        let features = (try? features(PBFSchema.headerOptionalFeature, in: blob)) ?? []
+        return features.contains(PBFSchema.sortedFeature)
     }
 
     /// A corner of 0 is written too: mkgmap refuses a box without it.
@@ -49,7 +55,7 @@ enum PBFHeader {
             var block = ProtoReader(bytes)
             while let field = block.nextField() {
                 if field.number == number, field.wire == Wire.lengthDelimited {
-                    features.append(String(decoding: block.lengthDelimited(), as: UTF8.self))
+                    features.append(String(decoding: block.lengthDelimited(wire: field.wire), as: UTF8.self))
                 } else {
                     block.skip(wire: field.wire)
                 }
@@ -62,19 +68,19 @@ enum PBFHeader {
         Int64((degrees * PBFSchema.bboxScale).rounded())
     }
 
-    private static func box(_ bytes: UnsafeRawBufferPointer) -> BBox {
+    /// Nil where it is damaged, as for a file without one.
+    private static func box(_ bytes: UnsafeRawBufferPointer) -> BBox? {
         var reader = ProtoReader(bytes)
         var box = BBox(minLon: 0, minLat: 0, maxLon: 0, maxLat: 0)
         while let corner = reader.nextField() {
-            let value = Double(reader.zigzag()) / PBFSchema.bboxScale
             switch corner.number {
-            case PBFSchema.bboxLeft: box.minLon = value
-            case PBFSchema.bboxRight: box.maxLon = value
-            case PBFSchema.bboxTop: box.maxLat = value
-            case PBFSchema.bboxBottom: box.minLat = value
-            default: break
+            case PBFSchema.bboxLeft: box.minLon = Double(reader.zigzag(wire: corner.wire)) / PBFSchema.bboxScale
+            case PBFSchema.bboxRight: box.maxLon = Double(reader.zigzag(wire: corner.wire)) / PBFSchema.bboxScale
+            case PBFSchema.bboxTop: box.maxLat = Double(reader.zigzag(wire: corner.wire)) / PBFSchema.bboxScale
+            case PBFSchema.bboxBottom: box.minLat = Double(reader.zigzag(wire: corner.wire)) / PBFSchema.bboxScale
+            default: reader.skip(wire: corner.wire)
             }
         }
-        return box
+        return reader.isDamaged ? nil : box
     }
 }

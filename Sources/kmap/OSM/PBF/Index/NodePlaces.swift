@@ -21,11 +21,14 @@ struct NodePlaces {
         index = IDIndex(wanted)
     }
 
+    /// Tiles of kmap go past 180 deg.
+    static func isOnEarth(lat: Double, lon: Double) -> Bool { abs(lat) <= 90 && abs(lon) <= 360 }
+
     mutating func take(_ block: BlockNodes) {
         for i in 0..<block.ids.count {
             let id = block.ids[i]
-            // In a file with unsorted ids.
-            if id < lastID {
+            // In a file with unsorted ids. Of a repeated node the last copy counts.
+            if id <= lastID {
                 at = wanted.withUnsafeBufferPointer { IDSearch.lowerBound(of: id, in: $0, within: 0..<$0.count) }
             }
             lastID = id
@@ -33,8 +36,8 @@ struct NodePlaces {
             guard at < wanted.count, wanted[at] == id else { continue }
             lat[at] = block.lat[i]
             lon[at] = block.lon[i]
-            // A road to a node off the earth would be endless. Tiles of kmap go past 180 deg.
-            known[at] = abs(lat[at]) <= 90 && abs(lon[at]) <= 360
+            // A road to a node off the earth would be endless.
+            known[at] = Self.isOnEarth(lat: lat[at], lon: lon[at])
             at += 1
         }
     }

@@ -1,7 +1,7 @@
 import Foundation
 
-/// A named set of build choices, one per device or per kind of map. Chosen at the top of
-/// the build form, which it fills in; a profile is rewritten only from the profile screen.
+/// A named set of build choices, per device or kind of map. It fills in the build form, and is
+/// changed only on the profile screen.
 struct BuildProfile: Codable, Equatable, Identifiable {
     var id: String
     var name: String
@@ -13,18 +13,17 @@ struct BuildProfile: Codable, Equatable, Identifiable {
         self.choices = choices
     }
 
-    /// The name the first profile carries on a fresh install. Not translated: it is stored
-    /// data, and a stored name must not change with the interface language.
+    /// The first profile of a fresh install. Not translated, as it is stored: a name must not
+    /// change with the interface language.
     static let firstName = "Default"
+    static let firstID = "default"
 
-    /// Orders profiles by name: Latin first, then Cyrillic, then everything else. The order
-    /// is fixed by script rather than by locale, so it does not change with the interface
-    /// language.
+    /// Latin names first, then Cyrillic, then the rest. By script, not by locale, so that the order
+    /// does not change with the interface language.
     static func precedes(_ a: BuildProfile, _ b: BuildProfile) -> Bool {
         let left = script(of: a.name), right = script(of: b.name)
         if left != right { return left < right }
-        // Compared in the alphabet's own locale rather than the interface's, so the order
-        // within a script is stable whatever language the screen is in.
+        // In the locale of the alphabet, not of the interface.
         let locale = Locale(identifier: left == 1 ? "ru" : "en")
         let order = a.name.compare(
             b.name,
@@ -36,7 +35,7 @@ struct BuildProfile: Codable, Equatable, Identifiable {
         return a.id < b.id
     }
 
-    /// 0 Latin, 1 Cyrillic, 2 anything else — digits, punctuation, another script.
+    /// 0 for Latin, 1 for Cyrillic, 2 for the rest: digits, signs, other scripts.
     private static func script(of name: String) -> Int {
         guard let first = name.trimmingCharacters(in: .whitespaces).unicodeScalars.first
         else { return 2 }

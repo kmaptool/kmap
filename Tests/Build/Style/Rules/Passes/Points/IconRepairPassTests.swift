@@ -44,7 +44,7 @@ final class IconRepairPassTests: RuleTestCase {
     /// The redirects come after the pass.
     func testTheRedirectsAimAtTheSameIcons() {
         for rule in [
-            "+ amenity=prison [0x661a ", "+ landuse=meadow | landuse=grass [0x55 ", "+ tourism=attraction [0x2c0d ",
+            "+ amenity=prison [0x661a ", "+ landuse=meadow | landuse=grass [0x2a ", "+ tourism=attraction [0x2c0d ",
             "+ tourism=artwork [0x2c0d ", "+ amenity=conference_centre [0x661a ",
             "+ amenity=convention_center [0x661a ",
             "- sport=airport"

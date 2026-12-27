@@ -9,9 +9,9 @@ struct BlobPayload {
         var reader = ProtoReader(blob)
         while let field = reader.nextField() {
             switch field.number {
-            case PBFSchema.blobRaw: raw = reader.lengthDelimited()
-            case PBFSchema.blobRawSize: plainSize = Int(clamping: reader.varint())
-            case PBFSchema.blobDeflated: deflated = reader.lengthDelimited()
+            case PBFSchema.blobRaw: raw = reader.lengthDelimited(wire: field.wire)
+            case PBFSchema.blobRawSize: plainSize = Int(clamping: reader.varint(wire: field.wire))
+            case PBFSchema.blobDeflated: deflated = reader.lengthDelimited(wire: field.wire)
             case PBFSchema.blobLzma: throw PBFError.unsupportedCompression("lzma")
             case PBFSchema.blobBzip2: throw PBFError.unsupportedCompression("bzip2")
             case PBFSchema.blobLz4: throw PBFError.unsupportedCompression("lz4")
@@ -19,6 +19,7 @@ struct BlobPayload {
             default: reader.skip(wire: field.wire)
             }
         }
+        if reader.isDamaged { throw PBFError.truncated("a blob") }
     }
 
     /// Returns the number of bytes.

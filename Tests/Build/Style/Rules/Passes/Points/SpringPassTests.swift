@@ -17,6 +17,15 @@ final class SpringPassTests: RuleTestCase {
         }
     }
 
+    /// A spring alone has no label, and the pass for taps deletes its `amenity`.
+    func testADrinkingWaterTagIsSaidWhereNothingElseIs() throws {
+        for words in [english, russian] {
+            let rules = try run(SpringPass(words: words), on: stock, in: "points")
+            let label = "natural=spring & kmap:drinking=yes & name!=* { name '\(words("spring.drinking"))' }"
+            XCTAssertTrue(rules.hasSuffix("\(label)\n\n\(stock)"), rules)
+        }
+    }
+
     func testTheWorstNewsComesFirst() throws {
         let rules = try run(SpringPass(words: english), on: stock, in: "points")
         let at = try ["drinking_water=no", "drinking_water=boil", "intermittent=yes", "seasonal=yes"]

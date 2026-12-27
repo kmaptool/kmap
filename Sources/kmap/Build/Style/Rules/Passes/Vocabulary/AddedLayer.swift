@@ -27,7 +27,8 @@ struct AddedLayer {
             text: """
                 \(wallLayer) ---------------------------------------------------
 
-                barrier=city_wall [0x32 resolution 22]
+                # `continue`, so what is inside is still drawn.
+                barrier=city_wall [0x32 resolution 22 continue]
                 """
         ),
         AddedLayer(

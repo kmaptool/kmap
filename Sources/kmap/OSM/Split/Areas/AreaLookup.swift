@@ -6,6 +6,8 @@ struct AreaLookup {
 
     private let areas: [TileArea]
     private let shapeOverlap: Int32
+    /// Round all of them and their bands.
+    private let bounds: TileArea
     private let box: GridRect
     private let rows: Int
     private let columns: Int
@@ -16,6 +18,7 @@ struct AreaLookup {
     init(areas: [TileArea], shapeOverlap: Int32 = TileOverlap.shape) {
         self.areas = areas
         self.shapeOverlap = shapeOverlap
+        bounds = areas.dropFirst().reduce(areas.first ?? .nothing) { $0.union($1) }.grown(by: shapeOverlap)
         var box = GridRect.nothing
         for area in areas { box.extend(by: GridRect(covering: area)) }
         self.box = box
@@ -47,6 +50,19 @@ struct AreaLookup {
         }
         if onLatEdge, onLonEdge { add(area(latCell: latCell - 1, aroundLonCell: lonCell - 1)) }
         return hits
+    }
+
+    /// Those that a point beyond the map is on.
+    func sides(of point: MapPoint) -> MapSides {
+        let lon = MapUnits.nearSide(point.lon, of: bounds.centre.lon)
+        var sides: MapSides = []
+        if point.lat < bounds.minLat {
+            sides.insert(.south)
+        } else if point.lat >= bounds.maxLat {
+            sides.insert(.north)
+        }
+        if lon < bounds.minLon { sides.insert(.west) } else if lon >= bounds.maxLon { sides.insert(.east) }
+        return sides
     }
 
     /// `strict`, and every neighbour within the overlap: at most 1 cell, so 3x3 are enough.

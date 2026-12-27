@@ -6,9 +6,8 @@ struct RangeSessionPart: Sendable {
     let start: Int64
     let end: Int64  // inclusive
     let url: URL
-    /// The size of the whole file, where known: a file of another size was replaced on the
-    /// server.
-    var total: Int64? = nil
+    /// A file of another size was replaced on the server.
+    var copy = RemoteCopy()
     /// `Last-Modified` at the sizing, for a file replaced with one of the same size.
     var lastModified: String? = nil
 

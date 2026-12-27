@@ -10,7 +10,7 @@ struct ExtractProgress: BuildStep {
 
     func checksum(of file: URL, saying what: String) throws -> String {
         board.detail(.download, what)
-        return try Downloader.md5(of: file, shouldStop: control.stopAsked) { fraction in
+        return try FileMD5.of(file, shouldStop: control.stopAsked) { fraction in
             board.detail(.download, what + " · " + Fmt.percent(fraction))
         }
     }

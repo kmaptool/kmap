@@ -7,8 +7,7 @@ final class RegionIndex: Sendable {
         var rootIDs: [String] = []
     }
 
-    /// Loaded off the main actor and read from it, so the two tables change together and
-    /// behind a lock.
+    /// Loaded off the main actor and read on it, so the 2 tables change together under a lock.
     private let tables = Locked(Tables())
 
     var regions: [String: Region] { tables.withLock { $0.regions } }
@@ -19,7 +18,7 @@ final class RegionIndex: Sendable {
     }
 
     private static let indexURL = URL(string: "https://download.geofabrik.de/index-v1.json")!
-    /// Refetch the index if the cached copy is older than this.
+    /// An older cached index is downloaded again.
     private static let maxCacheAge: TimeInterval = 7 * .day
     private static let indexTimeout: TimeInterval = 60
 
@@ -38,31 +37,37 @@ final class RegionIndex: Sendable {
 
     // MARK: Loading
 
-    /// Returns cached JSON if it is fresh, otherwise downloads and caches it; `fetched`
-    /// says whether the server answered, and false for a stale copy fallen back on.
-    private static func fetchIndexData(forceRefresh: Bool = false) async throws -> (data: Data, fetched: Bool) {
+    /// By its date. One in the future does not count.
+    static func isFresh(_ cached: URL, now: Date = Date()) -> Bool {
+        FileTools.modified(of: cached).map { (0..<maxCacheAge).contains(now.timeIntervalSince($0)) } ?? false
+    }
+
+    /// The cached JSON if fresh, else downloaded and cached. `fetched` is false for a stale copy
+    /// used without an answer of the server.
+    private static func fetchIndexData(
+        forceRefresh: Bool,
+        asking ask: (URL, TimeInterval) async throws -> Data
+    ) async throws -> (data: Data, fetched: Bool) {
         Paths.bootstrap()
         let cached = Paths.indexCache
-        if !forceRefresh,
-            let attrs = try? FileManager.default.attributesOfItem(atPath: cached.path),
-            let modified = attrs[.modificationDate] as? Date,
-            Date().timeIntervalSince(modified) < maxCacheAge,
+        if !forceRefresh, isFresh(cached),
             let data = try? Data(contentsOf: cached), data.count > 1024
         {
             return (data, false)
         }
 
         do {
-            return (try await Fetch.data(indexURL, timeout: indexTimeout), true)
+            return (try await ask(indexURL, indexTimeout), true)
         } catch {
-            // Fall back to a stale cache rather than failing.
-            if let data = try? Data(contentsOf: cached), data.count > 1024 { return (data, false) }
+            if error.isStop || Task.isCancelled { throw CancellationError() }
+            // A stale cache is better than a failure, a damaged one is not.
+            if let data = try? Data(contentsOf: cached), (try? tables(from: data)) != nil { return (data, false) }
             throw LoadError.network(error.localizedDescription)
         }
     }
 
-    /// The index as the cache keeps it, however old, with no word to the server. Nil
-    /// where none is kept or it does not read.
+    /// The cached index, however old, without a request. Nil where there is none or it does not
+    /// read.
     static func kept() -> RegionIndex? {
         guard let data = try? Data(contentsOf: Paths.indexCache), let tables = try? tables(from: data)
         else { return nil }
@@ -71,21 +76,31 @@ final class RegionIndex: Sendable {
         return index
     }
 
-    /// - Returns: whether the server answered, rather than the copy kept from before.
+    /// - Returns: whether the index is of the server, not the cached copy.
     @discardableResult
-    func load(forceRefresh: Bool = false) async throws -> Bool {
-        let (data, fetched) = try await RegionIndex.fetchIndexData(forceRefresh: forceRefresh)
-        // Parsed off the calling thread, which is where the time goes; installing is a swap.
-        let read = try RegionIndex.tables(from: data, fetched: fetched) { try? Data(contentsOf: Paths.indexCache) }
+    func load(
+        forceRefresh: Bool = false,
+        asking ask: (URL, TimeInterval) async throws -> Data = { try await Fetch.data($0, timeout: $1) }
+    ) async throws -> Bool {
+        let (data, fetched) = try await RegionIndex.fetchIndexData(forceRefresh: forceRefresh, asking: ask)
+        // Parsed off the calling thread, as it takes long.
+        let read: (tables: (regions: [String: Region], roots: [String]), stale: Bool)
+        do {
+            read = try RegionIndex.tables(from: data, fetched: fetched) { try? Data(contentsOf: Paths.indexCache) }
+        } catch {
+            // Fresh by its date, and damaged.
+            guard !fetched, !forceRefresh else { throw error }
+            return try await load(forceRefresh: true, asking: ask)
+        }
         install(read.tables)
-        // Cached only once it reads as an index: anything else would shadow the copy kept
-        // from before for a whole cache period.
+        // Cached only once it reads as an index: anything else would replace the good copy for a
+        // whole cache period.
         if fetched && !read.stale { try? FileTools.write(data, to: Paths.indexCache) }
         return fetched && !read.stale
     }
 
-    /// The index in `data`, or, where the server answered with something else, a captive
-    /// portal or a proxy's notice, in the copy kept from before.
+    /// From `data`, or from the cached copy where the server sent something else, as the page of a
+    /// proxy.
     static func tables(
         from data: Data,
         fetched: Bool,
@@ -102,8 +117,8 @@ final class RegionIndex: Sendable {
 
     // MARK: Parsing
 
-    /// A region's name with the index's HTML removed: tags become a space, the common
-    /// entities are decoded back to their characters, and runs of whitespace collapse.
+    /// The name without HTML: tags become a space, common entities their characters, and runs of
+    /// whitespace 1 space.
     static func plainName(_ raw: String) -> String {
         var out = ""
         var insideTag = false
@@ -177,12 +192,11 @@ final class RegionIndex: Sendable {
             )
         }
 
-        // Wire up children, then sort each list by display name.
         for (id, region) in parsed {
             guard let parentID = region.parentID, parsed[parentID] != nil else { continue }
             parsed[parentID]?.childIDs.append(id)
         }
-        // Sorting reads names while the dictionary is being mutated, so snapshot them first.
+        // A copy, as the dictionary changes while the names are sorted.
         let names = parsed.mapValues(\.name)
         for id in parsed.keys where !(parsed[id]?.childIDs.isEmpty ?? true) {
             parsed[id]?.childIDs.sort { (names[$0] ?? $0) < (names[$1] ?? $1) }
@@ -203,9 +217,8 @@ final class RegionIndex: Sendable {
         return (parsed, roots)
     }
 
-    /// Descends GeoJSON coordinate nesting, which differs in depth between Polygon and
-    /// MultiPolygon, to each ring of [lon, lat] pairs and takes a box around every ring
-    /// separately: one box over all rings of a region crossing 180 deg would span the globe.
+    /// Goes down the coordinates of GeoJSON, deeper in a MultiPolygon than in a Polygon, to each
+    /// ring. A box per ring, as 1 box over a region across 180 deg would span the globe.
     private static func walkRings(
         _ node: Any,
         into boxes: inout [BBox],
@@ -218,7 +231,8 @@ final class RegionIndex: Sendable {
             var ring: [(lon: Double, lat: Double)] = []
             ring.reserveCapacity(array.count)
             for element in array {
-                guard let pair = element as? [Any], let p = point(pair) else { continue }
+                guard let pair = element as? [Any], let p = point(pair), abs(p.lon) <= 180, abs(p.lat) <= 90
+                else { continue }
                 box.extend(lon: p.lon, lat: p.lat)
                 ring.append(p)
             }
@@ -231,7 +245,7 @@ final class RegionIndex: Sendable {
         for child in array { walkRings(child, into: &boxes, rings: &rings) }
     }
 
-    /// A [lon, lat] pair, however JSONSerialization happened to type it.
+    /// Of any number type that JSONSerialization gives.
     private static func point(_ array: [Any]) -> (lon: Double, lat: Double)? {
         guard array.count >= 2, !(array[0] is NSArray) else { return nil }
         if let lon = array[0] as? Double, let lat = array[1] as? Double { return (lon, lat) }
@@ -245,7 +259,7 @@ final class RegionIndex: Sendable {
 
     func region(_ id: String) -> Region? { regions[id] }
 
-    /// True when `ancestor` is `id` itself or one of the regions above it.
+    /// True for the region itself too.
     func isAncestor(_ ancestor: String, of id: String) -> Bool {
         var cursor: String? = id
         var hops = 0
@@ -262,7 +276,7 @@ final class RegionIndex: Sendable {
         return ids.compactMap { regions[$0] }
     }
 
-    /// Human-readable path from the root down to the region, arrow-separated.
+    /// From the root down to the region, with arrows.
     func breadcrumb(_ id: String?) -> String {
         guard let id else { return "World" }
         var parts: [String] = []
@@ -276,25 +290,25 @@ final class RegionIndex: Sendable {
         return (["World"] + parts.reversed()).joined(separator: " \(Glyph.arrowRight) ")
     }
 
-    /// Case-insensitive substring search across every region, best matches first.
+    /// By a part of the name or the id, in any case, best matches first.
     func search(_ query: String, limit: Int = 300) -> [Region] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return [] }
         var scored: [(Int, Region)] = []
         for region in regions.values {
             let name = region.name.lowercased()
-            // The offset is measured in whichever string matched; an index taken from one
-            // string is not valid in the other.
+            // The offset is in the string that matched: an index of 1 string is not valid in the
+            // other.
             var offset: Int
             if let range = name.range(of: q) {
                 offset = name.distance(from: name.startIndex, to: range.lowerBound)
             } else {
                 let id = region.id.lowercased()
                 guard let range = id.range(of: q) else { continue }
-                // The bias ranks an id hit behind every hit on a name.
+                // As if 20 characters later: hits on a name usually come first.
                 offset = id.distance(from: id.startIndex, to: range.lowerBound) + 20
             }
-            // Prefer a prefix hit, then a shorter name, then a downloadable region.
+            // An early hit first, then a shorter name. Without an extract, as if 50 characters later.
             let score = offset * 100 + name.count + (region.pbfURL == nil ? 5000 : 0)
             scored.append((score, region))
         }

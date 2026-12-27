@@ -2,6 +2,7 @@ import Foundation
 
 enum RecoveryTrouble: Error, CustomStringConvertible, LocalizedError {
     case noTiles
+    case noElements
     case noSuchMap(URL)
     case unreadableExtract(URL, PBFError)
     case noExtracts(BBox)
@@ -12,6 +13,12 @@ enum RecoveryTrouble: Error, CustomStringConvertible, LocalizedError {
     var isNoExtracts: Bool {
         if case .noExtracts = self { return true }
         return false
+    }
+
+    /// The extract that would not decode.
+    var damagedExtract: URL? {
+        if case .unreadableExtract(let extract, _) = self { return extract }
+        return nil
     }
 
     var isTooLittleGround: Bool {
@@ -30,6 +37,8 @@ enum RecoveryTrouble: Error, CustomStringConvertible, LocalizedError {
                 + " — pass the extract of the region the map shows"
         case .noTiles:
             return "no map tiles found — is this a Garmin .img?"
+        case .noElements:
+            return "no map objects within the area of the extracts: the map file may be damaged"
         case .unreadableExtract(let url, let error):
             return "\(url.lastPathComponent): \(error)"
         case .noSuchMap(let url):

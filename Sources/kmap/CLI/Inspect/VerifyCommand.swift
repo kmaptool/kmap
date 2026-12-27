@@ -3,12 +3,13 @@ import Foundation
 /// `kmap verify`. Without a path, every map in the output folder.
 struct VerifyCommand: CLICommand {
     let arguments: [String]
+    var readsSettings: Bool { CLIFlags(arguments).positionals.isEmpty }
 
     func run() -> Int32 {
         let flags = CLIFlags(arguments)
         if let refused = flags.refusal("verify") { return refused }
         let paths = flags.positionals
-        let checked = paths.isEmpty ? builtMaps(in: CLISettings.store().settings.outputURL) : paths
+        let checked = paths.isEmpty ? builtMaps(in: SettingsStore().settings.outputURL) : paths
         guard !checked.isEmpty else {
             CLILog.line("no maps to check — pass a .img path, or build one first")
             CLIOutput.result(["maps": .array([])])

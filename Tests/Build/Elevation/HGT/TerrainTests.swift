@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// The ground, read off the .hgt tiles the contour step downloads. Posts are 30 m apart.
-///
-/// Reads the nearest post, answers nil where the data is absent, and treats the -32768
-/// void marker as no answer rather than as a height.
+/// The posts are 30 m apart. A missing tile and the void marker -32768 give nil.
 final class TerrainTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
     private let size = 3601
@@ -20,13 +17,12 @@ final class TerrainTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    /// Writes one .hgt tile whose height varies only from north to south. Row 0 is the
-    /// tile's northern edge.
+    /// The height changes only from north to south. Row 0 is the north edge.
     private func writeRows(_ name: String, _ height: (Int) -> Int16) throws {
         try HGTFixture.rowConstant(at: directory.appendingPathComponent(name), height)
     }
 
-    /// Ground that varies only from west to east: one row, repeated.
+    /// The height changes only from west to east.
     private func writeColumns(_ name: String, _ height: (Int) -> Int16) throws {
         let row = (0..<size).map(height)
         try HGTFixture.rows(at: directory.appendingPathComponent(name)) { _ in row }
@@ -37,10 +33,10 @@ final class TerrainTests: XCTestCase {
     }
 
     func testAHeightComesBackFromThePostNearestThePoint() throws {
-        // Height is the row number, so the answer names the post that was read.
+        // The height is the number of the row.
         try writeRows("N44E033.hgt") { row in Int16(row % 30000) }
         let terrain = Terrain(directory: directory)
-        // The top row is the northern edge, at 45 N.
+        // The top row is at 45 N.
         XCTAssertEqual(terrain.elevation(45.0, 33.5) ?? -1, 0, accuracy: 0.5)
         // The bottom row is 44 N.
         XCTAssertEqual(terrain.elevation(44.0, 33.5) ?? -1, Double(size - 1), accuracy: 0.5)
@@ -53,7 +49,7 @@ final class TerrainTests: XCTestCase {
     }
 
     func testEachTileIsReadFromTheFirstDirectoryHoldingIt() throws {
-        // The DEM layer's order: the chosen source first, the next only for its gaps.
+        // The first folder is used, and the next one only for its gaps.
         let first = directory.appendingPathComponent("first")
         let second = directory.appendingPathComponent("second")
         for dir in [first, second] {
@@ -68,7 +64,7 @@ final class TerrainTests: XCTestCase {
         XCTAssertNil(terrain.elevation(46.5, 33.5))
     }
 
-    /// A 3 arc-second tile, 1201 posts a side, with a height per row: row r holds r.
+    /// 3 arc-seconds, 1201 posts a side. The height is the number of the row.
     private func writeCoarse(_ url: URL) throws {
         let side = 1201
         var bytes = [UInt8](repeating: 0, count: side * side * 2)
@@ -81,8 +77,7 @@ final class TerrainTests: XCTestCase {
         try FileTools.write(Data(bytes), to: url)
     }
 
-    /// The elevation directories hold tiles of either grid; one of 1201 posts is read by
-    /// its own grid, all the way to its southern edge.
+    /// By its own grid, to its south edge.
     func testA3ArcSecondTileIsReadByItsOwnGrid() throws {
         try writeCoarse(directory.appendingPathComponent("N44E033.hgt"))
         let terrain = Terrain(directory: directory)
@@ -91,13 +86,19 @@ final class TerrainTests: XCTestCase {
         XCTAssertEqual(terrain.elevation(44.0, 33.5), 1200, "the southern edge is the last row")
     }
 
-    /// The slope across a coarse tile is taken a post of that tile away: 1 m a row over
-    /// 3 arc-seconds, 92.7 m, is 0.62 degrees, not the 1.85 a 1 arc-second step would give.
+    /// 1 m per row of 3 arc-seconds, 92.7 m, is 0.62 deg. By 1 arc-second it would be 1.85.
     func testTheSlopeOfACoarseTileStepsByItsOwnPosts() throws {
         try writeCoarse(directory.appendingPathComponent("N44E033.hgt"))
         let terrain = Terrain(directory: directory)
         let slope = try XCTUnwrap(terrain.slope(44.5, 33.5))
         XCTAssertEqual(slope, atan(1 / 92.7) * 180 / .pi, accuracy: 0.01)
+    }
+
+    /// A post is 30.9 m apart from north to south, and 10.8 m from west to east.
+    func testTheSlopeEastwardGrowsTowardsThePole() throws {
+        try writeColumns("N69E033.hgt") { column in Int16(column * 5) }
+        let slope = try XCTUnwrap(Terrain(directory: directory).slope(69.5, 33.5))
+        XCTAssertEqual(slope, atan(5 / (30.9 * cos(69.5 * .pi / 180))) * 180 / .pi, accuracy: 0.1)
     }
 
     func testColumnsRunEastFromTheTilesWesternEdge() throws {
@@ -134,7 +135,7 @@ final class TerrainTests: XCTestCase {
     }
 
     func testAStepOfOnePostHeightIsAboutFortyFiveDegrees() throws {
-        // One post is 30.9 m of latitude, so a 30.9 m rise across it is 45 degrees.
+        // A post is 30.9 m of latitude, so a rise of 30.9 m is 45 deg.
         try writeRows("N44E033.hgt") { row in
             Double(row) * 30.9 < 30000 ? Int16(Double(row) * 30.9) : 0
         }
@@ -156,17 +157,17 @@ final class TerrainTests: XCTestCase {
         }
     }
 
-    func testATruncatedTileDoesNotReadPastItsEnd() throws {
-        // A half-written file: the reader must not run past its end.
-        let short = Data([UInt8](repeating: 0, count: 1000))
-        try FileTools.write(short, to: directory.appendingPathComponent("N44E033.hgt"))
+    /// On the grid of another size its heights would be of other places.
+    func testATileCutShortIsNoTile() throws {
+        let tile = directory.appendingPathComponent("N44E033.hgt")
+        try writeCoarse(tile)
+        try FileTools.write(try Data(contentsOf: tile).dropLast(2000), to: tile)
         let terrain = Terrain(directory: directory)
         XCTAssertNil(terrain.elevation(44.5, 33.5))
-        XCTAssertNotNil(terrain.elevation(45.0, 33.0))  // the first post is there
     }
 
     func testTheSameTileIsOnlyReadOnce() throws {
-        // Tiles are cached: the answer survives the file being removed.
+        // Tiles are cached, so the file may be gone.
         try writeFlat("N44E033.hgt", 7)
         let terrain = Terrain(directory: directory)
         XCTAssertEqual(terrain.elevation(44.5, 33.5) ?? 0, 7, accuracy: 0.5)
@@ -174,8 +175,17 @@ final class TerrainTests: XCTestCase {
         XCTAssertEqual(terrain.elevation(44.6, 33.6) ?? 0, 7, accuracy: 0.5)
     }
 
-    /// Between posts the ground is read between them: a gap that straddles the halfway
-    /// line is not a 30 m step.
+    /// As the roads of an extract across it are.
+    func testALongitudePast180IsOfTheCellThatIsThere() throws {
+        try writeColumns("S17W180.hgt") { column in column == 3600 ? 1000 : 5 }
+        let terrain = Terrain(directory: directory)
+        for lon in [180.5, -179.5, 180, -180] { XCTAssertEqual(terrain.elevation(-16.6, lon), 5, "\(lon)") }
+        XCTAssertEqual(terrain.slope(-16.6, 180.5), 0)
+        try writeFlat("S18E179.hgt", 7)
+        for lon in [180.0, -180] { XCTAssertEqual(terrain.elevation(-17.5, lon), 7, "\(lon), only to the west") }
+    }
+
+    /// A gap over the halfway line between 2 posts is not a step of 30 m.
     func testTheGroundBetweenPostsIsReadBetweenThem() throws {
         try writeRows("N44E033.hgt") { row in Int16(row % 30000) }
         let terrain = Terrain(directory: directory)

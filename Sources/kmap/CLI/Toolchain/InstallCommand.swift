@@ -2,6 +2,7 @@ import Foundation
 
 struct InstallCommand: CLICommand {
     let arguments: [String]
+    var readsSettings: Bool { !HelpCommand.isAsked(in: arguments) }
 
     func run() async -> Int32 {
         if HelpCommand.isAsked(in: arguments) {
@@ -17,9 +18,9 @@ struct InstallCommand: CLICommand {
         let requested = names.first.flatMap(ToolID.init)
         // Watched before the first look at the tools, which starts Java.
         return await Interrupts.cancelling {
-            let toolchain = Toolchain(settings: CLISettings.store())
+            let toolchain = Toolchain(settings: SettingsStore())
             let status = toolchain.status()
-            // The look runs to its end.
+            // The check of the tools runs to its end.
             if Task.isCancelled { return CLIOutput.cancelled() }
             let plan = { @Sendable status in
                 InstallPlan.tools(status, requested: requested, downloading: downloading)

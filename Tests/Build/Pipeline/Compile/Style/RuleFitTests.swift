@@ -94,6 +94,38 @@ final class RuleFitTests: XCTestCase {
         XCTAssertTrue(try read(fitted, "lines").contains("[0x16 road_class=0"))
     }
 
+    /// Whatever the TYP uses their number for. Nothing can be added to a compiled one.
+    func testTheEndsOfAViaFerrataHaveTheClimberInEveryStyle() throws {
+        let icon = { (label: String) in
+            "[_point]\nType=0x66\nSubType=0x0a\nDayXpm=\"1 1 1 1\"\n\"a c #000000\"\n\"a\"\nString=0x00,\(label)\n[end]\n"
+        }
+        for (text, isMoved) in [("", false), (icon("Wood"), true), (icon("Via ferrata"), false)] {
+            let url = try root().appendingPathComponent("own.txt")
+            try FileTools.write(text + "[_line]\nType=0x17\nXpm=\"0 0 1 0\"\n\"1 c #303030\"\n[end]\n", to: url)
+            let build = try ownFolder(typ: url), rules = try snapshot(of: build)
+            try FileTools.write(
+                "kmap:ferrata_end=yes [0x660a resolution 22 continue]\n",
+                to: rules.appendingPathComponent("points")
+            )
+            let typ = try XCTUnwrap(TypAugment.prepare(url, into: try root().appendingPathComponent("typ")))
+            let fitted = try XCTUnwrap(try RuleFit(context: build, typ: typ).rules())
+            let line = try read(fitted, "points"), code = try XCTUnwrap(RuleText.code(of: line, kind: .point), line)
+            XCTAssertEqual(code != 0x660a, isMoved)
+            let compiled = try XCTUnwrap(MapPalette.source(at: typ.url))
+            XCTAssertEqual(compiled.section(.point, code)?.englishLabel, "Via ferrata")
+        }
+    }
+
+    func testWithoutATypTheEndsOfAViaFerrataAreLeftOut() throws {
+        let build = try ownFolder(), rules = try snapshot(of: build)
+        try FileTools.write(
+            "kmap:ferrata_end=yes [0x660a resolution 22 continue]\n",
+            to: rules.appendingPathComponent("points")
+        )
+        try RuleFit(context: build, typ: nil).fit(RuleFiles(directory: rules))
+        XCTAssertFalse(try read(rules, "points").contains("0x660a"))
+    }
+
     /// Any other TYP leaves the rest to the receiver.
     func testATypForKmapsNumbersSilencesWhatItDoesNotPaint() throws {
         for marked in [false, true] {

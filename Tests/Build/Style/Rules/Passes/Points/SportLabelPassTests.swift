@@ -15,6 +15,11 @@ final class SportLabelPassTests: RuleTestCase {
             )
         )
 
+        XCTAssertLessThan(
+            try XCTUnwrap(russian.range(of: "sport=* & kmap:sport!=*")).lowerBound,
+            try XCTUnwrap(russian.range(of: "kmap:sport=${name} { delete kmap:sport }")).lowerBound
+        )
+
         let latin = try run(SportLabelPass(cyrillic: false), on: stock, in: "points")
         XCTAssertFalse(hasCyrillic(latin))
         XCTAssertTrue(latin.contains("sport=* & kmap:sport!=* { set kmap:sport='${sport|subst:"))

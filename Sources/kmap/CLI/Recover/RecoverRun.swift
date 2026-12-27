@@ -9,6 +9,8 @@ struct RecoverRun {
     /// Whether the cached extracts are used however small their share of the map.
     private var anyGround = false
     private var best: RecoveryReport?
+    /// The cached extracts found damaged; each is fetched again once.
+    private var damaged: Set<URL> = []
 
     init(request: RecoverRequest, libraryStyle: URL?) {
         self.request = request
@@ -87,6 +89,12 @@ struct RecoverRun {
             trouble.isNoExtracts || trouble.isTooLittleGround
         {
             return await findGround(after: trouble)
+        }
+        if request.extracts.isEmpty, let extract = (error as? RecoveryTrouble)?.damagedExtract,
+            damaged.insert(extract).inserted, SuspectExtract.putAsideDamaged(extract)
+        {
+            log.warn("the downloaded map data in \(extract.lastPathComponent) was damaged on disk")
+            return nil
         }
         if Task.isCancelled { return CLIOutput.cancelled() }
         printer.drain(log)

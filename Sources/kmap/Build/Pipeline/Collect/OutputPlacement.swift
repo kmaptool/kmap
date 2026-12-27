@@ -13,6 +13,7 @@ struct OutputPlacement: BuildStep {
         var staged: [Staged] = []
         do {
             for output in outputs { staged.append(try stage(output.source, for: output.destination)) }
+            if control.stopAsked() { throw CancellationError() }
             for item in staged where !item.moved {
                 guard unfinished.forget(item.partial) else { throw CancellationError() }
             }
@@ -33,16 +34,17 @@ struct OutputPlacement: BuildStep {
 
     private func stage(_ source: URL, for destination: URL) throws -> Staged {
         let folder = destination.deletingLastPathComponent()
-        let partial = folder.appendingPathComponent(destination.lastPathComponent + ".partial")
-        FileTools.removeIfPresent(partial)
         if isSameDisk(source, folder) {
-            if (try? FileTools.move(source, to: partial)) != nil { return (source, partial, true) }
-            FileTools.removeIfPresent(partial)
+            // Not a name that is swept: it may stay the only copy.
+            let moved = destination.appendingPathExtension("\(UUID().uuidString.prefix(8)).partial")
+            // Never a copy: 2 mounts of 1 disk look like 1 volume.
+            if (try? FileTools.rename(source, to: moved)) != nil { return (source, moved, true) }
         }
+        let partial = FileTools.copy(of: destination)
         // To another disk it takes a while, and is of no use unfinished.
         guard unfinished.add(partial) else { throw CancellationError() }
         do {
-            try FileTools.copy(source, to: partial)
+            try FileTools.copy(source, to: partial, shouldStop: control.stopAsked)
         } catch {
             unstage((source, partial, false))
             throw error

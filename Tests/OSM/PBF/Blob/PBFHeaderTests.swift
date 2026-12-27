@@ -37,6 +37,20 @@ final class PBFHeaderTests: PBFTestCase {
         XCTAssertNil(try PBFReader(url: url).headerBBox())
     }
 
+    func testADamagedBoxIsNoBox() throws {
+        for (corner, isWhole) in [(Wire.varint, true), (Wire.lengthDelimited, false)] {
+            var header = ProtoWriter()
+            header.message(PBFSchema.headerBBox) { box in
+                box.key(PBFSchema.bboxLeft, corner)
+                box.varint(2)
+                box.bytesField(9, [1, 2, 3])
+            }
+            var blob = ProtoWriter()
+            blob.bytesField(PBFSchema.blobRaw, header.bytes)
+            XCTAssertEqual(try blob.bytes.withUnsafeBytes { try PBFHeader.box(in: $0) } != nil, isWhole)
+        }
+    }
+
     /// As on the wire, by field number.
     private func headerBBoxFields(of url: URL) throws -> [Int: Int64] {
         let data = try Data(contentsOf: url)
@@ -52,7 +66,7 @@ final class PBFHeaderTests: PBFTestCase {
                             continue
                         }
                         var box = ProtoReader(block.lengthDelimited())
-                        while let corner = box.nextField() { corners[corner.number] = box.zigzag() }
+                        while let corner = box.nextField() { corners[corner.number] = box.zigzag(wire: corner.wire) }
                     }
                 }
             }

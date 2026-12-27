@@ -2,42 +2,25 @@ import XCTest
 
 @testable import kmap
 
-/// Contours stop at the water's edge: a lake's surface is level, and a topographic map
-/// does not draw a line across it.
+/// The surface of a lake is level, so it has no contours.
 final class WaterMaskTests: XCTestCase {
-    /// A square ring, corner to corner, closed.
-    private func square(
-        _ lat: Double,
-        _ lon: Double,
-        side: Double,
-        island: Bool = false,
-        standalone: Bool = true,
-        group: Int32 = -1
-    ) -> WaterBodies.Ring {
+    private func square(_ lat: Double, _ lon: Double, side: Double, part: WaterRingPart = .pond) -> WaterRing {
         let corners = [(lat, lon), (lat, lon + side), (lat + side, lon + side), (lat + side, lon), (lat, lon)]
-        return WaterBodies.Ring(
-            points: corners.flatMap { [Float($0.0), Float($0.1)] },
-            island: island,
-            standalone: standalone,
-            group: group
-        )
+        return WaterRing(points: corners.flatMap { [Float($0.0), Float($0.1)] }, part: part)
     }
 
-    private func water(_ rings: WaterBodies.Ring...) -> WaterBodies {
+    private func water(_ rings: WaterRing...) -> WaterBodies {
         var bodies = WaterBodies()
         for ring in rings { bodies.add(ring) }
         return bodies
     }
 
-    private func line(_ points: (Double, Double)..., closed: Bool = false) -> Contours.Line {
-        Contours.Line(elevation: 100, points: points.map { (lat: $0.0, lon: $0.1) }, closed: closed)
+    private func line(_ points: (Double, Double)..., closed: Bool = false) -> ContourLine {
+        ContourLine(elevation: 100, points: points.map { (lat: $0.0, lon: $0.1) }, closed: closed)
     }
 
-    // MARK: The raster
-
-    /// The tracer puts nodes on the cell's own north and east edges: a lake across them
-    /// reads wet there, as the neighbour reads it on its south and west edges.
-    func testTheNorthAndEastEdgesOfTheCellReadAsTheirLastRowAndColumn() throws {
+    /// The tracer has nodes on the north and the east edge of a cell.
+    func testTheNorthAndEastEdgesAreOfTheCellToo() throws {
         let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(square(44.9, 34.9, side: 0.2))))
         XCTAssertTrue(mask.isWater(lat: 45, lon: 34.95))
         XCTAssertTrue(mask.isWater(lat: 44.95, lon: 35))
@@ -60,9 +43,63 @@ final class WaterMaskTests: XCTestCase {
         XCTAssertFalse(mask.isWater(lat: 43.5, lon: 34.45), "outside the cell is never wet")
     }
 
+    func testAnIslandAsLargeAsItsLakeIsDry() throws {
+        let lake = square(44.4, 34.4, side: 0.1, part: .shore(0)),
+            island = square(44.4, 34.4, side: 0.1, part: .island(0))
+        for rings in [water(lake, island), water(island, lake)] {
+            let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: rings))
+            XCTAssertFalse(mask.isWater(lat: 44.45, lon: 34.45))
+        }
+    }
+
+    /// Closed straight, it would dry a bay of the lake.
+    func testACutIslandGivesWayToTheWholeOne() throws {
+        let lake = square(44.1, 34.1, side: 0.8, part: .shore(0))
+        func island(_ corners: [(Double, Double)], _ part: WaterRingPart) -> WaterRing {
+            WaterRing(points: (corners + corners.prefix(1)).flatMap { [Float($0.0), Float($0.1)] }, part: part)
+        }
+        let arms = [(44.6, 34.4), (44.3, 34.4), (44.3, 34.6), (44.6, 34.6)]
+        let whole = island(arms + [(44.6, 34.7), (44.2, 34.7), (44.2, 34.3), (44.6, 34.3)], .island(0))
+        let cut = island(arms, .cutIsland(0)), other = island(arms, .cutIsland(1))
+        for (rings, isWet) in [
+            ([lake, whole], true), ([lake, whole, cut], true), ([cut, whole, lake], true), ([lake, cut], false),
+            ([lake, whole, other], true)
+        ] {
+            var bodies = WaterBodies()
+            for ring in rings { bodies.add(ring) }
+            let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: bodies))
+            XCTAssertEqual(mask.isWater(lat: 44.5, lon: 34.5), isWet, "\(rings.count)")
+        }
+    }
+
+    /// Whichever of its points the cut one begins at.
+    func testACutIslandThatTouchesAWholeOneIsDry() throws {
+        let lake = square(44.1, 34.1, side: 0.8, part: .shore(0))
+        let whole = square(44.3, 34.3, side: 0.2, part: .island(0))
+        let corners = [(44.5, 34.5), (44.5, 34.7), (44.7, 34.7), (44.7, 34.5)]
+        for start in corners.indices {
+            let turned = (0...4).map { corners[(start + $0) % 4] }
+            let cut = WaterRing(points: turned.flatMap { [Float($0.0), Float($0.1)] }, part: .cutIsland(0))
+            let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(lake, whole, cut)))
+            XCTAssertFalse(mask.isWater(lat: 44.6, lon: 34.6), "\(start)")
+        }
+    }
+
+    /// 1 extract has the longitudes of the island past 180 deg.
+    func testACutIslandAcross180GivesWayToTheWholeOne() throws {
+        func ring(_ corners: [(Double, Double)], _ part: WaterRingPart) -> WaterRing {
+            WaterRing(points: (corners + corners.prefix(1)).flatMap { [Float($0.0), Float($0.1)] }, part: part)
+        }
+        let arms = [(65.6, 179.5), (65.3, 179.5), (65.3, -179.5), (65.6, -179.5)]
+        let whole = ring(arms + [(65.6, -179.25), (65.2, -179.25), (65.2, 179.25), (65.6, 179.25)], .island(0))
+        XCTAssertTrue(whole.continued.hasPoints(of: ring(arms, .cutIsland(0)).continued))
+        XCTAssertTrue(whole.continued.hasPoints(of: ring(Array(arms[2...]) + arms[..<2], .cutIsland(0)).continued))
+        XCTAssertFalse(ring(arms, .island(0)).continued.hasPoints(of: whole.continued))
+    }
+
     func testAnIslandIsDryAndAPondOnItIsWetAgain() throws {
-        let lake = square(44.2, 34.2, side: 0.6, standalone: false)
-        let island = square(44.4, 34.4, side: 0.2, island: true, standalone: false)
+        let lake = square(44.2, 34.2, side: 0.6, part: .shore(0))
+        let island = square(44.4, 34.4, side: 0.2, part: .island(0))
         let pond = square(44.48, 34.48, side: 0.04)
         let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(lake, island, pond)))
         XCTAssertTrue(mask.isWater(lat: 44.3, lon: 34.3), "the lake")
@@ -73,25 +110,63 @@ final class WaterMaskTests: XCTestCase {
     /// A lake mapped as a multipolygon of its own on another lake's island: the island is
     /// cut out of its own lake only.
     func testAnIslandCutsOnlyItsOwnLake() throws {
+        var bodies = water(
+            square(44.1, 34.1, side: 0.8, part: .shore(0)),
+            square(44.3, 34.3, side: 0.4, part: .island(0))
+        )
+        // They are filled in any order: some of the many come before the big one.
+        for lake in 1...50 {
+            let lat = 44.31 + Double(lake) * 0.007
+            bodies.add(square(lat, 34.45, side: 0.004, part: .shore(Int64(lake))))
+            bodies.add(square(lat, 34.46, side: 0.002, part: .island(Int64(lake))))
+        }
+        let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: bodies))
+        XCTAssertTrue(mask.isWater(lat: 44.2, lon: 34.2), "the big lake")
+        XCTAssertFalse(mask.isWater(lat: 44.35, lon: 34.35), "its island")
+        for lake in 1...50 {
+            XCTAssertTrue(mask.isWater(lat: 44.312 + Double(lake) * 0.007, lon: 34.452), "\(lake) on the island")
+        }
+    }
+
+    /// As a second outer ring of the multipolygon.
+    func testALakeOnAnIslandOfItsOwnMultipolygonIsWet() throws {
+        let rings = [
+            square(44.1, 34.1, side: 0.8, part: .shore(5)), square(44.3, 34.3, side: 0.4, part: .island(5)),
+            square(44.4, 34.4, side: 0.2, part: .shore(5)), square(44.45, 34.45, side: 0.1, part: .island(5))
+        ]
+        for order in [rings, rings.reversed()] {
+            var bodies = WaterBodies()
+            for ring in order { bodies.add(ring) }
+            let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: bodies))
+            XCTAssertEqual(
+                [44.2, 44.35, 44.42, 44.5].map { mask.isWater(lat: $0, lon: $0 - 10) },
+                [true, false, true, false]
+            )
+        }
+    }
+
+    func testTwoLakesWithIslandsAreBothWet() throws {
         let mask = try XCTUnwrap(
             WaterMask(
                 cellAt: 44,
                 34,
                 water: water(
-                    square(44.1, 34.1, side: 0.8, standalone: false, group: 0),
-                    square(44.3, 34.3, side: 0.4, island: true, standalone: false, group: 0),
-                    square(44.45, 34.45, side: 0.1, standalone: false, group: 1)
+                    square(44.1, 34.1, side: 0.3, part: .shore(0)),
+                    square(44.2, 34.2, side: 0.1, part: .island(0)),
+                    square(44.5, 34.5, side: 0.3, part: .shore(1)),
+                    square(44.6, 34.6, side: 0.1, part: .island(1))
                 )
             )
         )
-        XCTAssertTrue(mask.isWater(lat: 44.2, lon: 34.2), "the big lake")
-        XCTAssertFalse(mask.isWater(lat: 44.35, lon: 34.35), "its island")
-        XCTAssertTrue(mask.isWater(lat: 44.5, lon: 34.5), "the other lake on the island")
+        for lake in [0.0, 0.4] {
+            XCTAssertTrue(mask.isWater(lat: 44.15 + lake, lon: 34.15 + lake))
+            XCTAssertFalse(mask.isWater(lat: 44.25 + lake, lon: 34.25 + lake))
+        }
     }
 
     func testTheOrderTheRingsArriveInDoesNotMatter() throws {
-        let lake = square(44.2, 34.2, side: 0.6, standalone: false)
-        let island = square(44.4, 34.4, side: 0.2, island: true, standalone: false)
+        let lake = square(44.2, 34.2, side: 0.6, part: .shore(0))
+        let island = square(44.4, 34.4, side: 0.2, part: .island(0))
         let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(island, lake)))
         XCTAssertFalse(mask.isWater(lat: 44.5, lon: 34.5), "an island is cut out whenever it is listed")
     }
@@ -103,11 +178,9 @@ final class WaterMaskTests: XCTestCase {
         XCTAssertNotNil(WaterMask(cellAt: 44, 35, water: bodies))
     }
 
-    // MARK: The cut
-
     func testAContourStopsAtOneShoreAndResumesAtTheOther() throws {
         let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(square(44.4, 34.4, side: 0.1))))
-        // West to east across the lake: two vertices on each side, two in the water.
+        // West to east across the lake: 2 points on each side, 2 in the water.
         let crossing = line(
             (44.45, 34.30),
             (44.45, 34.38),
@@ -119,8 +192,7 @@ final class WaterMaskTests: XCTestCase {
         let pieces = mask.clip([crossing])
         XCTAssertEqual(pieces.count, 2)
         let west = try XCTUnwrap(pieces.first), east = try XCTUnwrap(pieces.last)
-        // Each piece ends at the shore, not a vertex short of it: within a sixty-fourth of
-        // this segment, which is three kilometres long where a real one is thirty metres.
+        // Each piece ends at the shore, within 1/64 of this segment.
         let step = 0.04 / 64
         XCTAssertEqual(west.points.last?.lon ?? 0, 34.4, accuracy: step + 0.0002)
         XCTAssertEqual(east.points.first?.lon ?? 0, 34.5, accuracy: step + 0.0002)
@@ -165,39 +237,8 @@ final class WaterMaskTests: XCTestCase {
         XCTAssertTrue(pieces.allSatisfy { !$0.closed })
     }
 
-    // MARK: What counts as water, and how a shore is joined
-
-    func testLakesReservoirsAndBanksAreWaterAndWetlandIsNot() {
-        XCTAssertTrue(WaterBodies.isWater(key: "natural", value: "water"))
-        XCTAssertTrue(WaterBodies.isWater(key: "landuse", value: "reservoir"))
-        XCTAssertTrue(WaterBodies.isWater(key: "landuse", value: "basin"))
-        XCTAssertTrue(WaterBodies.isWater(key: "waterway", value: "riverbank"))
-        XCTAssertFalse(WaterBodies.isWater(key: "natural", value: "wetland"), "wetland is ground")
-        XCTAssertFalse(WaterBodies.isWater(key: "natural", value: "glacier"), "a glacier keeps its contours")
-        XCTAssertFalse(WaterBodies.isWater(key: "waterway", value: "river"), "a line, not an area")
-    }
-
-    func testAShoreInPiecesIsJoinedWhicheverWayThePiecesRun() {
-        // Three ways, one of them backwards, closing a ring of six nodes.
-        let chains = WaterBodies.closedChains(of: [[1, 2, 3], [5, 4, 3], [5, 6, 1]])
-        XCTAssertEqual(chains.count, 1)
-        XCTAssertEqual(chains[0].first, chains[0].last)
-        XCTAssertEqual(Set(chains[0]), [1, 2, 3, 4, 5, 6])
-    }
-
-    func testHalfAShoreEnclosesNothing() {
-        XCTAssertTrue(WaterBodies.closedChains(of: [[1, 2, 3], [3, 4, 5]]).isEmpty)
-    }
-
-    func testTwoLakesOfOneRelationAreTwoRings() {
-        let chains = WaterBodies.closedChains(of: [[1, 2, 3, 1], [7, 8], [8, 9, 7]])
-        XCTAssertEqual(chains.count, 2)
-    }
-
-    // MARK: Pieces left between two shores
-
-    /// Two lakes `gap` degrees apart and a contour across both, one vertex in the gap.
-    private func pieces(acrossGap gap: Double) throws -> [Contours.Line] {
+    /// 2 lakes `gap` degrees apart and a contour across both, 1 point in the gap.
+    private func pieces(acrossGap gap: Double) throws -> [ContourLine] {
         let west = square(44.40, 34.40, side: 0.05)
         let east = square(44.40, 34.45 + gap, side: 0.05)
         let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(west, east)))
@@ -225,6 +266,17 @@ final class WaterMaskTests: XCTestCase {
         XCTAssertEqual(try pieces(acrossGap: 0.001).count, 3)
     }
 
+    /// 3 cells of the mask are 46 m from south to north, and half that from west to east.
+    func testAScrapIsMeasuredInMetresOfItsLatitude() throws {
+        let cell = 1.0 / 7200, gap = 3 * cell
+        let west = square(60.4, 34.4, side: 0.05), east = square(60.4, 34.45 + gap, side: 0.05)
+        let mask = try XCTUnwrap(WaterMask(cellAt: 60, 34, water: water(west, east)))
+        let along = mask.clip([
+            line((60.42, 34.3), (60.42, 34.42), (60.42, 34.45 + gap / 2), (60.42, 34.48), (60.42, 34.6))
+        ])
+        XCTAssertEqual(along.count, 2)
+    }
+
     func testAShortPieceAtTheEndOfALineIsKept() throws {
         // Its other half may be in the next cell.
         let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(square(44.4, 34.4, side: 0.1))))
@@ -240,10 +292,8 @@ final class WaterMaskTests: XCTestCase {
         XCTAssertLessThan(WaterMask.shortestBetweenShores, 35)
     }
 
-    // MARK: The fill against the plain scan
-
-    /// The scanline fill as it was first written: every edge asked about every row.
-    private static func plainWet(_ ring: WaterBodies.Ring, side: Int, minLat: Double, minLon: Double) -> Set<Int> {
+    /// A plain scanline fill: every edge for every row.
+    private static func plainWet(_ ring: WaterRing, side: Int, minLat: Double, minLon: Double) -> Set<Int> {
         var wet = Set<Int>()
         let n = ring.count
         var loLat = Double.infinity, hiLat = -Double.infinity
@@ -277,10 +327,9 @@ final class WaterMaskTests: XCTestCase {
     }
 
     func testTheBucketedFillMatchesThePlainScanOnRaggedShores() throws {
-        // A jagged shoreline of a few thousand points: the answer at every cell must be
-        // the one the plain scan gives.
+        // A long jagged shore, compared with the plain fill.
         var random = SplitMix64(state: 20_260_930)
-        let side = WaterMask.cellsPerDegree
+        let side = WaterCells.perDegree
         for _ in 0..<2 {
             var points: [Float] = []
             let count = 700
@@ -291,7 +340,7 @@ final class WaterMaskTests: XCTestCase {
                 points.append(Float(34.5 + radius * cos(angle)))
             }
             points.append(points[0]); points.append(points[1])
-            let ring = WaterBodies.Ring(points: points, island: false, standalone: true)
+            let ring = WaterRing(points: points, part: .pond)
             let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(ring)))
             let wet = Self.plainWet(ring, side: side, minLat: 44, minLon: 34)
             for _ in 0..<8000 {
@@ -304,5 +353,44 @@ final class WaterMaskTests: XCTestCase {
                 )
             }
         }
+    }
+
+    /// Or the halves of a contour would end apart.
+    func testBothCellsOfASeamAgreeAboutItsWater() throws {
+        var random = SplitMix64(state: 7), bodies = WaterBodies()
+        for number in 0..<400 {
+            let centre = (lat: 45.0, lon: 34 + Double(number) / 400)
+            let points = (0..<7).flatMap { corner -> [Float] in
+                let angle = Double(corner % 6) / 6 * 2 * .pi, radius = Double.random(in: 1e-5...8e-4, using: &random)
+                return [Float(centre.lat + radius * sin(angle)), Float(centre.lon + radius * cos(angle))]
+            }
+            let turned = stride(from: 0, to: points.count, by: 2).flatMap { [points[$0 + 1] + 11, points[$0] - 10] }
+            bodies.add(WaterRing(points: points, part: .pond))
+            bodies.add(WaterRing(points: turned, part: .shore(Int64(number))))
+        }
+        let south = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: bodies))
+        let north = try XCTUnwrap(WaterMask(cellAt: 45, 34, water: bodies))
+        var wet = 0
+        for column in 0..<14_400 {
+            let lon = 34 + Double(column) / 14_400
+            XCTAssertEqual(south.isWater(lat: 45, lon: lon), north.isWater(lat: 45, lon: lon), "\(lon)")
+            wet += south.isWater(lat: 45, lon: lon) ? 1 : 0
+        }
+        XCTAssertGreaterThan(wet, 100)
+        guard let west = WaterMask(cellAt: 45, 34, water: bodies), let east = WaterMask(cellAt: 45, 35, water: bodies)
+        else { return XCTFail("no water at 35 E") }
+        for row in 0..<14_400 {
+            let lat = 45 + Double(row) / 14_400
+            XCTAssertEqual(west.isWater(lat: lat, lon: 35), east.isWater(lat: lat, lon: 35), "\(lat)")
+        }
+    }
+
+    /// The points of a straight run are dropped.
+    func testALakeBetween2PointsCutsTheSegment() throws {
+        let mask = try XCTUnwrap(WaterMask(cellAt: 44, 34, water: water(square(44.4, 34.4, side: 0.1))))
+        let pieces = mask.clip([line((44.45, 34.1), (44.45, 34.9))])
+        XCTAssertEqual(pieces.count, 2)
+        XCTAssertEqual(pieces.first?.points.last?.lon ?? 0, 34.4, accuracy: 1 / 7200)
+        XCTAssertEqual(pieces.last?.points.first?.lon ?? 0, 34.5, accuracy: 1 / 7200)
     }
 }

@@ -2,13 +2,10 @@ import Foundation
 
 @testable import kmap
 
-/// Builds the elevation tiles the tests read.
-///
-/// A tile is 3601x3601 samples of big-endian `Int16`. Rows that repeat are encoded once.
+/// Elevation tiles for the tests, 3601 x 3601 samples of big-endian `Int16`.
 enum HGTFixture {
     static let side = 3601
 
-    /// Encodes one row of heights as big-endian bytes.
     private static func encode(_ heights: [Int16]) -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: heights.count * 2)
         heights.withUnsafeBufferPointer { source in
@@ -30,7 +27,6 @@ enum HGTFixture {
         try FileTools.write(Data(bytes), to: url)
     }
 
-    /// A tile of one height throughout.
     @discardableResult
     static func constant(_ height: Int16, at url: URL) throws -> URL {
         let one = encode([Int16](repeating: height, count: side))
@@ -38,7 +34,7 @@ enum HGTFixture {
         return url
     }
 
-    /// A tile whose height depends only on the row index.
+    /// The height depends only on the row.
     @discardableResult
     static func rowConstant(at url: URL, _ height: (Int) -> Int16) throws -> URL {
         var rows: [[UInt8]] = []
@@ -57,7 +53,7 @@ enum HGTFixture {
         return url
     }
 
-    /// A tile given row by row. Rows that repeat are encoded once.
+    /// Rows that repeat are encoded once.
     @discardableResult
     static func rows(at url: URL, _ heights: (Int) -> [Int16]) throws -> URL {
         var rows: [[UInt8]] = []
@@ -74,5 +70,13 @@ enum HGTFixture {
         }
         try write(rows, to: url)
         return url
+    }
+
+    static func sample(_ url: URL, _ row: Int, _ column: Int) throws -> Int16 {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        try file.seek(toOffset: UInt64((row * side + column) * 2))
+        let bytes = [UInt8](try file.read(upToCount: 2) ?? Data())
+        return Int16(bitPattern: UInt16(bytes[0]) << 8 | UInt16(bytes[1]))
     }
 }

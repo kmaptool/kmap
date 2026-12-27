@@ -6,7 +6,7 @@ struct RelationPlacer {
 
     /// Fewer are not worth a thread.
     private static let leastPerLane = 2048
-    /// Relations placed at a time: their answers are held until they are named.
+    /// Relations placed at a time. Their results are held until they are named.
     private static let window = Machine.workers * leastPerLane
 
     let relations: [Int64: RelationRecord]
@@ -17,7 +17,7 @@ struct RelationPlacer {
 
     func place(naming sets: inout TileSets) -> [Int64: Int32] {
         var placed: [Int64: Int32] = [:]
-        // Worked out only for a map that asks.
+        // Made only where it is needed.
         var incomplete: IncompleteRelations?
         var held: [Held] = []
         for (at, (id, record)) in relations.enumerated() {
@@ -40,17 +40,23 @@ struct RelationPlacer {
         let lanes = max(1, min(Machine.workers, held.count / Self.leastPerLane))
         return Lanes.map(held.count, lanes: lanes) { at -> Set<UInt16> in
             let (id, record) = held[at]
-            // With no member in the extract nothing says where it goes.
-            if record.directTiles.isEmpty { return [] }
             if !record.carriesMembers { return followed(record, sets: sets) }
-            if record.isSpread, incomplete?.contains(id) == true { return everyTile }
-            return carriedTiles[id] ?? record.directTiles
+            let tiles = carriedTiles[id] ?? record.directTiles
+            // It has no place.
+            if tiles.isEmpty { return [] }
+            return record.isSpread && incomplete?.contains(id) == true ? everyTile : tiles
         }
     }
 
     private func followed(_ record: RelationRecord, sets: TileSets) -> Set<UInt16> {
         var tiles: Set<UInt16> = []
-        for way in record.memberWays { _ = ways.insert(tilesOf: way, into: &tiles, named: sets) }
+        for way in record.memberWays {
+            switch ways.place(of: way) {
+            case .absent, .beyond: break
+            case .tile(let tile), .near(let tile): tiles.insert(tile)
+            case .set(let set): tiles.formUnion(sets[set])
+            }
+        }
         for node in record.memberNodes { tiles.formUnion(nodes.areas(ofNode: node) ?? []) }
         return tiles
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A failed pass costs its work, not the build.
+/// The pass over the extract of a region. A failed one costs its work, not the build.
 struct RegionAnnotation: BuildStep {
     let context: BuildContext
     let scope: AnnotateScope
@@ -10,70 +10,87 @@ struct RegionAnnotation: BuildStep {
     let contours: Task<[URL], Error>?
     /// Opens with the elevation folders once their tiles are on disk.
     let terrain: Gate<[URL]>
+    /// By region, nil where there is none. For the road repair.
+    let outlines: [RegionOutline?]
+    let relay: RepairRelay
     let progress: ProgressReport
 
-    func run() async throws -> [String] {
-        // Without a scan there is nothing to do while the contours are traced.
-        let ready = scope.scansFeatures ? [] : try await traced()
-        guard scope.scansFeatures || !ready.isEmpty || scope.cleansLabels || scope.marksFerrataEnds
-        else { return [extract.path] }
+    private var annotated: URL {
+        workDirectory.appendingPathComponent("annotated\(alone ? "" : "-\(index)").osm.pbf")
+    }
 
-        let annotated = workDirectory.appendingPathComponent("annotated\(alone ? "" : "-\(index)").osm.pbf")
+    /// What there is to change. Nil after a failure.
+    func scan() async throws -> AnnotateScanResults? {
+        var repairs = RegionRepairs()
+        defer { relay.finish(index, with: repairs) }
         FileTools.removeIfPresent(annotated)
-        if alone, let title = scope.title(foldsContours: !ready.isEmpty) { log.step(title) }
-        do {
-            let pass = pass(to: annotated, contours: ready)
-            if scope.scansFeatures {
-                _ = try await pass.run(contoursReady: { try await traced() }, log: { say($0) })
-            } else {
-                _ = try pass.run { say($0) }
-            }
-        } catch {
-            try control.rethrowIfCancelled(error)
-            // A full disk fails the build rather than give a map without repairs.
-            if FileTools.isOutOfSpace(error) { throw error }
-            return try await bare("annotation failed (\(ErrorWords.of(error))) — building without it")
-        }
+        if alone { log.step(scope.title) }
+        let pass = pass()
+        let scanned = try await attempt { try await Blocking.run { try pass.scan { say($0) } } }
+        if let scanned { repairs = scanned.repair.handedOn }
+        return scanned
+    }
+
+    /// - Parameter scanned: nil leaves the extract as it is.
+    /// - Returns: the files for the splitter.
+    func write(_ scanned: AnnotateScanResults?) async throws -> [String] {
+        // A failed elevation fails the build here.
+        let contours = try await traced()
+        let asItIs = [extract.path] + contours.map(\.path)
+        guard let scanned else { return asItIs }
+        var pass = pass()
+        pass.contours = contours
+        guard try await attempt({ [pass] in try await Blocking.run { try pass.write(scanned) { say($0) } } }) != nil
+        else { return asItIs }
         guard FileTools.size(of: annotated) > 0 else {
-            return try await bare("annotation produced nothing — building without the barrier split")
+            log.warn("annotation produced nothing — building without the barrier split")
+            return asItIs
         }
         return [annotated.path]
     }
 
-    private func pass(to annotated: URL, contours: [URL]) -> AnnotatePass {
+    private func attempt<Made>(_ work: () async throws -> Made) async throws -> Made? {
+        do {
+            return try await work()
+        } catch {
+            try control.rethrowIfFinal(error)
+            log.warn("annotation failed (\(ErrorWords.of(error))) — building without it")
+            return nil
+        }
+    }
+
+    private func pass() -> AnnotatePass {
         var pass = AnnotatePass(source: extract, destination: annotated)
         pass.shouldStop = control.stopAsked
         pass.progress = progress
-        pass.contours = contours
         pass.markDuplicateVenues = true
-        pass.dropDuplicateDescriptions = recipe.descriptions != .off
-        pass.cleanLabels = scope.cleansLabels
-        pass.keepsJoiners = recipe.codePage == CodePage.arabic
-        let names = recipe.effectiveNameTagList.split(separator: ",").map(String.init)
-        pass.nameOrder = names.isEmpty ? ["name"] : names
-        pass.codePage = recipe.codePage
+        pass.labels = LabelRules(
+            dropsRepeatedDescriptions: recipe.descriptions != .off,
+            cleans: scope.cleansLabels,
+            // Its script has the zero-width joiners.
+            keepsJoiners: recipe.codePage == CodePage.arabic,
+            nameOrder: recipe.nameOrder,
+            descriptionOrder: recipe.descriptions == .off
+                ? [] : DescriptionKeys.order(language: recipe.speaksRussian ? "ru" : "en"),
+            codePage: recipe.codePage
+        )
         guard scope.repairsRoads else { return pass }
-        pass.repairRadius = recipe.healRadius
-        // By a link of its own, not a shared node. A building or a fence is never crossed.
-        pass.bridgeObstacles = true
+        pass.repair = RepairScanOptions(
+            radius: recipe.healRadius,
+            bridgesObstacles: true,
+            // The tiles of the layer, so a first build and a later one repair alike.
+            terrain: .awaited(terrain),
+            outline: outlines[index],
+            earlier: relay.before(index),
+            hasNext: relay.hasNext(index),
+            inventedIDs: InventedIDs.slice(ofRegion: index)
+        )
         pass.language = recipe.speaksRussian ? "ru" : "en"
-        // The DEM tells a slope from a face. The layer's tiles, so a first build and a later one
-        // repair alike.
-        pass.demReady = { await terrain.value }
-        pass.demAtHand = { terrain.opened }
         // Waiting only once nothing else of the extract is read.
         pass.onHeld = { [board] held in
             if held { board.beginWaiting(.split) } else { board.endWaiting(.split) }
         }
-        pass.inventedIDs = InventedIDs.slice(ofRegion: index)
         return pass
-    }
-
-    /// The extract as it is, the contours beside it. A failed elevation fails the build here.
-    private func bare(_ reason: String) async throws -> [String] {
-        let contours = try await traced()
-        log.warn(reason)
-        return [extract.path] + contours.map(\.path)
     }
 
     private func traced() async throws -> [URL] {

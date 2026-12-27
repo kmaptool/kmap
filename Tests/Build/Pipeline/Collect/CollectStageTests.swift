@@ -59,6 +59,31 @@ final class CollectStageTests: XCTestCase {
         XCTAssertEqual(recipe.freeDestinationOnDisk.lastPathComponent, second, "a file of that name")
     }
 
+    /// Of another computer, or of a kmap with its own locks.
+    func testTheFolderThatAnotherKmapCopiesIntoIsTaken() throws {
+        let build = self.build(), folder = build.recipe.destinationDirectory
+        Paths.ensure(folder)
+        let copy = FileTools.copy(of: folder.appendingPathComponent("map.img"))
+        try Data().write(to: copy)
+        try collect(compiled(build, groups: ["a"], holding: "img"), build)
+        XCTAssertEqual(names(in: folder), [copy.lastPathComponent])
+        XCTAssertEqual(
+            names(in: URL(fileURLWithPath: folder.path + "-2")),
+            ["build-info.txt", build.recipe.fileName()]
+        )
+    }
+
+    /// It was too young when this build began.
+    func testAnAbandonedCopyDoesNotTakeTheFolder() throws {
+        let build = self.build(), folder = build.recipe.destinationDirectory
+        Paths.ensure(folder)
+        let copy = FileTools.copy(of: folder.appendingPathComponent("map.img"))
+        try Data().write(to: copy)
+        try FileDates.setModified(copy, to: Date().addingTimeInterval(-.day))
+        try collect(compiled(build, groups: ["a"], holding: "img"), build)
+        XCTAssertEqual(names(in: folder), ["build-info.txt", build.recipe.fileName()])
+    }
+
     func testTheBaseCampFolderLandsWithTheCardFile() throws {
         let build = self.build()
         var map = try compiled(build, groups: ["a"], holding: "img")

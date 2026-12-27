@@ -55,7 +55,8 @@ final class HideableFeaturesTests: XCTestCase {
                 XCTAssertTrue(substitution.new.hasSuffix("# kmap: hidden"), feature.id)
                 let condition = substitution.old.components(separatedBy: " [0x")[0]
                     .components(separatedBy: "{")[0].trimmingCharacters(in: .whitespaces)
-                XCTAssertTrue(substitution.new.hasPrefix(condition), feature.id)
+                let last = substitution.new.components(separatedBy: "\n").last
+                XCTAssertEqual(last?.hasPrefix(condition), true, feature.id)
             }
         }
     }
@@ -111,10 +112,10 @@ final class HideableFeaturesTests: XCTestCase {
         XCTAssertTrue(points.contains("[0x3202 resolution 24]"), "the bollard's own number")
     }
 
-    func testHidingABarrierAlsoTakesItOutOfTheCustomPOIFile() {
-        // The .gpi does not know what a barrier stands on.
+    /// The custom POI file has no barriers, and a school behind a fence is a school.
+    func testHidingABarrierHidesNoPointOfTheCustomPOIFile() {
         for feature in HideableFeatures.all where feature.id.hasPrefix("barriers-") {
-            XCTAssertEqual(feature.tag, "barrier=*", feature.id)
+            XCTAssertEqual(feature.tags, [], feature.id)
         }
     }
 

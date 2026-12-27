@@ -16,6 +16,7 @@ struct DEMCostCommand: CLICommand {
         do {
             try await index.load()
         } catch {
+            if Task.isCancelled { return CLIOutput.cancelled() }
             return CLIOutput.failure(ErrorWords.of(error))
         }
         let chosen: [Region]
@@ -24,8 +25,8 @@ struct DEMCostCommand: CLICommand {
         }
 
         let started = Date()
-        let cells = await ElevationCost.cells(of: chosen)
-        let estimates = await ElevationCost.estimate(sources: sources, cells: cells)
+        let cells = await ElevationFootprint.cells(of: chosen)
+        let estimates = await ElevationCost().estimate(DEMSourceList(sources), cells: cells)
         return DEMCostAnswer(
             regions: chosen,
             sources: sources,

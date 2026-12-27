@@ -36,11 +36,14 @@ struct CoarseLattice {
         self.byCell = byCell.filter { $0.value.count <= Self.tooBusyCell }
     }
 
+    static func units(of cell: UInt64) -> (lat: Int32, lon: Int32) {
+        (Int32(bitPattern: UInt32(truncatingIfNeeded: cell >> 32)), Int32(bitPattern: UInt32(truncatingIfNeeded: cell)))
+    }
+
     /// Each half shifted as a signed number, so cells either side of the equator and of Greenwich
     /// stay neighbours.
     static func quantize(_ cell: UInt64, shift: UInt64 = latticeShift) -> UInt64 {
-        let lat = Int32(bitPattern: UInt32(truncatingIfNeeded: cell >> 32)) >> Int32(shift)
-        let lon = Int32(bitPattern: UInt32(truncatingIfNeeded: cell)) >> Int32(shift)
-        return UInt64(UInt32(bitPattern: lat)) << 32 | UInt64(UInt32(bitPattern: lon))
+        let (lat, lon) = units(of: cell)
+        return GarminGrid.pack(latUnit: lat >> Int32(shift), lonUnit: lon >> Int32(shift))
     }
 }

@@ -3,13 +3,19 @@ import Foundation
 struct MakeGPICommand: CLICommand {
     let arguments: [String]
 
-    static func pass(_ flags: CLIFlags, from source: URL, to destination: URL) -> MakeGPI {
-        var gpi = MakeGPI(source: source, destination: destination)
-        gpi.codepage = flags.value("codepage") ?? gpi.codepage
+    static func pass(_ flags: CLIFlags, from source: URL, to destination: URL) throws -> MakeGPI {
+        var gpi = MakeGPI(sources: [source], destination: destination)
+        if let name = flags.value("codepage") {
+            guard let page = CodePage.named(name) else { throw GPITrouble.unknownCodePage(name) }
+            gpi.codePage = page
+        }
         gpi.category = flags.value("category") ?? gpi.category
-        gpi.prefer = flags.value("prefer") ?? gpi.prefer
-        gpi.showOnMap = flags.has("show-on-map")
-        gpi.exclude = flags.values("exclude")
+        if let language = flags.value("prefer") {
+            gpi.language = language
+            gpi.nameOrder = ["name:" + language, "name"]
+        }
+        gpi.showsOnMap = flags.has("show-on-map")
+        gpi.hidden = HiddenTags(flags.values("exclude"))
         return gpi
     }
 
@@ -37,9 +43,9 @@ struct MakeGPICommand: CLICommand {
         if let word = excluded.first(where: { $0.split(separator: "=", maxSplits: 1).count < 2 }) {
             return CLIOutput.refuse("--exclude: \(word) is not key=value or key=*")
         }
-        let gpi = Self.pass(flags, from: source, to: destination)
-        guard MakeGPI.codePage(named: gpi.codepage) != nil else {
-            return CLIOutput.refuse(MakeGPI.Trouble.unknownCodePage(gpi.codepage).description)
+        let gpi: MakeGPI
+        do { gpi = try Self.pass(flags, from: source, to: destination) } catch {
+            return CLIOutput.refuse(ErrorWords.of(error))
         }
         do {
             MakeGPIAnswer(report: try gpi.run(), destination: gpi.destination).give()

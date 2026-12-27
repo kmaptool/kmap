@@ -5,13 +5,13 @@ import Foundation
 struct StyleRecovery {
     /// kmap makes these without an OSM way: contours, the sea, the background. Not the land, as a
     /// borrowed style may paint 0x27 as something else.
-    static let generated: Set<String> = ["L20", "L21", "L22", "A32", "A4A", "A4B"]
+    private static let generated: [ElementKind: Set<Int>] = [.line: [0x20, 0x21, 0x22], .area: [0x32, 0x4a, 0x4b]]
 
-    /// Below this share of the map's data its style cannot be told. A share, not an element count:
+    /// Below this share of the map's data its style cannot be recovered. A share, not an element count:
     /// a small region of a large map has plenty.
     static let leastShare = 0.25
     static let wholeEnough = 0.9
-    /// The codes a region must be forecast to settle to be read: the forecast is off by up to 2.
+    /// The forecast of settled codes that a region needs to be read. It is off by up to 2.
     static let worthARegion = 3
 
     let img: URL
@@ -23,6 +23,8 @@ struct StyleRecovery {
     /// Goes on below `leastShare` where no more ground can be had.
     var anyGround = false
     var lookingForMore = false
+
+    static func isGenerated(_ kind: ElementKind, _ type: Int) -> Bool { generated[kind]?.contains(type) == true }
 
     /// What can be refused before the reading.
     /// - Returns: the frame of the map.
@@ -41,7 +43,9 @@ struct StyleRecovery {
     }
 
     func run() async throws -> RecoveryReport {
-        // The steps on GCD threads do not see the task's cancellation.
+        guard let inUse = await CacheClearing.holdingOff(elevation: false) else { throw CancellationError() }
+        defer { withExtendedLifetime(inUse) {} }
+        // A task's cancellation is not seen on GCD threads.
         let stop = StopFlag()
         return try await withTaskCancellationHandler {
             try await running(stop: stop)
@@ -83,6 +87,7 @@ struct StyleRecovery {
         log.step("reading the map's elements")
         progress?.move(to: .reading)
         let dump = try ElementDumper(img: img, grounds: grounds, progress: progress).dump()
+        guard dump.count > 0 else { throw RecoveryTrouble.noElements }
         report.elements = dump.count
         log.append("\(dump.count) element(s) at the detail level, over the ground searched")
         if let finest = dump.resolutions.max(), finest < GarminGrid.fullResolution {
@@ -94,13 +99,24 @@ struct StyleRecovery {
         }
 
         // A reserve's hatch may be drawn only there.
-        let coarse =
-            (try? ElementDumper(img: img, grounds: grounds, coarserLevels: true).dump()) ?? ElementDump()
+        var coarse = ElementDump()
+        do {
+            coarse = try ElementDumper(img: img, grounds: grounds, coarserLevels: true).dump()
+        } catch let error as ImgReadError {
+            log.warn(
+                "the zoomed-out levels were not read, only the detailed levels are used:"
+                    + " \(error.localizedDescription)"
+            )
+        }
+        let folder = rulesDirectory ?? StyleFolders.base
+        let numbers = ObjectNumbers(directory: folder)
         let matcher = RecoveryMatcher(
             dump: dump,
             coarse: coarse,
             frame: frame,
             several: chosen.count > 1,
+            numbers: numbers,
+            made: ImgContainer.made(img),
             stop: stop,
             log: log,
             progress: progress
@@ -108,8 +124,15 @@ struct StyleRecovery {
         for extract in chosen { try await matcher.read(extract.file) }
         let evidence = matcher.finish()
         report.groundTags = matcher.groundTags
-        let claimants = ClaimedBuildingPass.claimingKeys(in: RuleFiles(directory: rulesDirectory ?? StyleFolders.base))
-        let layer = try TagLedger.tally(evidence, into: &report, claimedBy: claimants, stop: stop)
+        report.ground = matcher.ground
+        let claimants = ClaimedBuildingPass.claimingKeys(in: RuleFiles(directory: folder))
+        let layer = try TagLedger.tally(
+            evidence,
+            into: &report,
+            claimedBy: claimants,
+            numbers: numbers,
+            stop: stop
+        )
         if let code = layer.code {
             log.append(
                 "their 0x\(code.dropFirst()) draws the buildings another rule claims:"
@@ -122,11 +145,20 @@ struct StyleRecovery {
         try Task.checkCancellation()
         progress?.move(to: .deriving)
         let rules = rulesDirectory.map { DefaultRuleBook.load(from: $0) } ?? DefaultRuleBook.load()
+        let look = RecoveredLook(typ: typ, log: log, rulesDirectory: rulesDirectory)
+        let mapping = look.mapping(report, zooms: evidence.codes.mapValues(\.resolutions))
+        let ported = mapping?.ported() ?? []
         try StyleDerivation(
             evidence: evidence,
             rules: rules,
             typDefined: typDefined,
+            typ: look.theirs,
+            ported: ported,
+            undrawn: UndrawnRules(numbers: mapping?.undrawn ?? [:], rules: RuleCounts(report.ground, numbers)),
             ground: report.groundTags,
+            numbers: numbers,
+            levels: NumberLevels([dump, coarse], levels: evidence.levels),
+            areaPoints: matcher.areaPoints,
             stop: stop
         )
         .derive(into: &report)
@@ -146,7 +178,7 @@ struct StyleRecovery {
             )
             report.remainder = left
         }
-        RecoveredLook(typ: typ, log: log, rulesDirectory: rulesDirectory).write(into: &report)
+        look.write(ported, into: &report)
         try Task.checkCancellation()
         return report
     }

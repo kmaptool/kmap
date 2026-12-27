@@ -1,0 +1,126 @@
+;  kmap's own marks, added to whatever TYP a build uses.
+;
+;  A link of the road repair over something that stands between the 2 ends, as a kerb or a
+;  drop, is a red dashed band with a sign in the middle. The ends of a via ferrata have a
+;  climber. No other style draws these types, and a receiver draws an unknown type at random.
+;
+;  A section is added only where the TYP does not draw the mark, and only in the copy that the
+;  build compiles. Where the style uses the number for something else, the mark gets a free one.
+
+[_line]
+Type=0x0d
+; kmap: a link of the road repair over an obstacle, as a kerb, a channel or a drop.
+; Red is on no other line of the map. The dashes are the shortest ones, so that it does not
+; pass for a path, and 2 px is the least that shows on a device.
+UseOrientation=Y
+Xpm="32 2 4 1"
+"! c #D40000"
+". c none"
+"3 c #FF6B6B"
+"4 c none"
+"!!!!....!!!!....!!!!....!!!!...."
+"!!!!....!!!!....!!!!....!!!!...."
+String=0x00,Repaired link
+String=0x19,Перемычка (достроена)
+FontStyle=SmallFont
+DayCustomColor=#B00000
+NightCustomColor=#FF8080
+[end]
+
+[_point]
+Type=0x660b
+; kmap: the sign on a link of the road repair, a warning triangle.
+; The frame and the field have the colours of the other 20x20 signs. A TYP has no alpha, so the
+; slopes are smoothed by tones of that field and white. The bar and the dot are flat, which is
+; easier to see in the sun.
+DayXpm="20 20 19 1"
+". c none"
+"a c #F0F8F8"
+"b c #E0C4A8"
+"c c #F0DCC8"
+"d c #C07020"
+"e c #D09458"
+"f c #E8D0B8"
+"g c #C88440"
+"h c #D8B488"
+"i c #F8FCF8"
+"j c #C88038"
+"k c #D8B890"
+"l c #F8F4F0"
+"m c #C07830"
+"n c #D8AC80"
+"o c #F0E4D0"
+"p c #C07428"
+"q c #D0A470"
+"r c #F0E0D0"
+"...................."
+"...................."
+".........a.........."
+"........aaa........."
+"........aba........."
+".......acdca........"
+".......aedea........"
+"......afdddfa......."
+"......aghihga......."
+".....abdhihdba......"
+".....ajdhihdja......"
+"....akddhihddka....."
+"....lmddhihddml....."
+"...andddhihdddna...."
+"...opdddddddddpo...."
+"..aqddddhihddddqa..."
+"..rdddddhihdddddr..."
+".aedddddddddddddea.."
+".aaaaaaaaaaaaaaaaa.."
+"...................."
+String=0x00,Repaired link
+String=0x19,Перемычка (достроена)
+[end]
+
+[_point]
+Type=0x660a
+; kmap: the climber at each end of a via ferrata - Temaki v5.13.0 climbing.svg (CC0) at 16 px
+; in a ring, so that it is seen on any ground.
+DayXpm="16 16 3 1"
+"! c #333333"
+"- c #FFFFFF"
+". c none"
+".....!!!!!!....."
+"...!--------!..."
+"..!---!------!.."
+".!----!!----!!!."
+".--!!!!-----!!-."
+"!--!!!!!---!!!-!"
+"!-!!!!!!!-!!!!-!"
+"---!!!--!!!!!!--"
+"---!!!!---!!!!--"
+"!--!!-!!--!!!!-!"
+"!--!!-!!--!!!!-!"
+".--!!--!-!!!!!-."
+".!!!--!!!!!!!!!."
+"..!!--------!!.."
+"...!--------!..."
+".....!!--!!....."
+NightXpm="16 16 3 1"
+"! c #FFFFFF"
+"- c #555555"
+". c none"
+".....!!!!!!....."
+"...!--------!..."
+"..!---!------!.."
+".!----!!----!!!."
+".--!!!!-----!!-."
+"!--!!!!!---!!!-!"
+"!-!!!!!!!-!!!!-!"
+"---!!!--!!!!!!--"
+"---!!!!---!!!!--"
+"!--!!-!!--!!!!-!"
+"!--!!-!!--!!!!-!"
+".--!!--!-!!!!!-."
+".!!!--!!!!!!!!!."
+"..!!--------!!.."
+"...!--------!..."
+".....!!--!!....."
+String=0x00,Via ferrata
+String=0x19,Виа феррата
+[end]

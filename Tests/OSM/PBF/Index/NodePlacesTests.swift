@@ -47,6 +47,16 @@ final class NodePlacesTests: XCTestCase {
         XCTAssertNotNil(places.place(of: 9))
     }
 
+    /// As the map takes it.
+    func testOfARepeatedNodeTheLastCopyCounts() {
+        for blocks in [[[(5, 1, 1), (5, 50, 60), (9, 9, 9)]], [[(5, 1, 1)], [(5, 50, 60), (9, 9, 9)]]] {
+            var places = NodePlaces(wanted: [2, 5, 9])
+            for nodes in blocks { places.take(block(nodes.map { (Int64($0.0), Double($0.1), Double($0.2)) })) }
+            XCTAssertEqual(places.place(of: 5)?.lat, 50)
+            XCTAssertEqual(places.place(of: 9)?.lat, 9)
+        }
+    }
+
     func testTheWalkContinuesAcrossBlocks() {
         var places = NodePlaces(wanted: [2, 5, 9])
         places.take(block([(1, 1, 1), (2, 20, 30)]))
@@ -79,12 +89,6 @@ final class NodePlacesTests: XCTestCase {
             places.take(nodes)
         }
         XCTAssertLessThan(growth, TimeGrowth.mostOfLinear, "a walk per node")
-    }
-
-    func testANodeRepeatedInTheFileKeepsTheFirstPlaceItWasGiven() {
-        var places = NodePlaces(wanted: [5])
-        places.take(block([(5, 50, 60), (5, 11, 12)]))
-        XCTAssertEqual(places.place(of: 5)?.lat, 50)
     }
 
     /// Of 1 block and of many.

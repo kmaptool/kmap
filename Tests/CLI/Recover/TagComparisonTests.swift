@@ -111,7 +111,7 @@ final class TagComparisonTests: XCTestCase {
     }
 
     private func clearLine(_ code: Int) -> String {
-        TypAugment.nothing(code: code, labels: []).joined(separator: "\n") + "\n"
+        TypAugment.nothing(.line, code).joined(separator: "\n") + "\n"
     }
 
     private func clearArea(_ code: Int) -> String {

@@ -2,37 +2,35 @@ import Foundation
 
 @testable import kmap
 
-/// A GeoTIFF built byte by byte: the smallest TIFF this reader accepts, with whatever
-/// variation a case needs — either byte order, tiles or strips, either predictor, and
-/// point- or area-registered samples.
+/// The smallest GeoTIFF that kmap reads, of either byte order, in tiles or strips.
 struct TIFFFixture {
     var width = 4
     var height = 3
-    /// Row-major, height × width.
+    /// Row by row from the north.
     var samples: [Float] = []
     /// 16 for Int16, 32 for Float32.
     var bits = 16
-    /// 2 signed integer, 3 floating point — as the TIFF sample format tag has it.
+    /// 2 for signed whole numbers, 3 for floating point.
     var format = 2
     var tile: (width: Int, height: Int)?
     /// Without `tile`: rows per strip, the last one short; 1 strip when nil.
     var rowsPerStrip: Int?
     var predictor = 1
     var bigEndian = false
-    /// 1 says the tiepoint is a cell corner, 2 that it is the sample itself.
+    /// 1 for a tiepoint at the corner of a cell, 2 for one at the sample.
     var rasterType = 2
     var origin = (lon: 33.0, lat: 45.0)
+    /// The column and row at `origin`.
+    var tie = (column: 0.0, row: 0.0)
     var step = 0.25
-    /// Latitude step when it differs from the longitude one, as in a thinned tile where
-    /// longitude widens and latitude stays at the base step.
+    /// Where it is not that of the longitude.
     var stepLat: Double?
-    /// Written into the header instead of 42, for the cases that must be refused.
+    /// 42 in a TIFF.
     var magic = 42
-    /// Off to leave out the tag saying where on Earth the samples are.
+    /// Whether the file has its place on Earth.
     var placed = true
     var bands = 1
 
-    /// Writes it into `directory` and returns the URL.
     static func write(
         _ fixture: TIFFFixture,
         into directory: URL,
@@ -70,7 +68,7 @@ struct TIFFFixture {
         let across = (fixture.width + tileWidth - 1) / tileWidth
         let down = (fixture.height + tileHeight - 1) / tileHeight
 
-        // Every tile written whole, padded where it runs off the raster, as TIFF has it.
+        // Tiles are whole, padded past the raster.
         var blocks: [[UInt8]] = []
         for tileRow in 0..<down {
             for tileColumn in 0..<across {
@@ -89,8 +87,8 @@ struct TIFFFixture {
                     }
                     var bytes = line.flatMap(sample)
                     if fixture.predictor == 2, fixture.bits == 32 {
-                        // 32-bit words differenced as integers, floats included, as
-                        // libtiff and GDAL write them.
+                        // Words of 32 bits differenced as integers, floats too, as libtiff and GDAL
+                        // do.
                         var previous: UInt32 = 0
                         bytes = []
                         for value in line {
@@ -109,8 +107,8 @@ struct TIFFFixture {
                             previous = whole
                         }
                     } else if fixture.predictor == 3 {
-                        // The bytes shuffled into columns, then differenced along the row;
-                        // the shuffle is most significant byte first whatever the order.
+                        // The bytes in columns, the most significant first whatever the order, then
+                        // differenced along the row.
                         let flat = line.flatMap { value -> [UInt8] in
                             let bits =
                                 fixture.bits == 32
@@ -167,12 +165,12 @@ struct TIFFFixture {
             ]
         }
         fields.append((33550, 12, 3, [fixture.step, fixture.stepLat ?? fixture.step, 0].flatMap(f64)))
-        // Raster (0,0) maps to the stated corner.
+        // Raster (0,0) is at the corner given.
         if fixture.placed {
             fields.append(
                 (
                     33922, 12, 6,
-                    [0, 0, 0, fixture.origin.lon, fixture.origin.lat, 0]
+                    [fixture.tie.column, fixture.tie.row, 0, fixture.origin.lon, fixture.origin.lat, 0]
                         .flatMap(f64)
                 )
             )

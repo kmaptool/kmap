@@ -29,7 +29,7 @@ struct ExtractReuse: BuildStep {
             )
             return true
         }
-        guard let published = await job.expected?.value else { return servesUnchecked(job) }
+        guard let published = try await job.published() else { return servesUnchecked(job) }
         if job.cached.stamp?.isSuperseded(by: published) == true {
             log.append("the server publishes a newer extract — fetching it")
             return false
@@ -68,7 +68,8 @@ struct ExtractReuse: BuildStep {
         let found = try progress.checksum(of: job.destination, saying: t("verifying cached copy"))
         if found == published {
             log.ok("cached extract is current (\(Fmt.bytes(job.cached.size)))")
-            job.stamp(md5: found)
+            // Without an answer of the server the date of the same copy holds.
+            job.stamp(md5: found, dated: recorded?.md5 == found ? recorded?.lastModified : nil)
             return true
         }
         // Stale, or damaged where the stamp has the published sum. Only the hashed copy: another

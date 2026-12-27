@@ -261,9 +261,14 @@ waterway=ditch|Канава
 waterway=pressurised|Напорный водовод
 military=yes|Военный объект
 barrier=yes|Ограждение
+highway=raceway|Гоночная трасса
+historic=church|Церковь
+shop=general|Смешанные товары
+shop=massage|Массаж
+shop=outpost|Пункт выдачи
 
-# Barriers, sports and cuisines. Last on purpose: the first `name` that runs wins,
-# so a shop keeps its own label even when it also carries a sport or cuisine tag.
+# Barriers, sports and cuisines. A sport or a cuisine goes ahead of the kind of the
+# place, as it tells more.
 barrier=fence|Забор
 barrier=wall|Стена
 barrier=ditch|Ров

@@ -16,8 +16,14 @@ struct GroundIndexBuilder: OSMSink {
     var gramPairs: [(gram: UInt64, slot: Int32)] = []
     var relationTags: [Int64: [String: String]] = [:]
     var bareOuterOf: [Int64: Set<Int64>] = [:]
-    var bareCells: [Int64: [UInt64]] = [:]
+    var bareWays: [Int64: (cells: [UInt64], isClosed: Bool, edited: Int64?)] = [:]
+    var relationEdits: [Int64: Int64] = [:]
+    /// Of the element that comes next.
+    private var edit: Int64?
+    /// What the relations of a tagged outer way mean.
+    var meaningsAround: [Int64: Set<String>] = [:]
     var inner: Set<Int64> = []
+    var outer: Set<Int64> = []
 
     init(frame: BBox) {
         let sides = frame.sidesOf180
@@ -26,6 +32,9 @@ struct GroundIndexBuilder: OSMSink {
     }
 
     var wantedParts: OSMParts { .all }
+    static var readsEdits: Bool { true }
+
+    mutating func edited(_ seconds: Int64?) { edit = seconds }
 
     mutating func node(
         id: Int64,
@@ -41,7 +50,7 @@ struct GroundIndexBuilder: OSMSink {
         coordCells.append(cell)
         guard !tags.isEmpty else { return }
         let slot = Int32(nodes.count)
-        nodes.append(IndexedNode(id: id, cell: cell, tags: decode(pairs: tags, block)))
+        nodes.append(IndexedNode(id: id, cell: cell, tags: decode(pairs: tags, block), edited: edit))
         nodesByCell[cell, default: []].append(slot)
     }
 
@@ -60,13 +69,15 @@ struct GroundIndexBuilder: OSMSink {
             cells.append(cell)
         }
         guard cells.count >= 2 else { return }
+        // By the nodes: the frame may cut some off.
+        let isClosed = refs.first == refs.last
         let tags = decode(keys: keys, values: values, block)
         if tags.isEmpty {
             // Kept: a multipolygon may give it meaning.
-            bareCells[id] = cells
+            bareWays[id] = (cells, isClosed, edit)
             return
         }
-        appendWay(id: id, cells: cells, tags: tags)
+        appendWay(IndexedWay(id: id, cells: cells, tags: tags, isClosed: isClosed, edited: edit))
     }
 
     mutating func relation(
@@ -83,21 +94,39 @@ struct GroundIndexBuilder: OSMSink {
         guard kind == GroundIndex.multipolygonType || kind == GroundIndex.boundaryType
         else { return }
         relationTags[id] = tags
+        relationEdits[id] = edit
+        let meaning = TagMeaning.of(tags)
         let kinds = memberKinds.exactly, ids = memberIDs.exactly, roles = memberRoles.exactly
         // 3 packed fields the decoder does not reconcile: the shortest bounds them.
         for i in 0..<min(kinds.count, ids.count, roles.count) where kinds[i] == 1 {
             let role = block.text(Int(roles[i]))
             if role == GroundIndex.innerRole { inner.insert(ids[i]); continue }
             guard role.isEmpty || role == GroundIndex.outerRole else { continue }
-            if bareCells[ids[i]] != nil {
+            outer.insert(ids[i])
+            if bareWays[ids[i]] != nil {
                 bareOuterOf[ids[i], default: []].insert(id)
+            } else if let meaning {
+                meaningsAround[ids[i], default: []].insert(meaning)
             }
         }
     }
 
-    mutating func appendWay(id: Int64, cells: [UInt64], tags: [String: String]) {
-        let slot = Int32(ways.count)
-        ways.append(IndexedWay(id: id, cells: cells, tags: tags))
+    /// What each way gets from its relations, once all are read.
+    mutating func markRings() {
+        for at in ways.indices {
+            let id = ways[at].id
+            ways[at].isInner = inner.contains(id)
+            // A piece of the edge of a hole has no side of its own.
+            ways[at].isTwofold = ways[at].isInner && !ways[at].isClosed
+            ways[at].boundsArea = ways[at].isClosed || outer.contains(id)
+            guard let around = meaningsAround[id] else { continue }
+            if around != Set([TagMeaning.of(ways[at].tags)].compactMap { $0 }) { ways[at].isTwofold = true }
+        }
+    }
+
+    mutating func appendWay(_ way: IndexedWay) {
+        let slot = Int32(ways.count), cells = way.cells
+        ways.append(way)
         for gram in CellGram.grams(of: cells) {
             gramPairs.append((gram, slot))
         }

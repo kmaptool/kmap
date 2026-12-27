@@ -1,0 +1,22 @@
+/// The tags read.
+enum TIFFTag: Int {
+    case imageWidth = 256
+    case imageLength = 257
+    case bitsPerSample = 258
+    case compression = 259
+    case fillOrder = 266
+    case stripOffsets = 273
+    case samplesPerPixel = 277
+    case rowsPerStrip = 278
+    case stripByteCounts = 279
+    case predictor = 317
+    case tileWidth = 322
+    case tileLength = 323
+    case tileOffsets = 324
+    case tileByteCounts = 325
+    case sampleFormat = 339
+    case modelPixelScale = 33550
+    case modelTiepoint = 33922
+    case geoKeyDirectory = 34735
+    case gdalNodata = 42113
+}

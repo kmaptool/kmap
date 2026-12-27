@@ -5,18 +5,18 @@ struct ContourLimits: BuildStep {
 
     /// Nil if any outline is missing: a partial one would cut contours over real data.
     func outline() async -> GroundMask? {
-        var regions: [[RegionOutline.Ring]] = []
-        for region in recipe.regions {
-            guard let rings = await RegionOutline.rings(for: region) else {
+        var outlines: [RegionOutline] = []
+        for (region, outline) in zip(recipe.regions, await context.outlines.all()) {
+            guard let outline else {
                 log.warn(
                     "no outline for \(region.name) — contours will cover the whole"
                         + " rectangle, including ground outside the region"
                 )
                 return nil
             }
-            regions.append(rings)
+            outlines.append(outline)
         }
-        guard let mask = GroundMask(regions: regions) else { return nil }
+        guard let mask = GroundMask(of: outlines) else { return nil }
         log.append("contours will be cut to the region outline(s)")
         return mask
     }
@@ -37,11 +37,12 @@ struct ContourLimits: BuildStep {
         for (index, extract) in extracts.enumerated() {
             do {
                 water.add(
-                    contentsOf: try WaterScan.bodies(
-                        in: extract,
+                    contentsOf: try WaterScan(
+                        url: extract,
                         shouldStop: control.stopAsked,
                         progress: report.part(index, of: course)
                     )
+                    .bodies()
                 )
             } catch is CancellationError {
                 break

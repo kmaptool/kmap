@@ -4,34 +4,38 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// A URLSession streaming byte ranges into part files, a data task per part. The length of a part
+/// The requests of 1 download, each streaming a byte range into its part file. The length of a part
 /// file is the only record of its progress.
 final class RangeSession: Sendable {
     /// Per request; a whole resource may take a day.
     static let requestTimeout: TimeInterval = 60
 
-    private let session: URLSession
-    private let receiver: RangeReceiver
-    /// True once the session is invalidated. A task is made under the same lock, since one
-    /// made on a dead session aborts the process.
-    private let invalidated = Locked(false)
+    static let receiver = RangeReceiver()
+
+    /// 1 for all downloads, for the life of the process. On Linux and Windows each session keeps
+    /// files open after its end, and one that is freed corrupts memory with the libcurl of
+    /// Ubuntu 26.04.
+    static let connections: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = requestTimeout
+        config.timeoutIntervalForResource = .day
+        // Each download has its own number. A request that waits in the session times out there,
+        // though no request was sent. The number is an Int32 to curl on Windows.
+        config.httpMaximumConnectionsPerHost = Int(Int32.max)
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        return URLSession(configuration: config, delegate: receiver, delegateQueue: receiver.queue)
+    }()
+
+    private let progress: DownloadProgress
+    /// Those in flight, by number. Nil once cancelled.
+    private let running = Locked<[Int: URLSessionTask]?>([:])
 
     init(progress: DownloadProgress) {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = Self.requestTimeout
-        config.timeoutIntervalForResource = .day
-        config.httpMaximumConnectionsPerHost = PartFiles.maxParts
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        receiver = RangeReceiver(progress: progress)
-        session = URLSession(configuration: config, delegate: receiver, delegateQueue: nil)
+        self.progress = progress
     }
 
-    deinit {
-        // URLSession keeps its delegate until invalidated.
-        RetiredSessions.cancel(session)
-    }
-
-    var isCancelled: Bool { receiver.isCancelled }
+    var isCancelled: Bool { running.withLock { $0 == nil } }
 
     /// Whether 2 `Last-Modified` values are 1 moment. HTTP has 3 spellings of a date, and servers
     /// behind 1 name may differ. Values that are not both dates are compared as text.
@@ -47,9 +51,9 @@ final class RangeSession: Sendable {
     }
 
     /// Whether a `Content-Range` ("bytes 100-199/1000") is the `Range` asked ("bytes=100-199"
-    /// or "bytes=100-"): it starts there, ends no later, and is of a file of `total` bytes.
-    /// An answer it cannot read is taken on trust.
-    static func serves(_ contentRange: String, asked range: String, total: Int64? = nil) -> Bool {
+    /// or "bytes=100-"): it starts there and ends no later. An answer that does not parse is taken on
+    /// trust.
+    static func serves(_ contentRange: String, asked range: String) -> Bool {
         func bounds(_ text: Substring?) -> (from: Int64?, to: Int64?) {
             guard let text else { return (nil, nil) }
             let ends = text.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
@@ -62,58 +66,46 @@ final class RangeSession: Sendable {
         guard let askedFrom = asked.from, let servedFrom = served.from else { return true }
         if askedFrom != servedFrom { return false }
         if let askedTo = asked.to, let servedTo = served.to, servedTo > askedTo { return false }
-        if let total, halves.count > 1, let servedTotal = Int64(halves[1]), servedTotal != total { return false }
         return true
     }
 
     func cancel() {
-        receiver.markCancelled()
-        invalidated.withLock { dead in
-            dead = true
-            RetiredSessions.cancel(session)
+        let stopped = running.withLock { running in
+            defer { running = nil }
+            return running ?? [:]
         }
+        for task in stopped.values { Self.receiver.stop(task, with: DownloadError.cancelled) }
     }
 
     /// The rest of `part` in 1 request, appended to its file. Without ranges the part starts over.
     func fetch(_ part: RangeSessionPart, from url: URL, ranged: Bool) async throws {
-        // A retry sleep can end after `cancel()` invalidated the session, and a task made
-        // on a dead session never completes.
+        // A retry sleep can end after `cancel()`.
         if isCancelled { throw DownloadError.cancelled }
         try Network.ensureOpen(url)
+        try Paths.make(part.url.deletingLastPathComponent())
+        let handle = try FileTools.openForWriting(part.url, appending: ranged)
+        // Whatever size the folder has for it.
+        let written = Int64(try handle.offset())
         var request = URLRequest(url: url)
+        request.setValue(RemoteProbe.identity, forHTTPHeaderField: "Accept-Encoding")
         if ranged {
-            request.setValue(
-                "bytes=\(part.start + part.written)-\(part.end)",
-                forHTTPHeaderField: "Range"
-            )
+            request.setValue("bytes=\(part.start + written)-\(part.end)", forHTTPHeaderField: "Range")
             // The range only of the sized copy: a replaced one comes whole and is detected.
             if let lastModified = part.lastModified { request.setValue(lastModified, forHTTPHeaderField: "If-Range") }
-        } else {
-            FileTools.removeIfPresent(part.url)
         }
 
-        Paths.ensure(part.url.deletingLastPathComponent())
-        let handle = try FileTools.openForWriting(part.url)
-
-        guard let task = invalidated.withLock({ dead in dead ? nil : session.dataTask(with: request) }) else {
-            try? handle.close()
-            throw DownloadError.cancelled
+        let task = Self.connections.dataTask(with: request), number = task.taskIdentifier
+        Self.receiver.expect(task, of: part, progress, into: handle, room: part.length - written)
+        let isWanted = running.withLock { running in
+            running?[number] = task
+            return running != nil
         }
+        defer { running.withLock { $0?[number] = nil } }
+        if !isWanted { Self.receiver.stop(task, with: DownloadError.cancelled) }
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                // Known to the receiver before the first byte can arrive.
-                receiver.expect(
-                    task,
-                    part: part.index,
-                    total: part.total,
-                    lastModified: part.lastModified,
-                    into: handle,
-                    resuming: continuation
-                )
-                task.resume()
-            }
+            try await Self.receiver.end(of: task) { task.resume() }
         } onCancel: {
-            task.cancel()
+            Self.receiver.stop(task, with: URLError(.cancelled))
         }
     }
 }

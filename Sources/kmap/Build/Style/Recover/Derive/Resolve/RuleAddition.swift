@@ -10,4 +10,7 @@ struct RuleAddition {
     var resolutions: [Int: Int] = [:]
     /// Written with `& building!=*`: their map draws the buildings with this tag as buildings.
     var openOnly = false
+
+    /// Of its key.
+    func takes(_ value: String) -> Bool { tag.dropFirst(key.count + 1) == value || tag == key + "=*" }
 }

@@ -2,8 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// Parsing Geofabrik's region index: the coverage a region reports, the parent links
-/// between extracts, the download URLs and the search ranking.
 final class RegionIndexTests: XCTestCase {
     private func feature(
         id: String,
@@ -22,7 +20,7 @@ final class RegionIndexTests: XCTestCase {
         return out
     }
 
-    /// A GeoJSON ring: an array of [lon, lat] pairs.
+    /// An array of [lon, lat] pairs.
     private func ring(_ points: [(Double, Double)]) -> [[Double]] {
         points.map { [$0.0, $0.1] }
     }
@@ -66,7 +64,7 @@ final class RegionIndexTests: XCTestCase {
     }
 
     func testAMultiPolygonKeepsABoxPerRing() throws {
-        // MultiPolygon nests its rings one level deeper than Polygon does.
+        // A MultiPolygon has its rings 1 level deeper than a Polygon.
         let multi: [String: Any] = [
             "properties": ["id": "x/islands", "name": "Islands"],
             "geometry": [
@@ -85,8 +83,7 @@ final class RegionIndexTests: XCTestCase {
     }
 
     func testARegionReachingAcrossTheDateLineIsNotOneBoxRoundTheWorld() throws {
-        // Rings either side of 180°: one box around them all spans the globe, and
-        // elevation is fetched cell by cell.
+        // Rings on both sides of 180 deg: 1 box round them would span the globe.
         let antimeridian: [String: Any] = [
             "properties": ["id": "continent/antimeridian-region", "name": "Antimeridian Region"],
             "geometry": [
@@ -113,14 +110,14 @@ final class RegionIndexTests: XCTestCase {
         )
         XCTAssertEqual(region.boxes.count, 2)
         XCTAssertEqual(region.demTileCount, 3 * 3 + 2 * 3)
-        // The bbox still spans the globe; only the count of ground does not.
+        // The bbox still spans the globe, the count of ground does not.
         XCTAssertEqual(region.bbox, box(-180, -19, 180, -16))
         XCTAssertLessThan(region.demTileCount, region.bbox.demTileCount / 20)
     }
 
     func testAntarcticaStaysOneRectangleFromEdgeToEdge() throws {
-        // A single ring spanning the whole longitude range: a rule that looked for an
-        // empty stretch of longitude would read its middle as the gap.
+        // 1 ring over all longitudes: a search for an empty stretch would take its middle for the
+        // gap.
         let fullWidth = feature(
             id: "full-width-region",
             name: "Full Width Region",
@@ -137,8 +134,7 @@ final class RegionIndexTests: XCTestCase {
         XCTAssertGreaterThan(region.demTileCount, 0)
     }
 
-    /// The index as the cache keeps it is read with no word to the server; a cache that
-    /// holds none, or a page in its place, gives none.
+    /// Without a request. A cache without an index, or with a page in its place, gives none.
     func testTheKeptIndexIsReadFromTheCacheAlone() throws {
         let before = try? Data(contentsOf: Paths.indexCache)
         addTeardownBlock {
@@ -158,22 +154,82 @@ final class RegionIndexTests: XCTestCase {
         XCTAssertNil(RegionIndex.kept())
     }
 
-    /// A page answering 200 in the index's place, a captive portal's: the copy kept from
-    /// before serves, and the page is not taken for an index.
+    /// A test run has no network.
+    func testADamagedIndexDoesNotHideThatThereIsNoNetwork() async throws {
+        let before = try? Data(contentsOf: Paths.indexCache)
+        addTeardownBlock {
+            FileTools.removeIfPresent(Paths.indexCache)
+            if let before { try? FileTools.write(before, to: Paths.indexCache) }
+        }
+        Paths.ensure(Paths.indexCache.deletingLastPathComponent())
+        try FileTools.write(Data(count: 5000), to: Paths.indexCache)
+        do {
+            _ = try await RegionIndex().load()
+            XCTFail("a damaged index")
+        } catch {
+            guard case RegionIndex.LoadError.network = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    /// It would shadow the good copy for a week.
+    func testAPageInTheIndexsPlaceIsNotKept() async throws {
+        let before = try? Data(contentsOf: Paths.indexCache)
+        addTeardownBlock {
+            FileTools.removeIfPresent(Paths.indexCache)
+            if let before { try? FileTools.write(before, to: Paths.indexCache) }
+        }
+        Paths.ensure(Paths.indexCache.deletingLastPathComponent())
+        func listing(_ id: String) throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["features": [feature(id: id, name: id)]])
+        }
+        let kept = try listing("andorra"), newer = try listing("monaco"), index = RegionIndex()
+        try FileTools.write(kept, to: Paths.indexCache)
+        let isNew = try await index.load(forceRefresh: true) { _, _ in Data("<html>Sign in</html>".utf8) }
+        XCTAssertFalse(isNew)
+        XCTAssertNotNil(index.region("andorra"))
+        XCTAssertEqual(try Data(contentsOf: Paths.indexCache), kept)
+        let isNewer = try await index.load(forceRefresh: true) { _, _ in newer }
+        XCTAssertTrue(isNewer)
+        XCTAssertNotNil(index.region("monaco"))
+        XCTAssertEqual(try Data(contentsOf: Paths.indexCache), newer)
+    }
+
+    func testAPointOffTheGlobeIsLeftOut() throws {
+        let ring: [[Double]] = [[1, 42], [1e10, 42], [2, 42], [2, 91], [2, 43], [-181, 43], [1, 42]]
+        var bad = feature(id: "bad", name: "Bad")
+        bad["geometry"] = ["type": "Polygon", "coordinates": [ring]]
+        let region = try XCTUnwrap(try index([bad]).region("bad"))
+        XCTAssertEqual(region.boxes, [box(1, 42, 2, 43)])
+        XCTAssertEqual(region.rings.first?.count, 4)
+        bad["geometry"] = ["type": "Polygon", "coordinates": [[[180, -90], [-180, 90]]]]
+        XCTAssertEqual(try index([bad]).region("bad")?.boxes, [box(-180, -90, 180, 90)], "its edges are on it")
+    }
+
+    func testTheKeptIndexIsFreshForAWeek() throws {
+        let file = try scratchFolder().appendingPathComponent("index"), now = Date()
+        XCTAssertFalse(RegionIndex.isFresh(file, now: now))
+        try FileTools.write("x", to: file)
+        for (age, isFresh) in [(1.0, true), (6 * .day, true), (8 * .day, false), (-.day, false)] {
+            try FileDates.setModified(file, to: now.addingTimeInterval(-age))
+            XCTAssertEqual(RegionIndex.isFresh(file, now: now), isFresh, "\(age)")
+        }
+    }
+
+    /// As the page of a captive portal: the cached copy is used.
     func testAPageInTheIndexsPlaceFallsBackOnTheKeptCopy() throws {
         let kept = try JSONSerialization.data(withJSONObject: ["features": [feature(id: "andorra", name: "Andorra")]])
         let page = Data("<html>Sign in to the Wi-Fi</html>".utf8)
         let read = try RegionIndex.tables(from: page, fetched: true) { kept }
         XCTAssertTrue(read.stale)
         XCTAssertNotNil(read.tables.regions["andorra"])
-        // Nothing kept: the failure says the index was the trouble.
+        // Without a cached copy the failure names the index.
         XCTAssertThrowsError(try RegionIndex.tables(from: page, fetched: true) { nil }) {
             guard case RegionIndex.LoadError.malformed = $0 else { return XCTFail("\($0)") }
         }
     }
 
     func testARegionWithNoGeometryIsKeptWithNoCoverage() throws {
-        // A grouping row carries no outline of its own; dropping it loses its children.
+        // A grouping row has no outline. Without it its children would be lost.
         let region = try XCTUnwrap(
             try index([feature(id: "continent", name: "Continent")])
                 .region("continent")
@@ -184,7 +240,7 @@ final class RegionIndexTests: XCTestCase {
     }
 
     func testCoordinatesArrivingAsNSNumberAreReadTheSameAsDoubles() throws {
-        // JSONSerialization types whole numbers as NSNumber rather than Double.
+        // JSONSerialization gives whole numbers as NSNumber, not Double.
         let whole: [String: Any] = [
             "properties": ["id": "x/whole", "name": "Whole"],
             "geometry": [
@@ -215,7 +271,7 @@ final class RegionIndexTests: XCTestCase {
     }
 
     func testTheRootsAreTheRegionsWithNoParentPresent() throws {
-        // A row naming a parent the file does not contain is a root, not a lost region.
+        // A row with a parent that is not in the file is a root.
         let parsed = try index([
             feature(id: "continent", name: "Continent"),
             feature(id: "island", name: "Island"),
@@ -248,7 +304,7 @@ final class RegionIndexTests: XCTestCase {
     }
 
     func testAFileWhereEveryRegionHasAParentIsRefusedRatherThanWalkedForEver() throws {
-        // Two regions naming each other as parent leave no root at all.
+        // 2 regions that are each other's parent leave no root.
         let data = try JSONSerialization.data(withJSONObject: [
             "features": [
                 feature(id: "a", name: "A", parent: "b"),
@@ -277,8 +333,8 @@ final class RegionIndexTests: XCTestCase {
     }
 
     func testAHitOnTheIdIsRankedByWhereItSitsInTheIdNotInTheName() throws {
-        // The match offset is measured in whichever string matched: here the id is longer
-        // than its own name, so an index taken from one and used in the other is past the end.
+        // The offset is in the string that matched. Here the id is longer than the name, so its
+        // offset would be past the end of the name.
         let parsed = try index([
             feature(
                 id: "large-region/inland/child-region",
@@ -336,7 +392,7 @@ final class RegionIndexTests: XCTestCase {
         ])
         let hits = parsed.search("coastal").map(\.name)
         XCTAssertEqual(hits.first, "Coastal")
-        // The one that cannot be downloaded sinks below the ones that can.
+        // The one without a download is last.
         XCTAssertEqual(hits.last, "Coastal Region")
         XCTAssertTrue(hits.contains("Upper Coastal"))
     }
@@ -384,5 +440,18 @@ final class RegionIndexTests: XCTestCase {
         XCTAssertThrowsError(try parsed.parse(Data("{}".utf8)))
         XCTAssertNotNil(parsed.region("continent"))
         XCTAssertEqual(parsed.rootIDs, ["continent"])
+    }
+
+    func testAStoppedLoadIsNoFailure() async throws {
+        for stop in [CancellationError() as Error, URLError(.cancelled)] {
+            let loading = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                try await RegionIndex().load(forceRefresh: true) { _, _ in throw stop }
+            }
+            do {
+                _ = try await loading.value
+                XCTFail("\(stop)")
+            } catch is CancellationError {}
+        }
     }
 }

@@ -6,7 +6,6 @@ import XCTest
 import WinSDK
 #endif
 
-/// The small file helpers: name slugs, existence and size, directory contents.
 final class FileToolsTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -29,7 +28,7 @@ final class FileToolsTests: XCTestCase {
     // MARK: Names
 
     func testARegionIdBecomesAFilesystemSafeToken() {
-        // The result becomes part of the map file's name.
+        // For the name of the map file.
         XCTAssertEqual(FileTools.slugify("continent/large-region"), "continent-large-region")
         XCTAssertEqual(
             FileTools.slugify("continent/large-region/child-region"),
@@ -57,7 +56,7 @@ final class FileToolsTests: XCTestCase {
         XCTAssertFalse(FileTools.slugify("../../etc/passwd").contains("/"))
         XCTAssertFalse(FileTools.slugify("a b\tc").contains(" "))
         XCTAssertFalse(FileTools.slugify("what?*|<>").contains("?"))
-        // Leading and trailing separators go, so no file is named "-something".
+        // So that no file is named "-something".
         XCTAssertEqual(FileTools.slugify("/leading/"), "leading")
         XCTAssertEqual(FileTools.slugify("---"), "")
     }
@@ -75,6 +74,29 @@ final class FileToolsTests: XCTestCase {
         XCTAssertEqual(FileTools.size(of: real), 1234)
         XCTAssertNotNil(FileTools.modified(of: real))
     }
+
+    #if !os(Windows)
+    /// A read goes through it.
+    func testTheSizeAndTheDateAreThoseOfTheFileThatALinkLeadsTo() throws {
+        let real = try write("real.bin", bytes: 1234), link = directory.appendingPathComponent("link")
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileDates.setModified(real, to: date)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        XCTAssertEqual(FileTools.size(of: link), 1234)
+        XCTAssertEqual(FileTools.modified(of: link), date)
+        FileTools.removeIfPresent(real)
+        XCTAssertEqual(FileTools.size(of: link), 0)
+        XCTAssertNil(FileTools.modified(of: link))
+    }
+
+    func testAFolderIsListedThroughALinkToIt() throws {
+        _ = try write("a.hgt"); _ = try write(".hidden")
+        let link = try scratchFolder().appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory)
+        XCTAssertEqual(FileTools.contents(of: link).map(\.path), [link.appendingPathComponent("a.hgt").path])
+        XCTAssertEqual(try FileTools.entries(of: link).map(\.lastPathComponent).sorted(), [".hidden", "a.hgt"])
+    }
+    #endif
 
     func testContentsAreSortedAndCanBeFilteredByExtensionWhateverItsCase() throws {
         _ = try write("b.hgt"); _ = try write("a.hgt")
@@ -94,26 +116,12 @@ final class FileToolsTests: XCTestCase {
         )
     }
 
-    func testEmptyingADirectoryLeavesTheDirectoryItself() throws {
-        _ = try write("one"); _ = try write("two")
-        try FileManager.default.createDirectory(
-            at: directory.appendingPathComponent("sub"),
-            withIntermediateDirectories: true
-        )
-        FileTools.emptyDirectory(directory)
-        XCTAssertTrue(FileTools.exists(directory))
-        XCTAssertTrue(FileTools.contents(of: directory).isEmpty)
-        // And on something that is not there, it does nothing rather than throwing.
-        FileTools.emptyDirectory(directory.appendingPathComponent("absent"))
-    }
-
     func testRemovingSomethingAbsentIsNotAnError() {
         FileTools.removeIfPresent(directory.appendingPathComponent("absent"))
     }
 
-    func testTheFreeSpaceOfARealVolumeIsAPositiveNumber() {
-        // Read before a build to refuse one that cannot finish; zero would refuse them all.
-        XCTAssertGreaterThan(FileTools.freeSpaceBytes(at: directory), 0)
+    func testTheFreeSpaceOfARealVolumeIsAPositiveNumber() throws {
+        XCTAssertGreaterThan(try XCTUnwrap(FileTools.freeSpaceBytes(at: directory)), 0)
     }
 
     func testCopyingMakesASecondFileAndRefusesToOverwriteOne() throws {
@@ -138,7 +146,7 @@ final class FileToolsTests: XCTestCase {
         let fresh = try FileTools.openForWriting(url, appending: false)
         try fresh.write(contentsOf: Data("x".utf8))
         try fresh.close()
-        // Not appending is a fresh file: nothing of "onetwo" is left behind the "x".
+        // Without appending nothing of "onetwo" stays.
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "x")
     }
 
@@ -161,7 +169,7 @@ final class FileToolsTests: XCTestCase {
     }
 
     func testAWalkGoesThroughLinkedFoldersAndNamesFilesThroughTheLink() throws {
-        // The cache itself a link, and 1 source's folder a link to another disk.
+        // The cache is a link, and so is the folder of 1 source.
         let elsewhere = directory.appendingPathComponent("elsewhere/COP1")
         let disk = directory.appendingPathComponent("disk/fab")
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
@@ -179,7 +187,7 @@ final class FileToolsTests: XCTestCase {
                 at: cache.appendingPathComponent("FAB1"),
                 withDestinationURL: disk
             )
-            // A link back up, which the walk must not follow round.
+            // A link back up, which is not to be followed round.
             try FileManager.default.createSymbolicLink(
                 at: disk.appendingPathComponent("up"),
                 withDestinationURL: directory
@@ -193,8 +201,7 @@ final class FileToolsTests: XCTestCase {
     }
 
     #if os(Windows)
-    /// Foundation's URL resource values trap on Windows on a file of 2 to 4 GB, which a
-    /// map of a large country is. Every helper that looks at a file must answer for one.
+    /// URL resource values trap on Windows on a file of 2 to 4 GB, as the map of a large country.
     func testAFileOfSeveralGigabytesIsAnsweredFor() throws {
         let big = try write("big.img")
         try Self.makeSparse(big, size: 2_500_000_000)
@@ -207,7 +214,7 @@ final class FileToolsTests: XCTestCase {
         XCTAssertFalse(TypLibrary.isDirectory(big))
     }
 
-    /// Sized without writing, so the test costs no disk space.
+    /// Without writing, so it takes no disk space.
     private static func makeSparse(_ url: URL, size: Int64) throws {
         let handle = url.nativePath.withCString(encodedAs: UTF16.self) {
             CreateFileW($0, DWORD(GENERIC_WRITE), 0, nil, DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
@@ -225,10 +232,13 @@ final class FileToolsTests: XCTestCase {
     }
     #endif
 
-    /// A full disk is told apart however it comes: plain, from Foundation, or wrapped.
+    /// Plain, from Foundation, or wrapped.
     func testAFullDiskIsKnownHoweverItIsWrapped() {
         XCTAssertTrue(FileTools.isOutOfSpace(POSIXError(.ENOSPC)))
         XCTAssertTrue(FileTools.isOutOfSpace(CocoaError(.fileWriteOutOfSpace)))
+        #if !os(Windows)
+        XCTAssertTrue(FileTools.isOutOfSpace(POSIXError(.EDQUOT)), "a quota")
+        #endif
         let wrapped = NSError(
             domain: NSCocoaErrorDomain,
             code: CocoaError.fileWriteUnknown.rawValue,
@@ -241,7 +251,7 @@ final class FileToolsTests: XCTestCase {
 
     // MARK: Tree size
 
-    /// A folder weighs the files under it; folder entries count nothing.
+    /// Folders themselves have no size.
     func testATreeWeighsItsFilesOnly() throws {
         let tree = directory.appendingPathComponent("map.gmap")
         try FileManager.default.createDirectory(
@@ -254,8 +264,19 @@ final class FileToolsTests: XCTestCase {
         XCTAssertEqual(FileTools.treeSize(of: tree.appendingPathComponent("a/1.img")), 300, "a file is itself")
     }
 
+    func testAFileWithAnotherNameElsewhereIsNotFreed() throws {
+        let kept = try write("cached.osm.pbf", bytes: 700), tree = directory.appendingPathComponent("work")
+        try FileManager.default.createDirectory(at: tree, withIntermediateDirectories: true)
+        try FileTools.write(Data(count: 50), to: tree.appendingPathComponent("1.img"))
+        try XCTSkipUnless(FileTools.hardLink(kept, at: tree.appendingPathComponent("held.osm.pbf")), "no hard links")
+        XCTAssertEqual(FileTools.treeSize(of: tree), 750)
+        XCTAssertEqual(FileTools.sizeFreed(byRemoving: tree), 50)
+        try FileTools.remove(kept)
+        XCTAssertEqual(FileTools.sizeFreed(byRemoving: tree), 750, "the only name by now")
+    }
+
     #if !os(Windows)
-    /// A link counts as itself: what it points to stays where it is.
+    /// What it leads to stays where it is.
     func testATreeCountsALinkAsItself() throws {
         let target = try write("big.hgt", bytes: 10_000)
         let tree = directory.appendingPathComponent("work")
@@ -268,4 +289,14 @@ final class FileToolsTests: XCTestCase {
         XCTAssertLessThan(FileTools.treeSize(of: tree), 10_000)
     }
     #endif
+
+    /// Foundation keeps the first answer in the value of the URL.
+    func testAFolderIsLookedAtAnew() throws {
+        let place = try scratchFolder().appendingPathComponent("place")
+        Paths.ensure(place)
+        XCTAssertTrue(FileTools.isDirectoryItself(place))
+        try FileTools.remove(place)
+        try FileTools.write("a file", to: place)
+        XCTAssertFalse(FileTools.isDirectoryItself(place))
+    }
 }

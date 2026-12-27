@@ -25,6 +25,18 @@ final class SettingsCacheClearingTests: XCTestCase {
         }
     }
 
+    /// A recovery and a fetch of elevation hold no other lock.
+    func testACacheHeldByAnyWorkIsInUse() async {
+        Paths.ensure(Paths.locks)
+        for elevation in [false, true] {
+            var held = HeldLock(trying: CacheClearing.inUseLock(elevation: elevation), shared: true)
+            XCTAssertEqual(held?.isHeld, true)
+            XCTAssertTrue(SettingsCacheClearing.isInUse(elevation: elevation))
+            held = nil
+            XCTAssertFalse(SettingsCacheClearing.isInUse(elevation: elevation))
+        }
+    }
+
     private func folder(_ name: String) throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -71,7 +83,7 @@ final class SettingsCacheClearingTests: XCTestCase {
             )
         ]
         let other: [(CacheFolderKind, [String])] = [
-            (.elevationTop, ["N54E019.hgt", "notes.txt"]),
+            (.elevationTop, ["N54E019.hgt", "notes.txt", "notes.old"]),
             (
                 .source,
                 [
@@ -91,6 +103,12 @@ final class SettingsCacheClearingTests: XCTestCase {
                 ]
             )
         ]
+        // A killed kmap sets aside under a name of its own.
+        for (kind, name) in [(CacheFolderKind.source, "N54E019.hgt"), (.extracts, "andorra.osm.pbf")] {
+            let aside = FileTools.setAside(URL(fileURLWithPath: "/" + name)).lastPathComponent
+            XCTAssertTrue(CacheClearing.isOwn(aside, in: kind), aside)
+            XCTAssertFalse(CacheClearing.isOwn(name + ".old", in: kind), name)
+        }
         for (kind, names) in own {
             for name in names { XCTAssertTrue(CacheClearing.isOwn(name, in: kind), "\(kind) \(name)") }
         }
@@ -157,9 +175,12 @@ final class SettingsCacheClearingTests: XCTestCase {
         let pbf = try folder("cache").appendingPathComponent("pbf")
         try write("12345", pbf.appendingPathComponent("a.osm.pbf"))
         try write("1", pbf.appendingPathComponent("a.osm.pbf.stamp"))
-        try write("12", pbf.appendingPathComponent("b.osm.pbf.part0"))
+        try write("12", pbf.appendingPathComponent("b.osm.pbf.new.part0"))
         try write("123", pbf.appendingPathComponent("c.osm.pbf.stamp.suspect"))
-        let kept = ["planet-latest.osm.pbf", "my.osm.pbf.backup", "x.osm.pbfx", "notes.txt", "old/2019/france.osm.pbf"]
+        let kept = [
+            "planet-latest.osm.pbf", "my.osm.pbf.backup", "x.osm.pbfx", "notes.txt", "old/2019/france.osm.pbf",
+            "my.osm.pbf.part1"
+        ]
         for name in kept { try write("keep", pbf.appendingPathComponent(name)) }
         let (asked, gone) = clear(pbf, elevation: false)
         XCTAssertEqual(asked, 11)
@@ -167,7 +188,7 @@ final class SettingsCacheClearingTests: XCTestCase {
         XCTAssertEqual(gone.bytes, 11)
         XCTAssertEqual(
             FileTools.contents(of: pbf).map(\.lastPathComponent),
-            ["my.osm.pbf.backup", "notes.txt", "old", "planet-latest.osm.pbf", "x.osm.pbfx"]
+            ["my.osm.pbf.backup", "my.osm.pbf.part1", "notes.txt", "old", "planet-latest.osm.pbf", "x.osm.pbfx"]
         )
         XCTAssertTrue(FileTools.exists(pbf.appendingPathComponent("old/2019/france.osm.pbf")))
     }
@@ -189,12 +210,24 @@ final class SettingsCacheClearingTests: XCTestCase {
         XCTAssertEqual(FileTools.contents(of: pbf).map(\.lastPathComponent), ["france.osm.pbf"])
     }
 
+    /// A copy that a person made has the ending of kmap's too.
+    func testACopyIsKmapsWhereItsExtractIs() async throws {
+        let root = try folder("cache"), pbf = root.appendingPathComponent("pbf")
+        let index = root.appendingPathComponent("geofabrik-index.json")
+        try write(#"{"features":[{"properties":{"id":"france","name":"France"}}]}"#, index)
+        let own = ["france.osm.pbf.new", "france.osm.pbf.part2", "mars.osm.pbf", "mars.osm.pbf.stamp"]
+        let kept = ["france.osm.pbf.old", "mine.osm.pbf", "mine.osm.pbf.new", "mine.osm.pbf.old"]
+        for name in own + kept { try write("1", pbf.appendingPathComponent(name)) }
+        XCTAssertEqual(CacheClearing.clear(pbf, elevation: false, index: index).bytes, 4)
+        XCTAssertEqual(FileTools.contents(of: pbf).map(\.lastPathComponent), kept)
+    }
+
     func testDownloadsBesideTheTilesGoToo() async throws {
         let root = try folder("cache")
         let hgt = root.appendingPathComponent("hgt")
         try write("12", hgt.appendingPathComponent("COP1/N01E001.hgt"))
         let tifs = root.appendingPathComponent("copernicus-tif")
-        let chunks = root.appendingPathComponent(GEDTM30.v12.chunkDirectory.lastPathComponent)
+        let chunks = root.appendingPathComponent(GEDTM30.v12.chunks.directory.lastPathComponent)
         try write("1234", tifs.appendingPathComponent("N02E002.tif"))
         try write("12", tifs.appendingPathComponent("N03E003.assembling.part0"))
         try write("123", chunks.appendingPathComponent("0-100.deflate"))

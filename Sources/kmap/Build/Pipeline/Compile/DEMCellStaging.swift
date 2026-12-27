@@ -7,20 +7,15 @@ struct DEMCellStaging: BuildStep {
     /// Links or copies of the cells inside the outlines, so mkgmap shades no other ground. A
     /// burned copy goes before its original.
     func stage() -> [URL] {
-        let ranked = relief.store.searchPaths()
-        guard !ranked.isEmpty else { return nothingFound() }
+        guard !relief.store.searchPaths().isEmpty else { return nothingFound() }
         let staged = workDirectory.appendingPathComponent("dem-cells", isDirectory: true)
         FileTools.removeIfPresent(staged)
         Paths.ensure(staged)
         var linked = 0
         var lost: [String] = []
         for cell in relief.ground.cells {
-            let name = HGTName.of(lat: cell.lat, lon: cell.lon) + ".hgt"
-            guard
-                let found = ranked.first(where: {
-                    FileTools.exists($0.appendingPathComponent(name))
-                })
-            else { continue }
+            guard let found = relief.store.folder(of: cell) else { continue }
+            let name = cell.tileName
             let source = found.appendingPathComponent(name)
             let link = staged.appendingPathComponent(name)
             // Links fail on Windows without the privilege, and one from a network drive is not

@@ -68,33 +68,77 @@ final class ElevationStageTests: ReliefTestCase {
         }
     }
 
-    func testGroundWithNoContoursFailsTheBuild() async throws {
+    func testLevelGroundIsBuiltWithoutContours() async throws {
         try wholeGround { _, _ in 100 }
+        let build = try build { $0.contours = true }
+        let files = try await stage(build, Gate()).run([])
+        XCTAssertEqual(files, [])
+        XCTAssertEqual(build.board.status(of: .elevationBuild), .done)
+    }
+
+    #if !os(Windows)
+    func testGroundThatDoesNotReadFailsTheBuild() async throws {
+        try XCTSkipIf(getuid() == 0, "rights do not stop root")
+        try wholeGround { _, _ in 100 }
+        for tile in FileTools.contents(of: Paths.hgtCache.appendingPathComponent("COP1")) {
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: tile.path)
+        }
         let build = try build { $0.contours = true }
         do {
             _ = try await stage(build, Gate()).run([])
-            XCTFail("flat ground was contoured")
+            XCTFail("no contours, and no failure")
         } catch {
             guard case BuildError.noContours = error else { return XCTFail("\(error)") }
         }
     }
+    #endif
 
     /// An earlier run of the build may have looked before they came.
     func testTilesThatLandedAreFoundAgain() async throws {
-        let build = try build { $0.demLayer = true }, relief = Relief(build.recipe), terrain = Gate<[URL]>()
+        let build = try build { $0.demLayer = true }, relief = Relief(build), terrain = Gate<[URL]>()
         XCTAssertEqual(relief.store.searchPaths(), [])
         try wholeGround { _, _ in 100 }
         _ = try await ElevationStage(context: build, relief: relief, lists: DEMTileLists(), terrain: terrain).run([])
         XCTAssertEqual(terrain.opened?.map(\.lastPathComponent), ["COP1"])
     }
 
+    /// A raised summit would trace as a ring.
+    func testTheContoursAreOfTheGroundBeforeTheSummitsAreRaised() async throws {
+        try wholeGround { row, column in Int16(1000 + abs(row - 10) + abs(column - 10)) }
+        let extract = try scratchFolder().appendingPathComponent("in.osm.pbf"), writer = try PBFWriter(to: extract)
+        writer.header()
+        writer.nodes([PBFNode(id: 1, lat: 44.5, lon: 34.5, tags: [("natural", "peak"), ("ele", "1055")])])
+        try writer.finish()
+        var made: [[String]] = []
+        for fixes in [false, true] {
+            let build = try build {
+                $0.contours = true
+                $0.contourInterval = 5
+                $0.demLayer = true
+                $0.fixSummits = fixes
+            }
+            let relief = Relief(build)
+            let files = try await ElevationStage(
+                context: build,
+                relief: relief,
+                lists: DEMTileLists(),
+                terrain: Gate()
+            ).run([extract])
+            let first = try XCTUnwrap(files.first)
+            made.append(try TagReader.read(first).ways.values.compactMap { $0["ele"] }.sorted())
+            XCTAssertEqual(relief.store.folder(of: cell(44, 34))?.path.contains("hgt-peaks"), fixes)
+        }
+        XCTAssertFalse(made[0].isEmpty)
+        XCTAssertEqual(made[0], made[1])
+    }
+
     /// After a damaged extract was fetched again: the raised copies would trace rings.
     func testARunAgainStartsFromTheCacheNotFromTheCopiesOfTheLast() async throws {
         try wholeGround { _, _ in 100 }
-        let build = try build { $0.demLayer = true }, relief = Relief(build.recipe), terrain = Gate<[URL]>()
+        let build = try build { $0.demLayer = true }, relief = Relief(build), terrain = Gate<[URL]>()
         let stale = build.recipe.workDirectory.appendingPathComponent("hgt-peaks/COP1", isDirectory: true)
         Paths.ensure(stale)
-        relief.store.burned([stale])
+        relief.store.burned([cell(44, 34): stale])
         _ = try await ElevationStage(context: build, relief: relief, lists: DEMTileLists(), terrain: terrain).run([])
         XCTAssertEqual(terrain.opened?.map(\.lastPathComponent), ["COP1"])
         XCTAssertFalse(terrain.opened?.contains(stale) ?? true)
@@ -102,7 +146,7 @@ final class ElevationStageTests: ReliefTestCase {
     }
 
     private func stage(_ build: BuildContext, _ terrain: Gate<[URL]>) -> ElevationStage {
-        ElevationStage(context: build, relief: Relief(build.recipe), lists: DEMTileLists(), terrain: terrain)
+        ElevationStage(context: build, relief: Relief(build), lists: DEMTileLists(), terrain: terrain)
     }
 
     private func build(_ sources: String = "copernicus1", _ change: (inout BuildRecipe) -> Void) throws -> BuildContext

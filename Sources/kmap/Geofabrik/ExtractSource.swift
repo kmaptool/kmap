@@ -10,7 +10,7 @@ struct ExtractSource {
     let url: URL
     /// Its published checksum.
     let md5: URL?
-    let info: Downloader.RemoteInfo
+    let info: RemoteInfo
     /// The dated file's name, where `-latest` was not being served.
     let standIn: String?
 }

@@ -40,6 +40,7 @@ poly 0x4e 5 #efefef  Orchard  # not drawn by Liberty Topo: landcover farmland ha
 poly 0x1b 5 #efefef  Vineyard  # not drawn by Liberty Topo: landcover farmland has no layer
 poly 0x5a 5 #dce7d5  Allotments  # landcover_grass: rgb(176,213,154) at 0.3
 poly 0x1f 5 #dce7d5  Mountain meadow  # landcover_grass (fell): rgb(176,213,154) at 0.3
+poly 0x2a 5 #dce7d5  Grass  # landcover_grass: rgb(176,213,154) at 0.3
 poly 0x55 5 #dce7d5  Grassland  # landcover_grass: rgb(176,213,154) at 0.3
 poly 0x15 6 #dce7d5  Village Green  # landcover_grass: rgb(176,213,154) at 0.3; over the woods in a build, as in the reference TYP
 poly 0x1d 5 #efefef  Common  # not drawn by Liberty Topo: not in its schema

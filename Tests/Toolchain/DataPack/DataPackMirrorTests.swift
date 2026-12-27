@@ -50,6 +50,11 @@ final class DataPackMirrorTests: XCTestCase {
             )
         )
         XCTAssertNil(older, "published before it was fetched — this is that pack")
+        let same = try await DataPackMirror.news(
+            of: old,
+            probe: serving(size: 2_000_000, modified: "Sun, 30 Aug 2026 00:00:00 GMT")
+        )
+        XCTAssertNil(same, "its own date")
         let newer = try await DataPackMirror.news(
             of: old,
             probe: serving(
@@ -86,10 +91,10 @@ final class DataPackMirrorTests: XCTestCase {
                 of: missing,
                 probe: { url in
                     asked = true
-                    return Downloader.RemoteInfo(
+                    return RemoteInfo(
                         finalURL: url,
                         size: 1,
-                        acceptsRanges: false,
+                        ranges: RangeSupport.none,
                         lastModified: nil
                     )
                 }
@@ -101,7 +106,7 @@ final class DataPackMirrorTests: XCTestCase {
 
     private func pack(bytes: Int = 2_000_000, downloaded: Date = Date()) throws -> DataPack {
         let file = folder.appendingPathComponent("pack.zip")
-        try FileTools.write(Data(repeating: 0, count: bytes), to: file)
+        try FileTools.write(ZipFixture.whole(bytes: bytes), to: file)
         try FileManager.default.setAttributes(
             [.modificationDate: downloaded],
             ofItemAtPath: file.path
@@ -115,12 +120,12 @@ final class DataPackMirrorTests: XCTestCase {
         )
     }
 
-    private func serving(size: Int64, modified: String?) -> (URL) async throws -> Downloader.RemoteInfo {
+    private func serving(size: Int64, modified: String?) -> (URL) async throws -> RemoteInfo {
         { url in
-            Downloader.RemoteInfo(
+            RemoteInfo(
                 finalURL: url,
                 size: size,
-                acceptsRanges: true,
+                ranges: .promised,
                 lastModified: modified
             )
         }

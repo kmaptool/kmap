@@ -2,6 +2,8 @@ import Foundation
 
 /// `unzip` for a zip, except on Windows, which has bsdtar. `tar` for a tarball.
 struct Archive: Equatable {
+    /// Else unzip waits at the terminal for the one of an encrypted entry.
+    private static let noPassword = ["-P", ""]
     private static let known = Locked<Archive??>(nil)
 
     /// For a zip. Kept until `forget()`, as kmap can install unzip.
@@ -42,6 +44,20 @@ struct Archive: Equatable {
         }
     }
 
+    /// The glob of exactly this entry.
+    static func pattern(of entry: String) -> String {
+        entry.reduce(into: "") { pattern, character in
+            if "\\[]*?".contains(character) { pattern.append("\\") }
+            pattern.append(character)
+        }
+    }
+
+    /// 1 from unzip is a warning, with everything unpacked.
+    func hasUnpacked(_ exitCode: Int32) -> Bool { exitCode == 0 || (tool == .unzip && exitCode == 1) }
+
+    /// By the code of unzip. tar has no such code.
+    func isDiskFull(_ exitCode: Int32) -> Bool { tool == .unzip && exitCode == 50 }
+
     func listing(of archive: URL) -> (executable: String, arguments: [String]) {
         switch tool {
         case .unzip: return (path, ["-l", archive.nativePath])
@@ -52,7 +68,7 @@ struct Archive: Equatable {
     /// Prints the entry.
     func read(_ entry: String, from archive: URL) -> (executable: String, arguments: [String]) {
         switch tool {
-        case .unzip: return (path, ["-p", archive.nativePath, entry])
+        case .unzip: return (path, Self.noPassword + ["-p", archive.nativePath, entry])
         case .tar: return (path, ["-xOf", archive.nativePath, entry])
         }
     }
@@ -65,7 +81,7 @@ struct Archive: Equatable {
     ) -> (executable: String, arguments: [String]) {
         switch tool {
         case .unzip:
-            return (path, ["-q", "-o", archive.nativePath] + patterns + ["-d", directory.nativePath])
+            return (path, Self.noPassword + ["-q", "-o", archive.nativePath] + patterns + ["-d", directory.nativePath])
         case .tar:
             return (path, ["-xf", archive.nativePath, "-C", directory.nativePath] + patterns)
         }

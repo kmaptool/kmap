@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// An OSM node has no reference to its ways, so a style rule cannot tell the kind of a gate.
+/// An OSM node has no reference to its ways, so a style rule cannot depend on the way of a gate.
 final class BarrierScanTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -34,7 +34,7 @@ final class BarrierScanTests: XCTestCase {
             writer.ways(ways.map { PBFWay(id: $0.id, refs: $0.refs, tags: $0.tags) })
         }
         try writer.finish()
-        return try BarrierScan.scan(url).barriers
+        return try BarrierScan(url: url).tags().kinds.mapValues(\.word)
     }
 
     private let gate: [(String, String)] = [("barrier", "gate")]
@@ -54,7 +54,36 @@ final class BarrierScanTests: XCTestCase {
             PBFWay(id: 4, refs: [2, 5], tags: ferrata)
         ])
         try writer.finish()
-        XCTAssertEqual(try BarrierScan.scan(url).ferrataEnds, [1, 4, 5])
+        XCTAssertEqual(try BarrierScan(url: url).tags().ferratas.routeEnds(after: [:]), [1, 4, 5])
+    }
+
+    /// Way 10 is a plain outline, way 11 is also a path and way 12 is of no multipolygon.
+    func testAGateInTheOutlineOfAMultipolygonHasItsKind() throws {
+        let url = directory.appendingPathComponent("outlines.osm.pbf"), writer = try PBFWriter(to: url)
+        writer.header()
+        writer.nodes((1...5).map { PBFNode(id: $0, lat: 44.5, lon: 33.5, tags: gate) })
+        writer.ways([
+            PBFWay(id: 10, refs: [1, 9], tags: []), PBFWay(id: 11, refs: [2, 9], tags: [("highway", "path")]),
+            PBFWay(id: 12, refs: [3, 9], tags: []), PBFWay(id: 13, refs: [4, 9], tags: []),
+            // The fence of a plaza.
+            PBFWay(id: 14, refs: [5, 9], tags: [("barrier", "fence")])
+        ])
+        let outer = { (way: Int64) in PBFMember(kind: 1, ref: way, role: "outer") }
+        writer.relations([
+            PBFRelation(id: 1, members: [outer(10), outer(11)], tags: [("type", "multipolygon"), ("barrier", "wall")]),
+            PBFRelation(id: 2, members: [outer(12)], tags: [("type", "site"), ("barrier", "wall")]),
+            PBFRelation(
+                id: 3,
+                members: [outer(13), outer(14)],
+                tags: [("type", "multipolygon"), ("highway", "pedestrian")]
+            ),
+            PBFRelation(id: 4, members: [outer(13)], tags: [("type", "multipolygon"), ("barrier", "fence")])
+        ])
+        try writer.finish()
+        XCTAssertEqual(
+            try BarrierScan(url: url).tags().kinds,
+            [1: .fence, 2: .path, 3: BarrierWayKind.none, 4: .minor, 5: .minor]
+        )
     }
 
     func testAGateOnAPathIsAPathGate() throws {
@@ -199,5 +228,17 @@ final class BarrierScanTests: XCTestCase {
         )
         XCTAssertEqual(result.count, 5_000)
         XCTAssertTrue(result.values.allSatisfy { $0 == "path" })
+    }
+
+    func testABarrierAfterItsWayIsFound() throws {
+        let url = directory.appendingPathComponent("late.osm.pbf")
+        let writer = try PBFWriter(to: url)
+        writer.header()
+        writer.ways([PBFWay(id: 10, refs: [1, 2], tags: [("highway", "track")])])
+        writer.nodes([
+            PBFNode(id: 1, lat: 44.5, lon: 33.5, tags: gate), PBFNode(id: 3, lat: 44.5, lon: 33.6, tags: gate)
+        ])
+        try writer.finish()
+        XCTAssertEqual(try BarrierScan(url: url).tags().kinds.mapValues(\.word), [1: "path", 3: "none"])
     }
 }

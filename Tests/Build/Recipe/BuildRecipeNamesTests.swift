@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// What a build is called: on the receiver, in the .img header and on disk.
 final class BuildRecipeNamesTests: RecipeTestCase {
     // MARK: What the map is called
 
@@ -28,7 +27,7 @@ final class BuildRecipeNamesTests: RecipeTestCase {
         XCTAssertTrue(recipe([a, b, c, d]).slug.hasPrefix("continent-region-a+continent-region-b+2-"))
         // 2 sets sharing their first 2 and their count share no work or output folder.
         XCTAssertNotEqual(recipe([a, b, c]).slug, recipe([a, b, d]).slug)
-        // The name the programs show stays readable.
+        // The name shown by the programs stays readable.
         XCTAssertEqual(recipe([a, b, c]).areaSlug, "continent-region-a+continent-region-b+1")
         XCTAssertEqual(recipe([a, b, c]).slug, recipe([a, b, c]).slug)
     }
@@ -65,7 +64,7 @@ final class BuildRecipeNamesTests: RecipeTestCase {
         let made = dated(recipe([region("continent/large-region", "Large Region")]))
         XCTAssertEqual(made.fileName(ordinal: 1, of: 3), "kmap-2026.08-6300-p1.img")
         XCTAssertEqual(made.fileName(ordinal: 3, of: 3), "kmap-2026.08-6300-p3.img")
-        // A single file carries no part marker at all.
+        // A single file has no part marker.
         XCTAssertEqual(made.fileName(ordinal: 1, of: 1), "kmap-2026.08-6300.img")
     }
 
@@ -74,6 +73,10 @@ final class BuildRecipeNamesTests: RecipeTestCase {
         let made = dated(recipe([region("small-region", "Small Region")]))
         let first = made.destinationDirectory
         XCTAssertEqual(made.freeDestination { _ in false }, first)
+        XCTAssertTrue(BuildRecipe.isOutputFolderName(first.lastPathComponent))
+        for name in ["2026-10-05", "2026-10_crimea", "old 2026-10-05_crimea"] {
+            XCTAssertFalse(BuildRecipe.isOutputFolderName(name), name)
+        }
         let second = made.freeDestination { $0 == first }
         XCTAssertEqual(second.lastPathComponent, made.outputFolderName + "-2")
         let third = made.freeDestination { $0 == first || $0 == second }
@@ -83,10 +86,10 @@ final class BuildRecipeNamesTests: RecipeTestCase {
         XCTAssertEqual(made.freeDestination { $0 == first || $0 == third }, second)
     }
 
-    // MARK: What the map says about itself
+    // MARK: The description of the map
 
     func testTheAttributionCarriesOpenStreetMapAndKmapBoth() {
-        // The OSM licence must be carried, and the build line names what produced the map.
+        // The licence of OSM requires the credit, and the build line names what made the map.
         let made = dated(recipe([region("a", "A")]))
         let lines = made.copyrightLines
         XCTAssertGreaterThanOrEqual(lines.count, 2, "mkgmap keeps the first line off the device")
@@ -100,8 +103,7 @@ final class BuildRecipeNamesTests: RecipeTestCase {
     }
 
     func testTheAttributionIsWrittenInTheAlphabetADeviceCanStore() {
-        // Labels are held in a six-bit alphabet: the first character it does not know
-        // silently drops the rest of the line.
+        // A label is cut at the first character outside its 6-bit alphabet.
         var made = dated(recipe([region("a", "A")]))
         made.contours = true
         made.demLayer = true
@@ -114,7 +116,7 @@ final class BuildRecipeNamesTests: RecipeTestCase {
         }
     }
 
-    /// Credit follows the cells the map carries, not the sources the recipe names.
+    /// By the cells in the map, not by the sources of the recipe.
     func testTheCreditNamesTheSourcesTheCellsCameFrom() {
         var made = dated(recipe([region("a", "A")]))
         made.demLayer = true
@@ -168,8 +170,7 @@ final class BuildRecipeNamesTests: RecipeTestCase {
     // MARK: What the receiver lists the map as
 
     func testTheTitleIsTheNameTheMonthAndTheFamily() {
-        // A receiver lists the map by its family name and leads its card with the img
-        // description: the same words in either place.
+        // The family name in the list of a receiver and the description on the card are the same.
         var made = dated(recipe([region("a", "A"), region("b", "B")]))
         XCTAssertEqual(made.deviceTitle, "kmap 2026.08 6300")
         XCTAssertEqual(made.headerDescription, made.deviceTitle)
@@ -183,8 +184,8 @@ final class BuildRecipeNamesTests: RecipeTestCase {
     }
 
     func testTheLongestNameKeepsTheTitleInsideGarminsLimit() {
-        // mkgmap rejects a description past 50 characters, and only once every tile is
-        // compiled.
+        // mkgmap refuses a description past 50 characters, and only after the compile of every
+        // tile.
         var made = dated(recipe([region("a", "A")]))
         made.productName = String(repeating: "x", count: BuildRecipe.productNameLimit)
         made.familyID = BuildRecipe.familyIDRange.upperBound
@@ -215,7 +216,7 @@ final class BuildRecipeNamesTests: RecipeTestCase {
         let escape = try XCTUnwrap(BuildRecipe.productNameRefusal("Map\u{1B}[31m"))
         XCTAssertTrue(escape.contains("U+001B"), escape)
         XCTAssertFalse(escape.contains("\u{1B}"), escape)
-        // 1 code, however many marks a character carries.
+        // 1 code, however many marks a character has.
         let marks = try XCTUnwrap(
             BuildRecipe.productNameRefusal("a" + String(repeating: "\u{0301}", count: 10_000))
         )
@@ -257,8 +258,7 @@ final class BuildRecipeNamesTests: RecipeTestCase {
 
     // MARK: A build again
 
-    /// A card holds 1 file of a map: the same map built again that month has the same
-    /// file names, whatever the day, so the newer file takes the older one's place.
+    /// On a card the newer file takes the place of the older one, whatever the day of the month.
     func testTheSameMapBuiltAgainThatMonthMakesTheSameFileNames() {
         var first = dated(recipe([region("region-a", "Region A")]))
         var again = first

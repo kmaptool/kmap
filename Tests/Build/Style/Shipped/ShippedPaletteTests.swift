@@ -392,7 +392,7 @@ final class ShippedPaletteTests: XCTestCase {
 
     /// The device has an icon of its own for a number, as a temple for every attraction.
     func testEveryNamedPointHasASectionInEveryLook() throws {
-        let marks = Set(TypAugment.repairTypes.map { TypeNames.key($0.kind, $0.code) })
+        let marks = Set(MapMark.all.filter { $0.tag == KmapTag.repair }.map { TypeNames.key($0.kind, $0.code) })
         let named = TypeNames.all.keys.filter {
             $0.hasPrefix(MapElementKind.point.rawValue + " ") && !marks.contains($0)
         }
@@ -407,11 +407,12 @@ final class ShippedPaletteTests: XCTestCase {
     }
 
     /// The build would move its mark to another number.
-    func testNoShippedStyleDrawsTheRepairMarks() throws {
+    func testAShippedStyleDrawsNothingElseOnTheNumberOfAMark() throws {
         for shipped in ShippedPalette.all {
             let typ = TypSource.parse(try shipped.typText())
-            for mark in TypAugment.repairTypes {
-                XCTAssertNil(typ.section(mark.kind, mark.code), "\(shipped.id) draws \(mark.what)")
+            for mark in MapMark.all {
+                let isTaken = typ.section(mark.kind, mark.code) != nil && !mark.isDrawn(in: typ)
+                XCTAssertFalse(isTaken, "\(shipped.id): \(mark.what)")
             }
         }
     }

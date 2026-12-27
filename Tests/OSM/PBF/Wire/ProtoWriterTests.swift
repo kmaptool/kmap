@@ -34,7 +34,7 @@ final class ProtoWriterTests: XCTestCase {
         for value: Int64 in [-2_812_500_000, 2_812_500_000, .min, .max] {
             let back = read(written { $0.zigzagField(1, value) }) { reader -> Int64 in
                 _ = reader.nextField()
-                return reader.zigzag()
+                return Wire.unzigzag(reader.varint())
             }
             XCTAssertEqual(back, value)
         }

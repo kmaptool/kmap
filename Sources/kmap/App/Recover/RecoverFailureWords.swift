@@ -22,6 +22,7 @@ enum RecoverFailureWords {
         guard let trouble = error as? RecoveryTrouble else { return nil }
         switch trouble {
         case .noTiles: return t("the file holds no map tiles — is it a Garmin .img?")
+        case .noElements: return t("no map objects within the downloaded regions: the map file may be damaged")
         case .noSuchMap(let url): return t("no such map: %@", Paths.display(url))
         case .noSuchExtract(let url): return t("no such extract: %@", Paths.display(url))
         case .unreadableExtract(let url, let why): return t("%@ cannot be read: %@", url.lastPathComponent, "\(why)")

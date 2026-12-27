@@ -3,7 +3,8 @@ import Foundation
 /// Lines for the rules the evidence never reached but whose code it painted.
 struct SiblingSheet {
     let rules: DefaultRuleBook
-    let ladders: [String: [SheetStroke]]
+    let ladders: SheetLadders
+    var undrawn = UndrawnRules()
 
     /// A rule closing on a code with a known ladder gets it, banded the same: the paint belongs to
     /// the code, and a roundabout under `junction=roundabout` is a trunk road.
@@ -12,12 +13,9 @@ struct SiblingSheet {
         for kind in [ElementKind.line, .area, .point] {
             let file = DefaultRuleBook.file(for: kind)
             for line in rules.allLines(forKind: file) {
-                // A rule over 2 lines takes no strokes: a stroke is 1 line and would lose the
-                // condition.
-                guard !line.isSplit, !already.contains(line.text),
-                    let ladder = ladders[line.file + ":" + line.code],
-                    !ladder.isEmpty
+                guard !already.contains(line.text), !undrawn.isLeftOut(line, kind), let number = line.number
                 else { continue }
+                let ladder = ladders.strokes(over: number, in: line.file, keptOnly: true)
                 guard !ladder.contains(where: { line.emits($0.type) }) else { continue }
                 let paint = ladder.filter { !GarminStandard.routable($0.type) }
                 guard !paint.isEmpty else { continue }

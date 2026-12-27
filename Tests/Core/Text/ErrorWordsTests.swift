@@ -8,9 +8,9 @@ import FoundationNetworking
 
 final class ErrorWordsTests: XCTestCase {
     func testAnErrorIsReportedInTheWordsWrittenForIt() {
-        XCTAssertEqual(ErrorWords.of(GeoTIFF.Trouble.notTIFF), "not a TIFF file")
+        XCTAssertEqual(ErrorWords.of(GeoTIFFTrouble.notTIFF), "not a TIFF file")
         XCTAssertEqual(
-            ErrorWords.of(ViewfinderTrouble.notCovered("N44E034")),
+            ErrorWords.of(ViewfinderTrouble.notCovered(cell(44, 34))),
             "N44E034 is outside every Viewfinder zone"
         )
     }
@@ -54,6 +54,20 @@ final class ErrorWordsTests: XCTestCase {
             CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: "x", NSLocalizedDescriptionKey: "x is gone"])
         )
         XCTAssertEqual(named, "x is gone")
+    }
+
+    func testAnUnknownCauseIsSaidByTheErrorBelow() {
+        func said(_ code: CocoaError.Code) -> String {
+            let below = NSError(domain: NSPOSIXErrorDomain, code: Int(EFBIG))
+            return ErrorWords.of(
+                CocoaError(code, userInfo: [NSUnderlyingErrorKey: below, NSFilePathErrorKey: "/maps/x.osm.pbf"])
+            )
+        }
+        for code in [CocoaError.fileWriteUnknown, .fileReadUnknown] {
+            XCTAssertTrue(said(code).contains(ErrorWords.of(POSIXError(.EFBIG))), said(code))
+            XCTAssertTrue(said(code).hasSuffix("(/maps/x.osm.pbf)"), said(code))
+        }
+        XCTAssertFalse(said(.fileWriteOutOfSpace).contains(ErrorWords.of(POSIXError(.EFBIG))))
     }
 
     func testAFileAddressIsNamedByItsPathAndADecodingErrorKeepsItsDetail() {

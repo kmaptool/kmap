@@ -13,9 +13,13 @@ final class ProtectedAreaPassTests: RuleTestCase {
         XCTAssertFalse(fills.contains("resolution 19"), "the stock rule starts there too")
         for area in areas {
             XCTAssertTrue(fills.contains("\n\(area) [0x16 resolution 18]\n"), area)
-            // Without `continue` the outline would end the way before the fill.
+            // The mark keeps a way with 2 of the tags to 1 outline. Without `continue` the outline
+            // would end the way before the fill.
             XCTAssertTrue(
-                edges.contains { $0.hasPrefix(area) && $0.hasSuffix("[0x19 resolution 18 continue with_actions]") },
+                edges.contains {
+                    $0.hasPrefix("\(area) & kmap:zone_edge!=* {")
+                        && $0.hasSuffix("[0x19 resolution 18 continue with_actions]")
+                },
                 area
             )
         }

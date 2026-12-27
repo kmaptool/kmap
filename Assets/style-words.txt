@@ -66,6 +66,7 @@ water.tap-suffix|tap|водопровод
 water.tap|Water tap|Водоразборная колонка
 water.geyser|Geyser|Гейзер
 spring.name|Spring|Родник
+spring.drinking|Drinking water|Питьевая вода
 spring.undrinkable|not drinkable|непитьевой
 spring.boil|boil first|кипятить
 spring.intermittent|intermittent|пересыхающий

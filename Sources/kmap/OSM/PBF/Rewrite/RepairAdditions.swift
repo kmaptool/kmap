@@ -4,7 +4,7 @@ struct RepairAdditions {
     let plan: RepairPlan
     let language: String
 
-    var isEmpty: Bool { plan.bridges.isEmpty && plan.extensions.isEmpty }
+    var isEmpty: Bool { plan.bridges.isEmpty && plan.landings.isEmpty }
 
     /// Their ids ascend.
     var nodes: [PBFNode] {
@@ -22,8 +22,8 @@ struct RepairAdditions {
                 )
             ]
         }
-        let ends = plan.extensions.map { PBFNode(id: $0.node, lat: $0.lat, lon: $0.lon, tags: []) }
-        return (links + ends).sorted { $0.id < $1.id }
+        let landings = plan.landings.map { PBFNode(id: $0.node, lat: $0.lat, lon: $0.lon, tags: []) }
+        return (links + landings).sorted { $0.id < $1.id }
     }
 
     var ways: [PBFWay] {

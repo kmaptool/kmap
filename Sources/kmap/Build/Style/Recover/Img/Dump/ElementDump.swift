@@ -7,6 +7,7 @@ struct ElementDump: Sendable {
     /// Each element's resolution, kept apart so the binary dump keeps its shape.
     var resolutions: [Int16] = []
     var count: Int { elements.count }
+    var levels: ZoomSet { ZoomSet(resolutions.lazy.map(Int.init)) }
 
     func resolution(_ at: Int) -> Int? {
         at < resolutions.count ? Int(resolutions[at]) : nil

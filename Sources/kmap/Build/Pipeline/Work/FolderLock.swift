@@ -16,9 +16,9 @@ enum FolderLock {
 
     /// Those of past days. A held one stays, as do kmap's fixed locks.
     static func removeOld(in locks: URL = Paths.locks, now: Date = Date()) {
-        let entries = (try? FileManager.default.contentsOfDirectory(at: locks, includingPropertiesForKeys: nil)) ?? []
+        let entries = (try? FileTools.entries(of: locks)) ?? []
         for entry in entries
-        where [workPrefix, outputPrefix, Downloader.lockPrefix].contains(where: {
+        where [workPrefix, outputPrefix, DownloadLock.prefix].contains(where: {
             entry.lastPathComponent.hasPrefix($0)
         }) {
             guard let changed = FileTools.modified(of: entry), now.timeIntervalSince(changed) > oldAfter else {
@@ -29,7 +29,7 @@ enum FolderLock {
             var held = HeldLock(trying: entry)
             guard held?.isHeld == true || held?.refused == true else { continue }
             #if os(Windows)
-            // Let go first: Windows removes no file held open.
+            // Released first: Windows removes no open file.
             held = nil
             FileTools.removeIfPresent(entry)
             #else

@@ -24,7 +24,7 @@ struct PatchBuild: InstallStep {
         }
         log.step("patching mkgmap r\(revision)")
 
-        let staging = Paths.tools.appendingPathComponent("\(StagingSweep.patch)\(UUID().uuidString.prefix(8))")
+        let staging = StagingSweep.folder(StagingSweep.patch)
         Paths.ensure(staging)
         defer { FileTools.removeIfPresent(staging) }
 

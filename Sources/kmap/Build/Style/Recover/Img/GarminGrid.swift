@@ -26,6 +26,10 @@ enum GarminGrid {
     }
 
     static func area<Chain: RandomAccessCollection>(of cells: Chain) -> Double
+    where Chain.Element == UInt64, Chain.Index == Int { abs(signedArea(of: cells)) }
+
+    /// Of 1 sign for the rings that go round the same way.
+    static func signedArea<Chain: RandomAccessCollection>(of cells: Chain) -> Double
     where Chain.Element == UInt64, Chain.Index == Int {
         guard cells.count >= ringVertices else { return 0 }
         var twice = 0.0
@@ -35,7 +39,41 @@ enum GarminGrid {
             twice += lastLon * lat - lon * lastLat
             previous = cell
         }
-        return abs(twice) / 2
+        return twice / 2
+    }
+
+    /// In whole units, so a sum is exact in any order.
+    static func length<Chain: RandomAccessCollection>(of cells: Chain) -> Double
+    where Chain.Element == UInt64, Chain.Index == Int {
+        var length = 0.0
+        for (from, to) in zip(cells, cells.dropFirst()) {
+            let (lat, lon) = unpack(from), (nextLat, nextLon) = unpack(to)
+            length += hypot(nextLat - lat, nextLon - lon)
+        }
+        return length.rounded()
+    }
+
+    static func distance(_ from: UInt64, _ to: UInt64) -> Double {
+        let (lat, lon) = unpack(from), (otherLat, otherLon) = unpack(to)
+        return hypot(otherLat - lat, otherLon - lon)
+    }
+
+    /// Twice the ground of a triangle: how far `cell` is from 1 line, up to its length.
+    static func spread(of cell: UInt64, from first: UInt64, to last: UInt64) -> Double {
+        let (lat, lon) = unpack(first), (lastLat, lastLon) = unpack(last), (cellLat, cellLon) = unpack(cell)
+        return abs((lastLon - lon) * (cellLat - lat) - (cellLon - lon) * (lastLat - lat))
+    }
+
+    /// By the edges north of the cell that cross its longitude.
+    static func isInside(_ cell: UInt64, of ring: [UInt64]) -> Bool {
+        let (lat, lon) = unpack(cell)
+        var isInside = false
+        for (from, to) in zip(ring, ring.dropFirst()) {
+            let (fromLat, fromLon) = unpack(from), (toLat, toLon) = unpack(to)
+            guard (fromLon > lon) != (toLon > lon) else { continue }
+            if lat < fromLat + (toLat - fromLat) * (lon - fromLon) / (toLon - fromLon) { isInside.toggle() }
+        }
+        return isInside
     }
 
     /// The cell rounded to a zoomed-out lattice of 2^shift units. mkgmap rounds and its

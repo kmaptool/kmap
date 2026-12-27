@@ -2,8 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// The log a run writes to, read by the build screen, the file it leaves behind, and
-/// whatever else is attached.
+/// The log of a run, for the build screen, the file and any other sink.
 final class LogTests: XCTestCase {
     func testLinesComeBackInTheOrderTheyWereWritten() {
         let log = Log()
@@ -31,7 +30,7 @@ final class LogTests: XCTestCase {
     }
 
     func testWhatIsDroppedAtTheDoorIsNotNumberedEither() {
-        // The sequence counts what some sink took: an event none wants is not numbered.
+        // Only the events that a sink takes are numbered.
         let log = Log()
         log.append("kept")
         log.debug("dropped")
@@ -59,7 +58,7 @@ final class LogTests: XCTestCase {
     }
 
     func testAnEventCarriesTheFactsAsWellAsTheSentence() {
-        // A reader that wants the tile count should not have to parse English for it.
+        // The tile count without parsing English.
         let log = Log()
         log.ok("7 tile(s)", stage: "split", fields: ["tiles": 7])
         let event = log.snapshot()[0]
@@ -68,7 +67,7 @@ final class LogTests: XCTestCase {
     }
 
     func testAnEmptyLineIsNotKept() {
-        // Blank lines would push real ones out of the bounded buffer.
+        // Blank lines would push real ones out of the buffer.
         let log = Log()
         log.append("")
         log.append("\n")
@@ -77,7 +76,7 @@ final class LogTests: XCTestCase {
     }
 
     func testTerminalEscapesAreStrippedRatherThanPaintedIntoTheLog() {
-        // A tool drawing its own progress bar would otherwise repaint the screen.
+        // A tool with a progress bar of its own would repaint the screen.
         let log = Log()
         log.append("\u{1B}[32mdone\u{1B}[0m")
         log.append("\u{1B}]0;a title\u{07}building")
@@ -110,8 +109,7 @@ final class LogTests: XCTestCase {
     }
 
     func testASinkCanAskForDetailTheInterfaceIsNotShowing() {
-        // What the file a run leaves behind is for: the screen stays readable, and the
-        // record still holds what the tools said.
+        // The screen stays readable, and the file has what the tools printed.
         let log = Log(showing: .info)
         let record = LogRing()
         log.attach(record, showing: .debug)
@@ -125,7 +123,7 @@ final class LogTests: XCTestCase {
     }
 
     func testTheNumberingCountsWhatWasMadeNotWhatEachSinkSaw() {
-        // A gap in what one reader sees is a line another reader was shown, not a loss.
+        // A gap in the numbers of a reader is a line for another one, not a loss.
         let log = Log(showing: .info)
         let record = LogRing()
         log.attach(record, showing: .debug)
@@ -151,6 +149,23 @@ final class LogTests: XCTestCase {
         )
     }
 
+    /// Or the second would empty the log of the first.
+    func testRunsOfTheSameSecondHaveLogsOfTheirOwn() throws {
+        let folder = try scratchFolder().appendingPathComponent("logs")
+        let names = Locked<[String]>([])
+        DispatchQueue.concurrentPerform(iterations: 8) { _ in
+            let name = LogFile.new("map-7", in: folder)?.lastPathComponent ?? "none"
+            names.withLock { $0.append(name) }
+        }
+        XCTAssertEqual(
+            Set(names.withLock { $0 }),
+            Set(["map-7.log"] + (2...8).map { "map-7-\($0).log" })
+        )
+        let file = folder.appendingPathComponent("file")
+        try FileTools.write("", to: file)
+        XCTAssertNil(LogFile.new("a", in: file.appendingPathComponent("logs")))
+    }
+
     func testTheMirrorFileHoldsTheSameLines() throws {
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("kmap-log-\(UUID().uuidString)/build.log")
@@ -165,8 +180,8 @@ final class LogTests: XCTestCase {
     }
 
     func testTheRingHoldsEventsInTheOrderOfTheirNumbers() {
-        // A reader goes by number: an event that reached the ring after a later one would
-        // be skipped, or printed twice.
+        // Readers go by number: an event put in the ring after a later one would be skipped or
+        // printed twice.
         let log = Log(limit: 100_000)
         DispatchQueue.concurrentPerform(iterations: 8) { lane in
             for n in 0..<2_000 { log.append("lane \(lane) line \(n)") }

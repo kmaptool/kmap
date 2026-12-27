@@ -12,11 +12,11 @@ final class Flight: Sendable {
         state.withLock { $0.live[ObjectIdentifier(downloader)] = downloader }
     }
 
-    /// Moves a finished lane's bytes from in-flight to settled at once, so the total never dips.
-    func left(_ downloader: Downloader, carrying bytes: Int64) {
+    /// What it received stays counted, whole file or not.
+    func left(_ downloader: Downloader) {
         state.withLock { state in
             state.live[ObjectIdentifier(downloader)] = nil
-            state.settled += bytes
+            state.settled += downloader.progress.received
         }
     }
 }

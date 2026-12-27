@@ -24,6 +24,8 @@ struct ExtractGrounds {
                     guard let measured = try reader.nodeBounds() else { continue }
                     box = measured
                     log.append("its own nodes lie in \(measured.display)")
+                } catch  where error.isStop {
+                    throw error
                 } catch {
                     log.warn(
                         "\(extract.lastPathComponent) cannot be read for its bounds,"

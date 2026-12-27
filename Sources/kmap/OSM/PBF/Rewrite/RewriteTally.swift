@@ -10,6 +10,7 @@ struct RewriteTally {
     var barriers = 0
     var ferrataEnds = 0
     var repeatedVenues = 0
+    var venueContacts = 0
     var renamed = 0
     var droppedDescriptions = 0
 
@@ -22,6 +23,7 @@ struct RewriteTally {
         tally.barriers += other.barriers
         tally.ferrataEnds += other.ferrataEnds
         tally.repeatedVenues += other.repeatedVenues
+        tally.venueContacts += other.venueContacts
         tally.renamed += other.renamed
         tally.droppedDescriptions += other.droppedDescriptions
     }

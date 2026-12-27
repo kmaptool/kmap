@@ -10,9 +10,14 @@ struct SettingsCacheClearing {
     static func buildOrDownloadRunning(in locks: URL = Paths.locks) -> Bool {
         FileTools.contents(of: locks).contains { lock in
             let name = lock.lastPathComponent
-            guard name.hasPrefix(FolderLock.workPrefix) || name.hasPrefix(Downloader.lockPrefix) else { return false }
+            guard name.hasPrefix(FolderLock.workPrefix) || name.hasPrefix(DownloadLock.prefix) else { return false }
             return HeldLock(trying: lock) == nil
         }
+    }
+
+    /// By a build, a download or a recovery, of another kmap too.
+    static func isInUse(elevation: Bool) -> Bool {
+        buildOrDownloadRunning() || HeldLock(trying: CacheClearing.inUseLock(elevation: elevation)) == nil
     }
 
     nonisolated static func cleared(_ gone: (files: Int, bytes: Int64), elevation: Bool) -> String {
@@ -35,8 +40,8 @@ struct SettingsCacheClearing {
             return
         }
         let held = found.bytes
-        guard !Self.buildOrDownloadRunning() else {
-            screen.refuse(t("a build or a download is running — clear the cache once it ends"))
+        guard !Self.isInUse(elevation: elevation) else {
+            screen.refuse(t("the cache is in use by another kmap process — retry later"))
             return
         }
         let size = Fmt.bytes(held)
@@ -60,7 +65,7 @@ struct SettingsCacheClearing {
 
     func clear(_ field: SettingsField, _ ctx: AppContext) {
         guard !Self.buildOrDownloadRunning() else {
-            screen.refuse(t("a build or a download is running — clear the cache once it ends"))
+            screen.refuse(t("the cache is in use by another kmap process — retry later"))
             return
         }
         screen.message = t("clearing…")
@@ -69,12 +74,12 @@ struct SettingsCacheClearing {
         let elevation = field == .clearElevation
         let cache = elevation ? Paths.hgtCache : Paths.pbfCache
         Paths.ensure(Paths.locks)
-        // Asked again under the lock: one may have started since the question.
+        // Checked again under the lock: a build may have started since the question.
         guard let inUse = HeldLock(trying: CacheClearing.inUseLock(elevation: elevation)), inUse.isHeld,
             !Self.buildOrDownloadRunning()
         else {
             Self.clearing.remove(field)
-            screen.refuse(t("a build or a download is running — clear the cache once it ends"))
+            screen.refuse(t("the cache is in use by another kmap process — retry later"))
             return
         }
         Task { @MainActor [weak screen] in

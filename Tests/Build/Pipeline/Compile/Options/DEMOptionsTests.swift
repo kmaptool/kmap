@@ -17,7 +17,7 @@ final class DEMOptionsTests: ReliefTestCase {
     }
 
     func testTheOutlineIsPassedWhereThereIsOne() throws {
-        let build = context(), relief = Relief(build.recipe), options = DEMOptions(recipe: build.recipe, relief: relief)
+        let build = context(), relief = Relief(build), options = DEMOptions(recipe: build.recipe, relief: relief)
         let cells = [URL(fileURLWithPath: "/dem")], here = build.recipe.workDirectory
         FileTools.removeIfPresent(relief.outline.file)
         XCTAssertFalse(options.all(cells, runIn: here).contains { $0.hasPrefix("--dem-poly=") })

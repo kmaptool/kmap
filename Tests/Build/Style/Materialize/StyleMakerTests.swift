@@ -88,7 +88,7 @@ final class StyleMakerTests: XCTestCase {
         }
     }
 
-    /// An edit that finds nothing says nothing.
+    /// An edit that finds nothing gives no error.
     func testEveryRenumberedStockRuleIsFoundInTheRealStyle() async throws {
         let it = try prepared()
         try await it.maker.prepare(it.plain, log: it.log, runner: it.runner)
@@ -122,7 +122,7 @@ final class StyleMakerTests: XCTestCase {
         XCTAssertTrue(cyrillic(try XCTUnwrap(try ruleFiles()["points"])))
     }
 
-    /// `--check-styles` says what is wrong and still exits 0.
+    /// `--check-styles` prints what is wrong and exits with 0.
     func testMkgmapReadsEveryVariantOfTheStyle() async throws {
         let it = try prepared()
         let java = try XCTUnwrap(Toolchain(settings: SettingsStore()).findJava(), "no Java")
@@ -191,6 +191,29 @@ final class StyleMakerTests: XCTestCase {
         XCTAssertTrue(said.contains("finished check-styles"), said)
     }
 
+    /// Their map has 1 picture of a wood and 1 of scrub.
+    func testTheFloorOfAWoodTakesTheirOnlyPicture() async throws {
+        let it = try prepared()
+        let folder = try await it.maker.neutralRules(log: it.log, runner: it.runner)
+        defer { FileTools.removeIfPresent(folder) }
+        let numbers = ObjectNumbers(directory: folder)
+        let seen = Sighting(count: 900, extent: 90_000)
+        var given: [String: [RuledNumbers: [String: Sighting]]] = [:]
+        for (tag, code) in [("natural=wood", "A52"), ("natural=scrub", "A4c")] {
+            let pair = tag.components(separatedBy: "=")
+            let ruled = try XCTUnwrap(numbers.read(.polygon, [pair[0]: pair[1]], area: 100).numbers)
+            given[tag] = [ruled: [code: seen]]
+        }
+        let ported = PortMapping(
+            codesByTag: ["natural=wood": ["A52": 900], "natural=scrub": ["A4c": 900]],
+            rules: try XCTUnwrap(RuleSetIndex.read(styleDirectory: folder)),
+            theirZooms: ["A52": [18: 1, 24: 1], "A4c": [18: 1, 24: 1]],
+            byNumbers: given
+        ).ported()
+        let theirs = Dictionary(uniqueKeysWithValues: ported.map { ($0.ours, $0.theirs) })
+        XCTAssertEqual([0x50, 0x59, 0x4f, 0x5b].map { theirs[$0] }, [0x52, 0x52, 0x4c, 0x4c])
+    }
+
     func testTheChoicesAnOwnFolderDoesNotTakeAreNamed() {
         XCTAssertEqual(StyleMaker.choicesNotApplied(StyleChoices()), [])
         var choices = StyleChoices()
@@ -242,7 +265,9 @@ final class StyleMakerTests: XCTestCase {
         XCTAssertTrue(points.contains(cafe.substitutions[0].new), "hidden")
         XCTAssertTrue(points.contains("# --- kmap: descriptions"))
         XCTAssertTrue(
-            lines.contains("\nwaterway=canal [0x10901 resolution 19-19 continue]\nwaterway=canal [0x33 resolution 21]"),
+            lines.contains(
+                "\nwaterway=canal [0x10901 resolution 19-19 continue]  \(RuleReassignment.sheetMark)\nwaterway=canal [0x33 "
+            ),
             "there is no 20 to draw at"
         )
         XCTAssertFalse(try XCTUnwrap(RuleFiles(directory: StyleFolders.base).text("lines")).contains("0x10901"))
@@ -257,7 +282,10 @@ final class StyleMakerTests: XCTestCase {
         var choices = StyleChoices()
         try await it.maker.prepare(style, choices: choices, log: it.log, runner: it.runner)
         let marker = try XCTUnwrap(it.maker.marker(of: style, choices: choices))
-        XCTAssertEqual(marker, StyleIdentity.recovered(choices, sheet: sheet))
+        XCTAssertEqual(
+            marker,
+            StyleIdentity.recovered(choices, sheet: RecoveredSheet(text: sheet, typ: MapPalette.source(of: style)))
+        )
         XCTAssertEqual(folder.text(StyleFolders.marker), marker)
         XCTAssertEqual(it.maker.marker(of: it.plain, choices: choices), StyleIdentity.base(choices))
 

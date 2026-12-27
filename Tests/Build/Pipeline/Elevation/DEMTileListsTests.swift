@@ -3,16 +3,37 @@ import XCTest
 @testable import kmap
 
 final class DEMTileListsTests: XCTestCase {
-    func testOnlyPublishedCellsAreAskedFor() {
-        let cells: [(lat: Int, lon: Int)] = [(44, 33), (44, 34), (43, 33)]
-        let some = DEMTileLists.published(cells, in: ["N44E033", "N43E033", "N50E050"])
-        XCTAssertEqual(some.asked.map { HGTName.of(lat: $0.lat, lon: $0.lon) }, ["N44E033", "N43E033"])
-        XCTAssertEqual(some.unpublished, 1)
-        let blind = DEMTileLists.published(cells, in: nil)
-        XCTAssertEqual(blind.asked.count, 3)
-        XCTAssertEqual(blind.unpublished, 0)
-        let none = DEMTileLists.published(cells, in: ["N50E050"])
-        XCTAssertTrue(none.asked.isEmpty)
-        XCTAssertEqual(none.unpublished, 3)
+    /// In the Pacific, where no cache has a tile.
+    private let wanted = [cell(-9, -140), cell(-9, -139), cell(-10, -140)]
+
+    func testOnlyThePublishedCellsAreAskedFor() async {
+        let list: Set = [cell(-9, -140), cell(-10, -140), cell(50, 50)]
+        let share = await DEMTileLists { _ in list }.share(CopernicusDEM.glo30, of: wanted)
+        XCTAssertEqual(share.missing, wanted)
+        XCTAssertEqual(share.asked, [cell(-9, -140), cell(-10, -140)])
+        XCTAssertEqual(share.unpublished.count, 1)
+        XCTAssertTrue(share.listed)
+    }
+
+    func testWithoutAListEveryCellIsAskedFor() async {
+        let share = await DEMTileLists { _ in nil }.share(CopernicusDEM.glo30, of: wanted)
+        XCTAssertEqual(share.asked, wanted)
+        XCTAssertEqual(share.unpublished, [])
+        XCTAssertFalse(share.listed)
+    }
+
+    /// The next build of the session requests it again.
+    func testAStoppedReadIsNoAnswer() async throws {
+        let asked = Counter(), wanted = wanted
+        let lists = DEMTileLists { _ in
+            if asked.incremented() == 1 {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return nil
+            }
+            return [wanted[0]]
+        }
+        _ = await Task { await lists.share(CopernicusDEM.glo30, of: wanted) }.value
+        let share = await lists.share(CopernicusDEM.glo30, of: wanted)
+        XCTAssertEqual(share.asked, [wanted[0]])
     }
 }

@@ -94,13 +94,7 @@ enum CoarseMatcher {
             }
             guard winner >= 0 else { return false }
             let node = index.nodes[Int(winner)]
-            evidence.witness(
-                kind: .point,
-                type: element.type,
-                way: node.id,
-                tags: node.tags,
-                resolution: resolution
-            )
+            evidence.see(.point, element.type, node.id, node.tags, SourceSighting(resolution: resolution))
             return true
         }
         scratch.seen.removeAll(keepingCapacity: true)
@@ -125,7 +119,7 @@ enum CoarseMatcher {
             // Sorted: which agreeing way is recorded decides an id in the ledger, and dictionary
             // order differs per run.
             let ranked = held.sorted { ($0.value, $0.key) > ($1.value, $1.key) }
-                .filter { $0.value >= wanted }
+                .filter { $0.value >= wanted && isInner(corners, of: index.ways[Int($0.key)]) }
             // Holes last: a fill cut around a lake traces the lake's ring too.
             if let one = unanimous(ranked, in: index) {
                 winner = one
@@ -135,7 +129,7 @@ enum CoarseMatcher {
             ) {
                 winner = one
             }
-            guard winner >= 0 else { return false }
+            guard winner >= 0, !index.isTwofold(winner) else { return false }
         } else {
             var best = (slot: Int32(-1), count: 0, tag: "")
             var runnerUp = 0
@@ -157,14 +151,21 @@ enum CoarseMatcher {
             else { return false }
             winner = best.slot
         }
-        evidence.witness(
-            kind: element.kind,
-            type: element.type,
-            way: index.ways[Int(winner)].id,
-            tags: index.tags(ofWay: winner),
-            resolution: dump.resolution(at)
+        evidence.see(
+            element.kind,
+            element.type,
+            index.ways[Int(winner)].id,
+            index.tags(ofWay: winner),
+            dump.resolution(at).map { SourceSighting(resolution: $0, extent: element.extent(of: dump.chain(at))) }
         )
         return true
+    }
+
+    private static func isInner(_ corners: [UInt64], of way: IndexedWay) -> Bool {
+        // The frame may cut a closed way open.
+        guard way.isClosed, way.cells.first == way.cells.last else { return way.boundsArea }
+        let ring = way.cells.map { CoarseLattice.quantize($0) }
+        return RingSide.isInner(corners, of: ring, RingSide.turn(of: corners, along: ring))
     }
 
     private static func unanimous(

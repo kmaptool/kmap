@@ -4,8 +4,11 @@ struct BurnPeaksCommand: CLICommand {
     let arguments: [String]
 
     static func pass(_ flags: CLIFlags, over tiles: URL, into out: URL) -> BurnPeaks {
-        var burn = BurnPeaks(extracts: flags.values("pbf").map { URL(fileURLWithPath: $0) }, hgt: tiles, out: out)
-        burn.threshold = flags.double("threshold") ?? burn.threshold
+        var burn = BurnPeaks(
+            extracts: flags.values("pbf").map { URL(fileURLWithPath: $0) },
+            tiles: BurnPeaks.tiles(in: tiles, to: out)
+        )
+        burn.threshold = flags.double("threshold")
         burn.radius = flags.double("radius") ?? burn.radius
         return burn
     }
@@ -31,18 +34,20 @@ struct BurnPeaksCommand: CLICommand {
         let bad = flags.notNumbers(["threshold", "radius"])
         guard bad.isEmpty else { return CLIOutput.refuse("--\(bad[0]) must be a number") }
         let burn = Self.pass(flags, over: URL(fileURLWithPath: source), into: URL(fileURLWithPath: out))
-        guard burn.threshold >= 0, burn.radius > 0, burn.radius <= 10_000 else {
+        guard burn.threshold ?? 0 >= 0, burn.radius > 0, burn.radius <= 10_000 else {
             return CLIOutput.refuse("--threshold must be 0 or more, and --radius above 0 and at most 10000 metres")
         }
 
-        guard !FileTools.contents(of: FileTools.resolvingLinks(burn.hgt), extension: "hgt").isEmpty else {
+        guard !burn.tiles.isEmpty else {
             return CLIOutput.failure("no .hgt files in \(source)")
         }
         return Interrupts.stopping { shouldStop in
             var burn = burn
             burn.shouldStop = shouldStop
             do {
-                BurnPeaksAnswer(report: try burn.run()).give(quiet: flags.has("quiet"))
+                let report = try burn.run()
+                if let trouble = report.troubles.first { throw trouble }
+                BurnPeaksAnswer(report: report).give(quiet: flags.has("quiet"))
                 return 0
             } catch is CancellationError {
                 return CLIOutput.cancelled()

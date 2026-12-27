@@ -1,18 +1,9 @@
 import Foundation
 
-/// The repair marks in a borrowed TYP. A mark moves where the style uses its number.
+/// The marks of kmap in a borrowed TYP. A mark moves where the style uses its number.
 extension TypAugment {
-    /// The sections of `StyleAssets.repairMarks`.
-    static let repairTypes: [(kind: MapElementKind, code: Int, what: String)] = [
-        (.line, 0x0d, "the repair link"),
-        (.point, 0x660b, "the mark on a repair link")
-    ]
-
-    /// Distinguishes a copy of the marks from another drawing on the same number.
-    static let repairLabel = "Repaired link"
-
-    /// The sections of the rules with this tag go into every TYP of a build.
-    static let repairTag = KmapTag.repair
+    /// The plain line numbers a receiver routes on.
+    static let routableLines = 0x01...0x16
 
     /// The compiler refuses a file with a note behind the level of a draw-order entry. Old versions
     /// of kmap wrote such notes.
@@ -38,10 +29,8 @@ extension TypAugment {
         return mended ? out.joined(separator: "\n") : text
     }
 
-    /// The plain line numbers a receiver routes on.
-    static let routableLines = 0x01...0x16
-
-    /// The numbers in the rules of kmap. A mark on one would be drawn on every object with it.
+    /// The numbers of the rules, but those of the marks. A mark on one would be drawn on every object
+    /// with it.
     static func numbersInUse(_ kind: MapElementKind, by rules: URL?) -> Set<Int> {
         guard let rules,
             let text = try? String(
@@ -49,35 +38,10 @@ extension TypAugment {
                 encoding: .utf8
             )
         else { return [] }
-        var out: Set<Int> = []
-        var rest = Substring(text)
-        while let open = rest.range(of: "[0x") {
-            rest = rest[open.upperBound...]
-            let digits = rest.prefix { $0.isHexDigit }
-            if let code = Int(digits, radix: 16) { out.insert(code) }
-        }
-        return out
-    }
-
-    /// From the top of the plain range, which styles rarely fill. `routable` puts the numbers that
-    /// route first.
-    private static func freeCode(
-        _ kind: MapElementKind,
-        in source: TypSource,
-        avoiding taken: Set<Int>,
-        routable: Bool = false
-    ) -> Int? {
-        let range: [Int]
-        switch kind {
-        case .line:
-            range =
-                routable
-                ? Array(routableLines.reversed()) + Array((0x17...0x3f).reversed())
-                : Array((0x01...0x3f).reversed())
-        case .polygon: range = Array((0x01...0x7f).reversed())
-        case .point: range = Array((0x01...0x7f).reversed()).map { $0 << 8 }
-        }
-        return range.first { source.section(kind, $0) == nil && !taken.contains($0) }
+        return Set(
+            text.components(separatedBy: "\n").lazy.filter { !MapMark.isDrawn(by: $0) }
+                .compactMap { RuleText.code(of: $0, kind: kind) }
+        )
     }
 
     /// Verbatim, with the comments of each section.
@@ -122,15 +86,15 @@ extension TypAugment {
     ) -> (wanted: [(kind: MapElementKind, code: Int, what: String)], moved: [MapElementKind: [Int: Int]]) {
         var moved: [MapElementKind: [Int: Int]] = [:]
         var wanted: [(kind: MapElementKind, code: Int, what: String)] = []
-        for mark in repairTypes {
-            guard let taken = source.section(mark.kind, mark.code) else {
-                wanted.append(mark)
+        for mark in MapMark.all {
+            // The style keeps its drawing.
+            if mark.isDrawn(in: source) { continue }
+            let inUse = numbersInUse(mark.kind, by: rules)
+                .union(wanted.filter { $0.kind == mark.kind }.map(\.code))
+            guard source.section(mark.kind, mark.code) != nil || inUse.contains(mark.code) else {
+                wanted.append((mark.kind, mark.code, mark.what))
                 continue
             }
-            // With this label it is a copy of the mark, and the style keeps its drawing. Any other
-            // section has another meaning, as 0x0d for a pedestrian street.
-            if taken.englishLabel == Self.repairLabel { continue }
-            let inUse = numbersInUse(mark.kind, by: rules).subtracting([mark.code])
             guard
                 let free = freeCode(
                     mark.kind,
@@ -143,5 +107,26 @@ extension TypAugment {
             wanted.append((mark.kind, free, mark.what))
         }
         return (wanted, moved)
+    }
+
+    /// From the top of the plain range, which styles rarely fill. `routable` puts the numbers that
+    /// route first.
+    private static func freeCode(
+        _ kind: MapElementKind,
+        in source: TypSource,
+        avoiding taken: Set<Int>,
+        routable: Bool = false
+    ) -> Int? {
+        let range: [Int]
+        switch kind {
+        case .line:
+            range =
+                routable
+                ? Array(routableLines.reversed()) + Array((0x17...0x3f).reversed())
+                : Array((0x01...0x3f).reversed())
+        case .polygon: range = Array((0x01...0x7f).reversed())
+        case .point: range = Array((0x01...0x7f).reversed()).map { $0 << 8 }
+        }
+        return range.first { source.section(kind, $0) == nil && !taken.contains($0) }
     }
 }

@@ -4,72 +4,108 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The session's delegate: writes each task's bytes to its part and wakes whoever awaits
-/// it. It holds no reference back to the session that owns it, so the 2 make no cycle.
+/// The delegate of the session: writes the bytes of each task to its part and resumes its caller.
 final class RangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
     /// 1 request in flight.
     private struct Transfer {
-        let part: Int
-        let total: Int64?
-        let lastModified: String?
+        let part: RangeSessionPart
+        let progress: DownloadProgress
         let handle: FileHandle
-        let continuation: CheckedContinuation<Void, Error>
-        /// Why the task was cancelled from in here, which its own error does not say.
+        /// The bytes that the part still takes.
+        var room: Int64
+        var waiter: CheckedContinuation<Void, Error>?
+        /// How the task ended, where nobody waited for it yet.
+        var end: Result<Void, Error>?
+        /// Why the task was cancelled in here, which its own error lacks.
         var failure: Error?
-        /// Whether its answer was taken. Linux's FoundationNetworking hands on the body of
-        /// an answer refused too, which written would be spliced onto the part.
+        /// Whether its answer was taken. Linux's FoundationNetworking passes on the body of a
+        /// refused answer too, which would be added to the part.
         var accepted = false
     }
 
-    private struct State {
-        var transfers: [Int: Transfer] = [:]  // by URLSessionTask.taskIdentifier
-        var cancelled = false
-    }
+    /// The queue of the session, on which the end of a task is reported. On Linux and Windows a cancel on
+    /// another one that meets the end of the task ends the process. One in the thread of the caller
+    /// waits for the session, and the session may wait for a lock of the caller.
+    let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
 
-    private let state = Locked(State())
-    private let progress: DownloadProgress
+    /// By `URLSessionTask.taskIdentifier`.
+    private let transfers = Locked<[Int: Transfer]>([:])
 
-    init(progress: DownloadProgress) {
-        self.progress = progress
-    }
-
-    var isCancelled: Bool { state.withLock { $0.cancelled } }
-
-    func markCancelled() { state.withLock { $0.cancelled = true } }
-
+    /// To be called before the task can end, and `end(of:)` once after it.
+    /// - Parameter room: the bytes that the part still takes.
     func expect(
         _ task: URLSessionTask,
-        part: Int,
-        total: Int64? = nil,
-        lastModified: String? = nil,
+        of part: RangeSessionPart,
+        _ progress: DownloadProgress,
         into handle: FileHandle,
-        resuming continuation: CheckedContinuation<Void, Error>
+        room: Int64
     ) {
-        state.withLock {
-            $0.transfers[task.taskIdentifier] = Transfer(
-                part: part,
-                total: total,
-                lastModified: lastModified,
-                handle: handle,
-                continuation: continuation
-            )
+        let transfer = Transfer(part: part, progress: progress, handle: handle, room: room)
+        transfers.withLock { $0[task.taskIdentifier] = transfer }
+    }
+
+    /// Ends a task with an error in place of its own.
+    func stop(_ task: URLSessionTask, with error: Error) {
+        transfers.withLock { transfers in
+            if transfers[task.taskIdentifier]?.failure == nil { transfers[task.taskIdentifier]?.failure = error }
+        }
+        queue.addOperation { task.cancel() }
+    }
+
+    /// Waits for the end of a task. A task cancelled before this has ended already.
+    /// - Parameter begin: called when the wait is on.
+    func end(of task: URLSessionTask, begin: () -> Void) async throws {
+        try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
+            let end = transfers.withLock { transfers -> Result<Void, Error>? in
+                if let end = transfers[task.taskIdentifier]?.end {
+                    transfers[task.taskIdentifier] = nil
+                    return end
+                }
+                transfers[task.taskIdentifier]?.waiter = waiter
+                return nil
+            }
+            if let end { waiter.resume(with: end) } else { begin() }
         }
     }
 
     // MARK: URLSessionDataDelegate
 
+    /// On Linux and Windows an answer for a task already cancelled ends the process. A stop cancels
+    /// after the lock, so an answer given under it comes first.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        transfers.withLock { transfers in
+            if transfers[task.taskIdentifier]?.failure == nil { completionHandler(request) }
+        }
+    }
+
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         // The write happens outside the lock: the delegate queue is serial, so one task's
         // bytes arrive in order and nothing else touches its handle.
-        guard let transfer = state.withLock({ $0.transfers[dataTask.taskIdentifier] }),
-            transfer.accepted, transfer.failure == nil
-        else { return }
+        let transfer = transfers.withLock { transfers -> Transfer? in
+            transfers[dataTask.taskIdentifier]?.room -= Int64(data.count)
+            return transfers[dataTask.taskIdentifier]
+        }
+        guard let transfer, transfer.accepted, transfer.failure == nil else { return }
+        // An answer may come without its length.
+        guard transfer.room >= 0 else {
+            let length = transfer.part.length
+            return stop(dataTask, with: DownloadError.wrongLength(expected: length, got: length - transfer.room))
+        }
         do {
-            try transfer.handle.write(contentsOf: data)
-            progress.advance(part: transfer.part, by: Int64(data.count))
+            try FileTools.naming(transfer.part.url) { try transfer.handle.write(contentsOf: data) }
+            transfer.progress.advance(part: transfer.part.index, by: Int64(data.count))
         } catch {
-            fail(dataTask, with: DownloadError.io(error.localizedDescription))
-            dataTask.cancel()
+            stop(dataTask, with: error)
         }
     }
 
@@ -79,58 +115,16 @@ final class RangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
         didReceive response: URLResponse,
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
-        guard let http = response as? HTTPURLResponse else { return accept(dataTask, completionHandler) }
-        // Bytes asked that the file no longer has: it shrank, a copy replaced it.
-        if http.statusCode == 416, dataTask.originalRequest?.value(forHTTPHeaderField: "Range") != nil {
-            fail(dataTask, with: DownloadError.changedMeanwhile)
-            return completionHandler(.cancel)
-        }
-        if !(200...299).contains(http.statusCode) {
-            fail(dataTask, with: DownloadError.badStatus(http.statusCode))
-            return completionHandler(.cancel)
-        }
-        // Modified since it was sized: what is on disk is of the copy before. A 200 is
-        // what `If-Range` answers then; a 206 from a server ignoring it says so too.
-        if dataTask.originalRequest?.value(forHTTPHeaderField: "Range") != nil,
-            let sized = state.withLock({ $0.transfers[dataTask.taskIdentifier]?.lastModified }),
-            let now = http.value(forHTTPHeaderField: "Last-Modified"),
-            !RangeSession.sameModification(now, sized)
+        if let http = response as? HTTPURLResponse,
+            let part = transfers.withLock({ $0[dataTask.taskIdentifier]?.part }),
+            let refusal = refusal(of: http, to: dataTask.originalRequest?.value(forHTTPHeaderField: "Range"), part)
         {
-            fail(dataTask, with: DownloadError.changedMeanwhile)
+            // On Linux and Windows `.cancel` stops nothing, and the body would come whole.
+            stop(dataTask, with: refusal)
             return completionHandler(.cancel)
         }
-        // A ranged request answered 200 sends the whole file; appending it would make an
-        // oversized part, so it is refused before the transfer.
-        if http.statusCode == 200,
-            dataTask.originalRequest?.value(forHTTPHeaderField: "Range") != nil
-        {
-            fail(dataTask, with: DownloadError.rangesIgnored)
-            return completionHandler(.cancel)
-        }
-        // A part of a file of another size: the server's copy was replaced, and what is
-        // on disk belongs to the one before. Not a server that ignores ranges.
-        if http.statusCode == 206,
-            let served = http.value(forHTTPHeaderField: "Content-Range"),
-            let total = state.withLock({ $0.transfers[dataTask.taskIdentifier]?.total }),
-            let whole = RangeSession.wholeSize(in: served), whole != total
-        {
-            fail(dataTask, with: DownloadError.changedMeanwhile)
-            return completionHandler(.cancel)
-        }
-        // A 206 for bytes other than those asked would be appended at the wrong place.
-        if http.statusCode == 206,
-            let asked = dataTask.originalRequest?.value(forHTTPHeaderField: "Range"),
-            let served = http.value(forHTTPHeaderField: "Content-Range"),
-            !RangeSession.serves(
-                served,
-                asked: asked,
-                total: state.withLock { $0.transfers[dataTask.taskIdentifier]?.total }
-            )
-        {
-            fail(dataTask, with: DownloadError.rangesIgnored)
-            return completionHandler(.cancel)
-        }
-        accept(dataTask, completionHandler)
+        transfers.withLock { $0[dataTask.taskIdentifier]?.accepted = true }
+        completionHandler(.allow)
     }
 
     func urlSession(
@@ -138,32 +132,54 @@ final class RangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
         task: URLSessionTask,
         didCompleteWithError error: Error?
     ) {
-        let (transfer, wasCancelled) = state.withLock {
-            ($0.transfers.removeValue(forKey: task.taskIdentifier), $0.cancelled)
+        // Closed before the caller resumes, as it reads the length of the part. A network disk may
+        // report only here that it is full.
+        var closing: Error?
+        if let done = transfers.withLock({ $0[task.taskIdentifier] }) {
+            do { try FileTools.naming(done.part.url) { try done.handle.close() } } catch { closing = error }
         }
-        guard let transfer else { return }
-        // Closed before the caller wakes: it reads the part's length to know how far it got.
-        try? transfer.handle.close()
-
-        if let failure = transfer.failure {
-            transfer.continuation.resume(throwing: failure)
-        } else if let error {
-            transfer.continuation.resume(throwing: wasCancelled ? DownloadError.cancelled : error)
-        } else {
-            transfer.continuation.resume()
+        let (waiter, end) = transfers.withLock {
+            transfers -> (CheckedContinuation<Void, Error>?, Result<Void, Error>) in
+            let transfer = transfers[task.taskIdentifier]
+            let end = (transfer?.failure ?? error ?? closing).map { Result<Void, Error>.failure($0) } ?? .success(())
+            if transfer?.waiter == nil {
+                transfers[task.taskIdentifier]?.end = end
+            } else {
+                transfers[task.taskIdentifier] = nil
+            }
+            return (transfer?.waiter, end)
         }
+        waiter?.resume(with: end)
     }
 
-    /// Records why a task is being cancelled, for its completion to report.
-    private func fail(_ task: URLSessionTask, with error: Error) {
-        state.withLock { $0.transfers[task.taskIdentifier]?.failure = error }
+    /// A page in place of the file, or another copy. Received whole, it would be refused by its
+    /// length.
+    private func refusal(ofWhole http: HTTPURLResponse, _ part: RangeSessionPart) -> DownloadError? {
+        // The length of a packed answer is not that of the file.
+        guard http.value(forHTTPHeaderField: "Content-Encoding") == nil else { return nil }
+        let told = http.expectedContentLength
+        return told < 0 || told == part.length ? nil : .wrongLength(expected: part.length, got: told)
     }
 
-    private func accept(
-        _ task: URLSessionTask,
-        _ completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
-    ) {
-        state.withLock { $0.transfers[task.taskIdentifier]?.accepted = true }
-        completionHandler(.allow)
+    /// Nil for an answer to take.
+    /// - Parameter asked: the `Range` of the request.
+    private func refusal(of http: HTTPURLResponse, to asked: String?, _ part: RangeSessionPart) -> DownloadError? {
+        let status = http.statusCode
+        // Bytes that the file no longer has: a shorter copy replaced it.
+        if status == 416, asked != nil { return .changedMeanwhile }
+        guard (200...299).contains(status) else { return .badStatus(status) }
+        guard let asked else { return refusal(ofWhole: http, part) }
+        // What is on disk is of the copy before. `If-Range` is answered with a 200 then; a server
+        // that ignores it sends a 206 with the new date.
+        if let sized = part.lastModified, let now = http.value(forHTTPHeaderField: "Last-Modified"),
+            !RangeSession.sameModification(now, sized)
+        {
+            return .changedMeanwhile
+        }
+        // The whole file, or a page, which would be appended to the part.
+        if status != 206 { return .rangesIgnored }
+        guard let served = http.value(forHTTPHeaderField: "Content-Range") else { return nil }
+        if let whole = RangeSession.wholeSize(in: served), !part.copy.isOf(size: whole) { return .changedMeanwhile }
+        return RangeSession.serves(served, asked: asked) ? nil : .rangesIgnored
     }
 }

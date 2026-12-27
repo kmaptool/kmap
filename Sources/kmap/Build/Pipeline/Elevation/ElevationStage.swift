@@ -30,10 +30,7 @@ struct ElevationStage: BuildStep {
         try await timings.measure(.elevation, "fetch the tiles") {
             try await ElevationFetch(context: context, relief: relief, progress: progress, lists: lists).run()
         }
-        // For a source that returned before saying so.
-        progress.downloadsFinished()
         progress.buildStarted(t("preparing"))
-        relief.store.forget()
         terrain.open(relief.store.searchPaths())
 
         let contours =

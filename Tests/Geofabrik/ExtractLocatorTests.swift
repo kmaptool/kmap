@@ -6,15 +6,14 @@ import XCTest
 import FoundationNetworking
 #endif
 
-/// Finding a region's extract when the mirror's `-latest` alias is not served. Over two
-/// days it redirected to itself, answered 502 and then hung, as did the page listing the
-/// files, while the dated files the proxies held went on answering.
+/// The `-latest` alias of the mirror may redirect to itself, answer 502 or hang, while the dated
+/// files are served.
 final class ExtractLocatorTests: XCTestCase {
     private let latest = URL(string: "https://download.geofabrik.de/russia/crimean-fed-district-latest.osm.pbf")!
     private let today = ISO8601DateFormatter().date(from: "2026-10-01T09:00:00Z")!
 
-    private static func info(_ url: URL) -> Downloader.RemoteInfo {
-        Downloader.RemoteInfo(finalURL: url, size: 100, acceptsRanges: true, lastModified: "then")
+    private static func info(_ url: URL) -> RemoteInfo {
+        RemoteInfo(finalURL: url, size: 100, ranges: .promised, lastModified: "then")
     }
 
     func testTheDatedNamesRunBackFromTodayInUTC() {
@@ -42,21 +41,21 @@ final class ExtractLocatorTests: XCTestCase {
         XCTAssertEqual(asked.withLock { $0 }, ["crimean-fed-district-latest.osm.pbf"])
     }
 
-    /// Proxies keep the alias's redirect and its checksum apart around a publish, so the
-    /// file and its checksum are both asked by the dated name it redirects to.
+    /// The file and its checksum are requested by the dated name, as proxies keep those of the
+    /// alias apart.
     func testTheDatedFileTheAliasLeadsToIsFetchedAndCheckedByItsName() async throws {
         let dated = latest.deletingLastPathComponent().appendingPathComponent("crimean-fed-district-261003.osm.pbf")
         let found = try await ExtractLocator.locate(latest, today: today) { _, _ in
-            Downloader.RemoteInfo(finalURL: dated, size: 100, acceptsRanges: true, lastModified: "then")
+            RemoteInfo(finalURL: dated, size: 100, ranges: .promised, lastModified: "then")
         }
         XCTAssertEqual(found.url, dated)
         XCTAssertEqual(found.md5?.lastPathComponent, "crimean-fed-district-261003.osm.pbf.md5")
         XCTAssertNil(found.standIn)
 
-        // A redirect to another host under the same name is the alias still.
+        // A redirect to another host is still the alias.
         let mirror = URL(string: "https://mirror.example/crimean-fed-district-latest.osm.pbf")!
         let moved = try await ExtractLocator.locate(latest, today: today) { _, _ in
-            Downloader.RemoteInfo(finalURL: mirror, size: 100, acceptsRanges: true, lastModified: "then")
+            RemoteInfo(finalURL: mirror, size: 100, ranges: .promised, lastModified: "then")
         }
         XCTAssertEqual(moved.url, latest)
         XCTAssertFalse(
@@ -65,8 +64,7 @@ final class ExtractLocatorTests: XCTestCase {
     }
 
     func testAnAliasThatLoopsGivesWayToTheNewestDatedFileThatAnswers() async throws {
-        // 1 October 2026: no file for the day yet, the one for the 30th looped as well,
-        // the 29th and the 28th were there.
+        // No file for the day yet, the one before loops as well, and the older ones are there.
         let found = try await ExtractLocator.locate(latest, today: today) { url, _ in
             let name = url.lastPathComponent
             if name.contains("260929") || name.contains("260928") { return Self.info(url) }
@@ -78,7 +76,7 @@ final class ExtractLocatorTests: XCTestCase {
     }
 
     func testAnAliasThatHangsIsWorkedRoundToo() async throws {
-        // Later the same day the alias no longer looped: it never answered at all.
+        // The alias hangs.
         let found = try await ExtractLocator.locate(latest, today: today) { url, _ in
             if url.lastPathComponent.contains("260929") { return Self.info(url) }
             throw URLError(.timedOut)
@@ -117,9 +115,38 @@ final class ExtractLocatorTests: XCTestCase {
         XCTAssertEqual(pauses.withLock { $0 }, [1])
     }
 
+    func testAThrottledMirrorIsNotAskedForTheOtherDates() async {
+        let asked = Locked<[String]>([]), pauses = Locked<[Int]>([])
+        do {
+            _ = try await ExtractLocator.locate(
+                latest,
+                today: today,
+                probe: { url, _ in
+                    asked.withLock { $0.append(url.lastPathComponent) }
+                    throw DownloadError.badStatus(url.lastPathComponent.contains("latest") ? 502 : 429)
+                },
+                pause: { round in
+                    pauses.withLock { $0.append(round) }
+                    throw CancellationError()
+                }
+            )
+            XCTFail("nothing answered")
+        } catch {}
+        XCTAssertEqual(asked.withLock { $0.count }, 4, "the alias and the likeliest 3")
+        XCTAssertEqual(pauses.withLock { $0 }, [3])
+    }
+
+    func testTheSumIsBesideTheFileAndNotInItsQuery() throws {
+        for (file, sum) in [
+            ("https://a.org/x-latest.osm.pbf", "https://a.org/x-latest.osm.pbf.md5"),
+            ("https://a.org/x%20y.osm.pbf?sig=a%2Fb&t=1", "https://a.org/x%20y.osm.pbf.md5?sig=a%2Fb&t=1")
+        ] {
+            XCTAssertEqual(ExtractLocator.checksum(of: try XCTUnwrap(URL(string: file)))?.absoluteString, sum)
+        }
+    }
+
     func testARegionThatIsGoneIsNotAskedForAgain() async {
-        // The alias and every dated name answer 404: final, and 3 rounds of it would
-        // only say so 6 seconds later.
+        // A 404 for all the names is final: 3 rounds would only take 6 s more.
         let calls = Locked(0)
         let pauses = Locked(0)
         do {

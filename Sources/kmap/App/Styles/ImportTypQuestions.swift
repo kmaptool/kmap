@@ -1,7 +1,7 @@
 import Foundation
 
 extension ImportTypScreen {
-    /// A file already held is named instead of copied again.
+    /// A file in the library already is named, not copied again.
     func ask(about url: URL, candidate: TypCandidate?) {
         var detail: [(label: String, value: String)] = [
             (t("file"), url.lastPathComponent),
@@ -82,12 +82,6 @@ extension ImportTypScreen {
     func take(_ url: URL) {
         do {
             let result = try TypLibrary.take(at: url)
-            TypLibrary.recordImport(
-                from: url,
-                to: result.url,
-                fingerprint: result.fingerprint,
-                note: "rights confirmed by the user"
-            )
             notice.say(describe(result, from: url))
             path = ""
             refreshHeld()

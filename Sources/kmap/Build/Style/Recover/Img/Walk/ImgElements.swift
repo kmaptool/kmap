@@ -35,9 +35,11 @@ struct ImgElements {
                 let rgn = directory.first(where: {
                     $0.name == tre.name && $0.ext.uppercased() == "RGN"
                 })
-            else { continue }
+            else { throw ImgReadError.malformed(tre.name, "no RGN beside the TRE") }
             try tile()
-            guard let treData = ImgContainer.read(tre, from: img) else { continue }
+            guard let treData = ImgContainer.read(tre, from: img) else {
+                throw ImgReadError.malformed(tre.name, "the TRE cannot be read")
+            }
             let tree = try SubdivisionTree(treData, tile: tre.name)
             // Level 0 is the detail level by number, not position.
             let divisions = tree.subdivisions.compactMap {
@@ -51,7 +53,10 @@ struct ImgElements {
                 return reach.whole || !reach.asked.isEmpty ? (division, reach.whole, reach.asked) : nil
             }
             // Only tiles near the ground are read: a device map is gigabytes, often on a card.
-            guard !divisions.isEmpty, let rgnData = ImgContainer.read(rgn, from: img) else { continue }
+            guard !divisions.isEmpty else { continue }
+            guard let rgnData = ImgContainer.read(rgn, from: img) else {
+                throw ImgReadError.malformed(tre.name, "the RGN cannot be read")
+            }
             let region = try RgnReader(rgnData, tile: tre.name)
             for (division, whole, asked) in divisions {
                 try region.read(

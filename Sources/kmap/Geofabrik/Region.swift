@@ -1,40 +1,32 @@
 import Foundation
 
-/// One downloadable extract from Geofabrik's index.
+/// An extract in the index of Geofabrik.
 struct Region {
     let id: String
     let name: String
     let parentID: String?
     let pbfURL: URL?
-    /// The box around everything the region touches.
+    /// Around all of the region.
     let bbox: BBox
-    /// The ground actually covered: one box per ring of the outline, so a region reaching
-    /// across 180 deg yields two distant boxes rather than one spanning the globe. Anything
-    /// counting ground -- elevation cells, the size estimate -- reads these.
+    /// A box per ring of the outline, so a region across 180 deg has 2 distant boxes, not 1 round
+    /// the globe. For counting ground, as elevation cells.
     let boxes: [BBox]
-    /// The outline itself, one ring of [lon, lat] vertices per entry in `boxes`. Boxes
-    /// answer roughly where the region lies; the rings answer whether a given point is
-    /// inside it.
+    /// The outline, a ring of [lon, lat] per entry of `boxes`.
     var rings: [[(lon: Double, lat: Double)]] = []
     var childIDs: [String] = []
 
     var hasChildren: Bool { !childIDs.isEmpty }
 
-    /// Rough count of 1 deg x 1 deg DEM tiles the region covers.
+    /// About how many DEM tiles of 1 x 1 deg the region has.
     var demTileCount: Int { boxes.reduce(0) { $0 + $1.demTileCount } }
 
-    /// The slash-separated region path, used for cache filenames and output naming.
+    /// The path of the region, for the names of files.
     var slug: String { id }
 
-    /// The URL of the sibling `.md5` checksum file Geofabrik publishes.
-    var md5URL: URL? {
-        guard let pbfURL else { return nil }
-        return URL(string: pbfURL.absoluteString + ".md5")
-    }
+    var md5URL: URL? { pbfURL.flatMap(ExtractLocator.checksum) }
 
-    /// Whether the point lies inside the region's outline: even-odd ray casting over every
-    /// ring, so an enclave ring subtracts itself. A region whose outline never parsed falls
-    /// back to its boxes; a ring whose box misses the point cannot change parity, and is skipped.
+    /// Even-odd over all the rings, so an enclave is left out. A region without an outline goes by
+    /// its boxes.
     func holds(lat: Double, lon: Double) -> Bool {
         guard !rings.isEmpty else {
             return boxes.isEmpty
@@ -48,8 +40,8 @@ struct Region {
         return inside
     }
 
-    /// Whether the whole box lies inside the outline, or outside it; nil where the outline
-    /// runs through the box, or may: a side of it whose own box meets the box.
+    /// Whether the whole box is inside the outline or outside it. Nil where the outline crosses the
+    /// box, or may.
     func holdsWhole(_ box: BBox) -> Bool? {
         guard !rings.isEmpty else { return nil }
         for at in rings.indices where rings[at].count >= 3 {
@@ -84,7 +76,7 @@ struct Region {
         return inside
     }
 
-    /// Whether the point sits on the ring itself, where a ray cannot tell in from out.
+    /// Whether the point is on the ring itself, where ray casting is undecided.
     private static func ring(_ ring: [(lon: Double, lat: Double)], passes lat: Double, _ lon: Double) -> Bool {
         var j = ring.count - 1
         for i in 0..<ring.count {
@@ -99,9 +91,8 @@ struct Region {
         return false
     }
 
-    /// Whether `ring` lies inside `other`. Rings of an outline do not cross, so any point
-    /// of the one that is off the other answers for all of it: a vertex, or failing those
-    /// the middle of a side.
+    /// Rings of an outline do not cross, so 1 point of `ring` off `other` is enough: a vertex, or
+    /// else the middle of a side.
     private static func ring(_ ring: [(lon: Double, lat: Double)], isInside other: [(lon: Double, lat: Double)]) -> Bool
     {
         if let off = ring.first(where: { !Self.ring(other, passes: $0.lat, $0.lon) }) {
@@ -118,8 +109,8 @@ struct Region {
         return false
     }
 
-    /// The ground the outline holds, as `holds` reads it: a ring inside another is taken
-    /// away. On an equal-area projection, in units comparable between regions only.
+    /// The ground of the outline without its enclaves, on an equal-area projection. Only for
+    /// comparing regions.
     var outlineArea: Double {
         func sine(_ degrees: Double) -> Double { sin(degrees * .pi / 180) }
         guard !rings.isEmpty else {

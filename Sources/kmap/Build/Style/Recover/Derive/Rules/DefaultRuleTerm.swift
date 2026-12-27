@@ -1,26 +1,35 @@
 import Foundation
 
-/// A term of a plain condition: `k=v`, `k=*`, `k!=v`, `k!=*`, or a comparison by the first number
-/// in the value. A term kmap cannot judge keeps its place: the terms before it decide first.
+/// A term of a condition: `k=v`, `k=*`, `k!=v`, `k!=*`, `k ~ 'pattern'`, or a comparison by the first
+/// number in the value.
 enum DefaultRuleTerm {
     case equals(key: String, value: String)
     case differs(key: String, value: String)
     case compares(key: String, op: String, limit: Double)
+    case matches(key: String, pattern: NSRegularExpression)
     case unknown
 
     init(_ term: String) {
-        for op in ["!=", ">=", "<=", "=", ">", "<"] {
-            guard let at = term.range(of: op) else { continue }
+        // The first sign is the operator: a pattern may hold the others.
+        let sign = term.firstIndex { "~!=<>".contains($0) } ?? term.endIndex
+        for op in ["~", "!=", ">=", "<=", "=", ">", "<"] {
+            guard let at = term.range(of: op, options: .anchored, range: sign..<term.endIndex) else { continue }
             let key = term[..<at.lowerBound].trimmingCharacters(in: .whitespaces)
             var value = term[at.upperBound...].trimmingCharacters(in: .whitespaces)
             if value.count >= 2, let first = value.first, "'\"".contains(first), value.last == first {
                 value = String(value.dropFirst().dropLast())
             }
-            guard !key.isEmpty, !key.hasPrefix("mkgmap:") else {
+            guard !key.isEmpty else {
                 self = .unknown
                 return
             }
             switch op {
+            case "~":
+                guard let pattern = JavaPattern.whole(value) else {
+                    self = .unknown
+                    return
+                }
+                self = .matches(key: key, pattern: pattern)
             case "=": self = .equals(key: key, value: value)
             case "!=": self = .differs(key: key, value: value)
             default:
@@ -35,9 +44,36 @@ enum DefaultRuleTerm {
         self = .unknown
     }
 
+    /// The tag without which the term does not hold.
+    var asked: (key: String, value: String?)? {
+        switch self {
+        case .equals(let key, let value): return key.hasSuffix("()") ? nil : (key, value == "*" ? nil : value)
+        case .compares(let key, _, _), .matches(let key, _): return key.hasSuffix("()") ? nil : (key, nil)
+        case .differs, .unknown: return nil
+        }
+    }
+
+    /// The key, and whether the term is of its value or only of the presence of the tag.
+    var compared: (key: String, isCompared: Bool)? {
+        switch self {
+        case .equals(let key, let value), .differs(let key, let value): return (key, value != "*")
+        case .compares(let key, _, _), .matches(let key, _): return (key, true)
+        case .unknown: return nil
+        }
+    }
+
+    private var key: String? {
+        switch self {
+        case .equals(let key, _), .differs(let key, _), .compares(let key, _, _), .matches(let key, _): return key
+        case .unknown: return nil
+        }
+    }
+
     /// Whether the tags meet the term; nil where it cannot be judged. A value with no
     /// number fails a comparison, as in mkgmap.
-    func holds(for tags: [String: String]) -> Bool? {
+    /// - Parameter tags: of the object, with the answer of a function, `area_size()`, where known.
+    func holds(for tags: [String: String], absent: AbsentTags = AbsentTags()) -> Bool? {
+        if let key, tags[key] == nil, absent.mayBeThere(key) { return nil }
         switch self {
         case .equals(let key, let value): return value == "*" ? tags[key] != nil : tags[key] == value
         case .differs(let key, let value): return value == "*" ? tags[key] == nil : tags[key] != value
@@ -49,6 +85,9 @@ enum DefaultRuleTerm {
             case "<": return number < limit
             default: return number <= limit
             }
+        case .matches(let key, let pattern):
+            guard let value = tags[key] else { return false }
+            return pattern.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
         case .unknown: return nil
         }
     }

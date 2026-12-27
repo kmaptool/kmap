@@ -9,7 +9,7 @@ struct HideableFeature: Equatable {
     /// What hiding it costs. May be empty.
     let note: String
     /// As `key=value`, for the custom POI file.
-    let tag: String?
+    let tags: [String]
     /// Exact lines of mkgmap's style, and what replaces them.
     let substitutions: [(file: String, old: String, new: String)]
 

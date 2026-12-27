@@ -23,20 +23,24 @@ final class BarrierRulesTests: RuleTestCase {
         XCTAssertEqual(barriers(BarrierRules.groups.map(\.barriers).joined(separator: " ")), barriers(stock))
     }
 
-    /// Below it, the block would draw the barrier first.
-    func testTheAccessLabelsGoAheadOfTheBlock() throws {
-        let split = try run(BarrierSplitPass(), on: stock, in: "points")
+    /// inc/name would label it by its ref or operator, and the block would draw it.
+    func testTheNotesGoAheadOfTheNameRulesAndTheNamesAheadOfTheBlock() throws {
+        let split = try run(BarrierSplitPass(), on: "include 'inc/name';\n" + stock, in: "points")
         let rules = try run(BarrierAccessPass(words: english), on: split, in: "points")
         let labels = rules.components(separatedBy: BarrierRules.note)[0]
-        for rule in [
-            "barrier=gate & locked=yes { name '", "barrier=gate & locked!=yes & access=no { name '",
-            "barrier=gate & locked!=yes & access!=no & foot=no { name '",
-            "barrier=gate & locked!=yes & access=private & foot!=yes { name '", "barrier=gate { name '"
-        ] { XCTAssertTrue(labels.contains(rule), rule) }
+        let parts = labels.components(separatedBy: "include 'inc/name'")
+        for state in [
+            "locked=yes", "locked!=yes & (foot=no | (foot!=* & access=no))",
+            "locked!=yes & (foot=private | (foot!=* & access=private))"
+        ] {
+            XCTAssertTrue(parts[0].contains("barrier=gate & \(state) { name '${name} ("), state)
+        }
+        XCTAssertTrue(parts[0].contains(" | 'Gate ${ref} (locked)' | 'Gate (locked)' }"))
+        XCTAssertTrue(parts[1].contains("barrier=gate { name '${name|def:Gate}' }"))
         XCTAssertFalse(labels.contains("[0x"))
         XCTAssertEqual(warnings, [])
 
         _ = try run(BarrierAccessPass(words: english), on: "a=b", in: "points")
-        XCTAssertEqual(warnings.count, 1, "no block")
+        XCTAssertEqual(warnings.count, 2, "neither place")
     }
 }

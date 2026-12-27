@@ -57,6 +57,14 @@ final class RepeatedDescriptionTests: XCTestCase {
         )
     }
 
+    /// The kinds have their names in several lists.
+    func testAnyKindWithANameIsKnown() {
+        for (key, value) in [("natural", "spring"), ("amenity", "parking")] {
+            var tags = [(key, value), ("description", KindNames.russian(key: key, value: value) ?? "")]
+            XCTAssertEqual(RepeatedDescription.drop(from: &tags, keepsKind: false), 1, value)
+        }
+    }
+
     /// The label is then the brand.
     func testABrandTakesThePlaceOfTheKind() {
         var tags = [("tourism", "hotel"), ("brand", "Азимут"), ("description", "Гостиница")]
@@ -70,5 +78,12 @@ final class RepeatedDescriptionTests: XCTestCase {
             XCTAssertEqual(RepeatedDescription.keepsKind(refs: refs, tags: []), isLine, "\(refs)")
         }
         XCTAssertTrue(RepeatedDescription.keepsKind(refs: [1, 2, 1], tags: [("barrier", "fence")]))
+    }
+
+    func testTheNameMayBeTheEnglishOne() {
+        for key in ["name:en", "int_name"] {
+            var tags = [("name", "\u{10D6}\u{10DD}"), (key, "Old Church"), ("description", "Old Church")]
+            XCTAssertEqual(RepeatedDescription.drop(from: &tags, keepsKind: false), 1, key)
+        }
     }
 }

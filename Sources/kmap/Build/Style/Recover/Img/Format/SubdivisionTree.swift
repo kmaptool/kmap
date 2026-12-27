@@ -6,6 +6,9 @@ struct SubdivisionTree {
     init(_ data: Data, tile: String) throws {
         var r = ImgBytes(data)
         guard data.count >= 0x31 else { throw ImgReadError.malformed(tile, "TRE too short") }
+        guard data.dropFirst(2).starts(with: "GARMIN TRE".utf8) else {
+            throw ImgReadError.malformed(tile, "the TRE has no signature")
+        }
         let headerLength = Int(r.u16(at: 0))
         let locked = r.u8(at: 0x0D) & 0x80 != 0
         let levelsPos = Int(r.u32(at: 0x21)), levelsSize = Int(r.u32(at: 0x25))
@@ -21,6 +24,7 @@ struct SubdivisionTree {
             headerLength: headerLength,
             reader: r
         )
+        guard !ladder.isEmpty else { throw ImgReadError.malformed(tile, "the TRE has no levels") }
         readSubdivisions(&r, ladder: ladder, from: subdivPos, size: subdivSize)
         readExtendedOffsets(
             &r,

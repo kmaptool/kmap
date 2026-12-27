@@ -8,6 +8,7 @@ final class PointBoxTests: XCTestCase {
         func meets(_ minLat: Int32, _ minLon: Int32) -> Bool {
             box.meets(TileArea(minLat: minLat, minLon: minLon, maxLat: minLat + 5, maxLon: minLon + 5))
         }
+        XCTAssertEqual(box.centre, MapPoint(lat: 7, lon: 25))
         XCTAssertTrue(meets(10, 30), "its last corner")
         XCTAssertFalse(meets(11, 30))
         XCTAssertFalse(meets(0, 20), "the tile's top edge is not in the tile")

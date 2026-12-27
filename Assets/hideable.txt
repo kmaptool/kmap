@@ -408,6 +408,7 @@ points: leisure=water_park [0x2d09 resolution 24]
 [highway-bus_stop] Bus stop
 tag: highway=bus_stop
 points: highway=bus_stop | railway=tram_stop [0x2f17 resolution 24]
+points: public_transport=platform & (mkgmap:line2poi!=true | mkgmap:line2poitype=mid) [0x2f17 resolution 24]
 [highway-milestone] Milestone
 tag: highway=milestone
 points: highway=milestone [0x6411 resolution 24]
@@ -426,6 +427,7 @@ points: highway=services {add exit:facility="0x02,I,0x47,Features"} [0x230f reso
 [railway-halt] Halt
 tag: railway=halt
 points: railway=halt [0x2f08 resolution 23]
+points: (railway=platform | (public_transport=platform & railway=*)) & (mkgmap:line2poi!=true | mkgmap:line2poitype=mid) [0x2f08 resolution 23]
 [railway-station] Station
 tag: railway=station
 points: railway=station [0x2f08 resolution 22]

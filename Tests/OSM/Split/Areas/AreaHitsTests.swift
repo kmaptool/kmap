@@ -16,6 +16,11 @@ final class AreaHitsTests: XCTestCase {
         XCTAssertFalse(hits([3, 1]).contains(2))
     }
 
+    func testTheCommonAreasAreThoseInBoth() {
+        XCTAssertEqual(hits([3, 1, 5]).common(with: hits([5, 9, 3])).sorted, [3, 5])
+        XCTAssertEqual(hits([3]).common(with: hits([4])).count, 0)
+    }
+
     func testTheSameAreasInOrderAreEqualAndHashAlike() {
         let first = hits([9, 2, 7, 4, 1]), second = hits([1, 4, 7, 9, 2])
         XCTAssertEqual(first.sorted, [1, 2, 4, 7, 9])

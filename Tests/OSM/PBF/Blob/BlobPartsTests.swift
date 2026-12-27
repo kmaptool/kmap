@@ -16,9 +16,9 @@ final class BlobPartsTests: XCTestCase {
     }
 
     private func learn(_ url: URL, _ blobs: [UnsafeRawBufferPointer], _ parts: [OSMParts]) throws {
-        let log = try XCTUnwrap(BlobParts.select(blobs, of: url, wanted: .nodes).log)
-        for (blob, held) in parts.enumerated() { log.note(blob, holds: held) }
-        log.keep()
+        let notes = try BlobParts.select(blobs, of: url, wanted: .nodes, areSorted: false).notes
+        for (blob, held) in parts.enumerated() { try notes.note(blob, holds: held) }
+        try notes.keep()
     }
 
     func testALaterPassReadsOnlyTheBlobsHoldingWhatItWants() throws {
@@ -27,10 +27,10 @@ final class BlobPartsTests: XCTestCase {
         try [UInt8](repeating: 0, count: 100).withUnsafeBytes { bytes in
             let layout = blobs(bytes, cutAt: [40, 70])
             try learn(url, layout, [.nodes, .ways, [.ways, .relations]])
-            let ways = BlobParts.select(layout, of: url, wanted: .ways)
-            XCTAssertNil(ways.log)
-            XCTAssertEqual(ways.blobs.map(\.count), [30, 30])
-            XCTAssertEqual(BlobParts.select(layout, of: url, wanted: .all).blobs.count, 3)
+            let ways = try BlobParts.select(layout, of: url, wanted: .ways, areSorted: false)
+            guard case .known([.ways, [.ways, .relations]]) = ways.notes else { return XCTFail("\(ways.notes)") }
+            XCTAssertEqual(ways.numbers, [1, 2])
+            XCTAssertEqual(try BlobParts.select(layout, of: url, wanted: .all, areSorted: false).numbers.count, 3)
         }
     }
 
@@ -40,11 +40,11 @@ final class BlobPartsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         try [UInt8](repeating: 0, count: 100).withUnsafeBytes { bytes in
             try learn(url, blobs(bytes, cutAt: [40, 70]), [.nodes, .ways, .ways])
-            let moved = BlobParts.select(blobs(bytes, cutAt: [50, 70]), of: url, wanted: .nodes)
-            XCTAssertNotNil(moved.log)
-            XCTAssertEqual(moved.blobs.count, 3)
-            let fewer = BlobParts.select(blobs(bytes, cutAt: [40]), of: url, wanted: .nodes)
-            XCTAssertEqual(fewer.blobs.count, 2)
+            let moved = try BlobParts.select(blobs(bytes, cutAt: [50, 70]), of: url, wanted: .nodes, areSorted: false)
+            guard case .learning = moved.notes else { return XCTFail("\(moved.notes)") }
+            XCTAssertEqual(moved.numbers.count, 3)
+            let fewer = try BlobParts.select(blobs(bytes, cutAt: [40]), of: url, wanted: .nodes, areSorted: false)
+            XCTAssertEqual(fewer.numbers.count, 2)
         }
     }
 

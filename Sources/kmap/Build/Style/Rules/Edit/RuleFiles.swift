@@ -66,6 +66,7 @@ struct RuleFiles {
         }
     }
 
+    @discardableResult
     func insert(
         _ rules: String,
         marked marker: String,

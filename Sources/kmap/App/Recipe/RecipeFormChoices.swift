@@ -115,7 +115,7 @@ extension RecipeForm {
                 current: recipe.shapeOverlap / BuildChoices.overlapStep
             ) { at in
                 self.recipe.shapeOverlap = BuildChoices.sane(at * BuildChoices.overlapStep)
-                // Past it a tile would paint land it holds no cover for.
+                // Past it a tile would paint land without a cover.
                 self.recipe.landOverlap = min(self.recipe.landOverlap, self.recipe.shapeOverlap)
                 return .none
             }
@@ -160,7 +160,7 @@ extension RecipeForm {
     /// In map units and in metres.
     static func overlapLabel(_ units: Int) -> String {
         guard units > 0 else { return t("off") + "  ·  " + t("a tile stops on its frame") }
-        let metres = Int((Double(units) / GarminGrid.unitsPerDegree * RoadRepair.metresPerDegree).rounded())
+        let metres = Int((Double(units) / GarminGrid.unitsPerDegree * GroundMetres.perDegree).rounded())
         return "\(units)  ·  "
             + (metres >= 1000
                 ? t("about %@ km", String(format: "%.1f", Double(metres) / 1000.0))

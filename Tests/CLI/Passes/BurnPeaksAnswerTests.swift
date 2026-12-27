@@ -3,13 +3,13 @@ import XCTest
 @testable import kmap
 
 final class BurnPeaksAnswerTests: XCTestCase {
-    private func said(_ report: BurnPeaks.Report, quiet: Bool = false) -> [String] {
+    private func said(_ report: BurnPeaksReport, quiet: Bool = false) -> [String] {
         CLICapture.of { BurnPeaksAnswer(report: report).give(quiet: quiet) }.out
             .split(separator: "\n").map(String.init)
     }
 
     func testTheGainsAndTheRejectedAreListed() {
-        var report = BurnPeaks.Report()
+        var report = BurnPeaksReport()
         report.raised = 3
         report.gains = [30, 1, 2]
         report.written = ["N42E001.hgt"]
@@ -28,7 +28,7 @@ final class BurnPeaksAnswerTests: XCTestCase {
     }
 
     func testARunThatRaisedNothingHasNoGain() {
-        let lines = said(BurnPeaks.Report())
+        let lines = said(BurnPeaksReport())
         XCTAssertFalse(lines.contains { $0.contains("gain") })
         XCTAssertEqual(lines.last, "tiles written                : none")
     }

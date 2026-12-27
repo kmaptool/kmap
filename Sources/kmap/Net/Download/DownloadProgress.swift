@@ -1,20 +1,20 @@
 import Foundation
 
 #if canImport(FoundationNetworking)
-// URLSession lives in a separate module outside Apple's platforms, where this module
-// does not exist.
+// On other platforms URLSession is in a module of its own.
 import FoundationNetworking
 #endif
 
-/// Live state of a running download. Every property is safe to read from any thread:
-/// each is reached only under `lock`, which is what `@unchecked Sendable` stands on.
+/// The live state of a download. `lock` guards all of it, for any thread.
 final class DownloadProgress: @unchecked Sendable {
+    /// Between the parts of a progress line.
+    static let separator = "  ·  "
+
     private let lock = NSLock()
 
     private var _total: Int64 = 0
     private var _received: Int64 = 0
     private var _perPart: [Int64] = []
-    private var _partTotals: [Int64] = []
     private var _startedAt = Date()
     private var _resumedBytes: Int64 = 0
     private var _stage: String = "preparing"
@@ -36,7 +36,7 @@ final class DownloadProgress: @unchecked Sendable {
         }
     }
 
-    /// Seconds still to come, or infinity while there is not enough to estimate from.
+    /// Infinity where there is not enough to estimate from.
     var eta: Double {
         lock.withLock {
             Remaining.seconds(
@@ -48,17 +48,9 @@ final class DownloadProgress: @unchecked Sendable {
         }
     }
 
-    /// Per-connection completion fractions, 0...1.
-    var partFractions: [Double] {
-        lock.withLock {
-            zip(_perPart, _partTotals).map { $1 > 0 ? Double($0) / Double($1) : 0 }
-        }
-    }
-
     func begin(total: Int64, partTotals: [Int64], alreadyOnDisk: Int64) {
         lock.withLock {
             _total = total
-            _partTotals = partTotals
             _perPart = Array(repeating: 0, count: partTotals.count)
             _received = alreadyOnDisk
             _resumedBytes = alreadyOnDisk
@@ -90,10 +82,15 @@ final class DownloadProgress: @unchecked Sendable {
         }
     }
 
+    /// Of the other parts.
+    func received(besides index: Int) -> Int64 {
+        lock.withLock { _received - (_perPart.indices.contains(index) ? _perPart[index] : 0) }
+    }
+
     func setStage(_ s: String) { lock.withLock { _stage = s } }
 
-    /// "84.8 MB / 128.5 MB  ·  2.6 MB/s  ·  17s left", as a stage shows a running download.
-    /// The time is the caller's to give: this file's own, or a whole stage's.
+    /// The size, the speed and the time left, for a stage. The time is given by the caller: that of
+    /// this file, or of a whole stage.
     func line(secondsLeft: Double?) -> String {
         var parts = ["\(Fmt.bytes(received)) / \(Fmt.bytes(total))", Fmt.rate(rate)]
         if let secondsLeft, secondsLeft.isFinite {
@@ -101,9 +98,6 @@ final class DownloadProgress: @unchecked Sendable {
         }
         return parts.joined(separator: Self.separator)
     }
-
-    /// Between the parts of a progress line.
-    static let separator = "  ·  "
 }
 
 private extension NSLock {

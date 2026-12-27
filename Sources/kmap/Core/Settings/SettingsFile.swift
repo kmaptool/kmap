@@ -1,41 +1,54 @@
 import Foundation
 
-/// Reads and writes the settings file. A damaged one is kept beside it.
+/// Reads and writes the settings file. A reading changes nothing on the disk.
 enum SettingsFile {
     /// Keeps other runs out. Not to be nested.
     static func locked<T>(_ body: () throws -> T) rethrows -> T {
         try FileLock.holding(Paths.settingsFile.appendingPathExtension("lock"), body)
     }
 
-    /// The first read of a run. What was read of a damaged file is written back at once, so that the
-    /// next run finds it whole.
-    static func opened() -> (settings: Settings?, damaged: URL?) {
-        guard FileTools.exists(Paths.settingsFile) else { return (nil, nil) }
-        // Written whole, so a whole one needs no lock.
-        if let found = (try? Data(contentsOf: Paths.settingsFile)).flatMap(decode), found.isWhole {
-            return (found.settings, nil)
-        }
-        return locked {
-            var (settings, damaged) = load()
-            // It does not open at all.
-            if settings == nil, damaged == nil, FileTools.exists(Paths.settingsFile) { damaged = setAside() }
-            if let settings, let damaged, damaged != Paths.settingsFile { try? write(settings) }
-            return (settings, damaged)
+    /// Not to be called under `locked`.
+    static func opened() -> SettingsReading {
+        switch read() {
+        // Read while another run was replacing it, perhaps.
+        case .damaged, .unopened: return locked(read)
+        case let found: return found
         }
     }
 
-    /// Nil settings where nothing was read. Called under `locked`.
-    static func load() -> (settings: Settings?, damaged: URL?) {
-        guard let data = try? Data(contentsOf: Paths.settingsFile) else { return (nil, nil) }
-        let found = decode(data)
-        if let found, found.isWhole { return (found.settings, nil) }
-        return (found?.settings, setAside())
+    static func read() -> SettingsReading {
+        let data: Data
+        do {
+            data = try Data(contentsOf: Paths.settingsFile)
+        } catch {
+            return FileTools.isTaken(Paths.settingsFile) ? .unopened(error) : .absent
+        }
+        guard let found = decode(data) else { return .damaged(nil, data) }
+        return found.isWhole ? .whole(found.settings) : .damaged(found.settings, data)
     }
 
-    static func write(_ settings: Settings) throws {
+    /// The only place that writes the file, called under `locked`. One that cannot be opened is not
+    /// replaced, a damaged one only once its content is kept beside it. A link stays a link: the file
+    /// may be kept in a repository.
+    /// - Parameter found: what is there now.
+    /// - Returns: where the content of a damaged file is kept.
+    static func replace(_ found: SettingsReading, with settings: Settings) throws -> URL? {
+        var copy: URL?
+        switch found {
+        case .absent, .whole: break
+        case .damaged(_, let data): copy = try keep(data)
+        case .unopened(let error): throw error
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try FileTools.write(encoder.encode(settings), to: Paths.settingsFile)
+        try FileTools.write(encoder.encode(settings), to: FileTools.resolvingLinks(Paths.settingsFile))
+        return copy
+    }
+
+    static func notOpened(_ error: Error) -> String {
+        let target = try? FileManager.default.destinationOfSymbolicLink(atPath: Paths.settingsFile.path)
+        let link = target.map { ", a link to \($0)," } ?? ""
+        return "the settings file\(link) cannot be read: \(ErrorWords.of(error))"
     }
 
     /// Keeps every field that reads, and of a list or a table every entry that reads. `isWhole` is
@@ -71,8 +84,8 @@ enum SettingsFile {
         return read(merged).map { (migrated($0), isWhole) }
     }
 
-    /// Replaces stored values that are superseded defaults rather than choices. The former
-    /// node-per-tile default is not one of the values the settings screen offers.
+    /// Replaces stored values that are old defaults, not choices. The old default of nodes per tile
+    /// is not offered by the settings screen.
     static func migrated(_ settings: Settings) -> Settings {
         var out = settings
         if out.maxNodesPerTile == 3_500_000 { out.maxNodesPerTile = Settings.default.maxNodesPerTile }
@@ -83,14 +96,16 @@ enum SettingsFile {
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    /// Returns where the file is now: the same place where it cannot be moved.
-    private static func setAside() -> URL {
+    /// Under the first name that is free, or already holds the same.
+    private static func keep(_ damaged: Data) throws -> URL {
         let folder = Paths.settingsFile.deletingLastPathComponent()
-        var aside = folder.appendingPathComponent("settings.unreadable.json"), number = 1
-        while FileTools.exists(aside) {
+        var copy = folder.appendingPathComponent("settings.unreadable.json"), number = 1
+        while FileTools.isTaken(copy) {
+            if (try? Data(contentsOf: copy)) == damaged { return copy }
             number += 1
-            aside = folder.appendingPathComponent("settings.unreadable-\(number).json")
+            copy = folder.appendingPathComponent("settings.unreadable-\(number).json")
         }
-        return (try? FileTools.move(Paths.settingsFile, to: aside)) == nil ? Paths.settingsFile : aside
+        try FileTools.write(damaged, to: copy)
+        return copy
     }
 }

@@ -45,6 +45,60 @@ final class WorkFolderTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: own.path), [KmapsWork.marker])
     }
 
+    /// Its mark may be the first to go, and what is left looks like nobody's.
+    func testTheRestOfARemovalCutShortIsClearedWithTheFilesKeptToo() throws {
+        let work = try scratchFolder(), build = PipelineFixture.context(workRoot: work)
+        build.settings.overrideForRun { $0.keepWorkFiles = true }
+        let folder = work.appendingPathComponent("map"), other = work.appendingPathComponent("other")
+        for url in [folder, other] {
+            Paths.ensure(url)
+            try FileTools.write("tile", to: url.appendingPathComponent("tile"))
+        }
+        let aside = try XCTUnwrap(WorkRemoval.setAside(folder))
+        XCTAssertFalse(FileTools.exists(folder))
+        XCTAssertTrue(FileTools.exists(aside.appendingPathComponent("tile")))
+        try WorkFolder(build).prepare()
+        XCTAssertFalse(FileTools.exists(aside))
+        XCTAssertTrue(FileTools.exists(other.appendingPathComponent("tile")))
+        XCTAssertGreaterThan(WorkRemoval.remove(other), 0)
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: work.path),
+            [build.recipe.workDirectory.lastPathComponent]
+        )
+    }
+
+    func testAnUnmarkedFolderThatIsKeptStays() throws {
+        let work = try scratchFolder(), build = PipelineFixture.context(workRoot: work, regions: 3)
+        let unmarked = work.appendingPathComponent(build.recipe.areaSlug)
+        Paths.ensure(unmarked)
+        for name in [KmapsWork.marker, KmapsWork.keptMarker] {
+            try Data().write(to: unmarked.appendingPathComponent(name))
+        }
+        try WorkFolder(build).prepare()
+        XCTAssertTrue(FileTools.exists(unmarked))
+    }
+
+    /// The files of the cache have a 2nd name in the work folders.
+    func testOnlyWhatIsFreedIsSaid() throws {
+        let work = try scratchFolder(), build = PipelineFixture.context(workRoot: work)
+        let extract = try scratchFolder().appendingPathComponent("a.osm.pbf")
+        try FileTools.write(Data(count: 5000), to: extract)
+        for folder in [build.recipe.workDirectory, work.appendingPathComponent("other")] {
+            Paths.ensure(folder)
+            let marker = folder.appendingPathComponent(KmapsWork.marker)
+            try Data().write(to: marker)
+            try FileDates.setModified(marker, to: Date().addingTimeInterval(-4 * .day))
+            try Data(count: 10).write(to: folder.appendingPathComponent("tile"))
+            XCTAssertTrue(FileTools.hardLink(extract, at: folder.appendingPathComponent("pinned")))
+        }
+        try WorkFolder(build).prepare()
+        XCTAssertEqual(
+            build.log.snapshot().map(\.text).filter { $0.hasPrefix("cleared") },
+            ["cleared \(Fmt.bytes(20)) of work files left by earlier builds"]
+        )
+        XCTAssertEqual(FileTools.size(of: extract), 5000)
+    }
+
     func testTheEarlierUnmarkedFolderOfABigSetIsCleared() throws {
         let build = PipelineFixture.context(workRoot: try scratchFolder(), regions: 3)
         let earlier = build.recipe.workRoot.appendingPathComponent(build.recipe.areaSlug)
@@ -146,6 +200,18 @@ final class WorkFolderTests: XCTestCase {
         try WorkFolder(build).prepare()
         withExtendedLifetime(held) {}
         XCTAssertTrue(FileTools.exists(earlier))
+    }
+
+    /// The folder behind the link is the user's, whatever is in it.
+    func testARootThatIsALinkIsNotKmapsOwn() throws {
+        let folder = try scratchFolder(), root = folder.appendingPathComponent("work")
+        let link = folder.appendingPathComponent("link")
+        Paths.ensure(root)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+        XCTAssertTrue(KmapsWork.isOwnRoot(root, own: root))
+        XCTAssertTrue(KmapsWork.isOwnRoot(link, own: root))
+        XCTAssertFalse(KmapsWork.isOwnRoot(link, own: link))
+        XCTAssertFalse(KmapsWork.isOwnRoot(folder, own: root))
     }
 
     /// Such a folder was the user's before kmap left a file there.

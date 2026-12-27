@@ -24,8 +24,7 @@ struct TerrainPOIPass: RulePass {
             alone: String,
             type: String
         ) -> String {
-            "\(condition) & name=* { name '${name} (\(keep))' } [\(type) resolution 24]\n"
-                + "\(condition) & name!=* { name '\(alone)' } [\(type) resolution 24]"
+            LabelNote(note: keep, alone: alone).rules(for: condition, type: "[\(type) resolution 24]")
         }
 
         let rules = """

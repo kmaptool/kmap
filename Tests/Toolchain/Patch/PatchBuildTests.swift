@@ -69,6 +69,20 @@ final class PatchBuildTests: InstallTestCase {
         XCTAssertGreaterThan(FileTools.size(of: kept), 100, "replaced by the right one")
     }
 
+    func testASourceOfAnotherSumIsNotCompiled() async throws {
+        useJava(try jdk())
+        try stock()
+        let source = try serve(try zip(["mkgmap-r7/src/uk/A.java": "one"], to: folder.appendingPathComponent("r7.zip")))
+        let pinned = PinnedDownload(url: source.url, sha256: SHA256.hex(of: [1]))
+        await expectFailure(
+            t("%@ does not match the expected checksum (SHA-256 %@) — rejected", "r7.zip", source.sha256)
+        ) {
+            try await PatchBuild(context: context(), sources: ["7": pinned], edits: edits).run()
+        }
+        XCTAssertFalse(FileTools.exists(MkgmapPatch.jar))
+        XCTAssertFalse(FileTools.exists(MkgmapRelease.folder.appendingPathComponent("r7.zip")))
+    }
+
     func testAnotherReleaseIsRefused() async throws {
         useJava(try jdk())
         try stock()

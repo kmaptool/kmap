@@ -2,6 +2,8 @@ import Foundation
 
 /// In map units, half-open on its top edges.
 struct TileArea: Equatable {
+    static let nothing = TileArea(minLat: 0, minLon: 0, maxLat: 0, maxLon: 0)
+
     var minLat: Int32
     var minLon: Int32
     var maxLat: Int32
@@ -44,25 +46,6 @@ struct TileArea: Equatable {
 
     var isOnGrid: Bool { (minLat | minLon | maxLat | maxLon) & MapUnits.gridMask == 0 }
 
-    var meetsTheSeam: Bool {
-        minLon <= -MapUnits.halfCircle || maxLon >= MapUnits.halfCircle
-    }
-
-    var acrossTheSeam: TileArea? {
-        let half = MapUnits.halfCircle, circle = MapUnits.circle
-        var part = self
-        if maxLon > half {
-            part.minLon = max(minLon, half) - circle
-            part.maxLon = maxLon - circle
-        } else if minLon < -half {
-            part.minLon = minLon + circle
-            part.maxLon = min(maxLon, -half) + circle
-        } else {
-            return nil
-        }
-        return part
-    }
-
     func contains(_ point: MapPoint) -> Bool {
         point.lat >= minLat && point.lat < maxLat && point.lon >= minLon && point.lon < maxLon
     }
@@ -74,6 +57,30 @@ struct TileArea: Equatable {
             maxLat: maxLat + margin,
             maxLon: maxLon + margin
         )
+    }
+
+    /// Whether they have ground in common.
+    func meets(_ other: TileArea) -> Bool {
+        minLat < other.maxLat && maxLat > other.minLat && minLon < other.maxLon && maxLon > other.minLon
+    }
+
+    func encloses(_ other: TileArea) -> Bool {
+        minLat <= other.minLat && maxLat >= other.maxLat && minLon <= other.minLon && maxLon >= other.maxLon
+    }
+
+    func union(_ other: TileArea) -> TileArea {
+        TileArea(
+            minLat: min(minLat, other.minLat),
+            minLon: min(minLon, other.minLon),
+            maxLat: max(maxLat, other.maxLat),
+            maxLon: max(maxLon, other.maxLon)
+        )
+    }
+
+    /// The area in the longitudes on the side of a point, continued past 180 deg.
+    func shifted(toSee point: MapPoint) -> TileArea {
+        let shift = MapUnits.nearSide(centre.lon, of: point.lon) - centre.lon
+        return TileArea(minLat: minLat, minLon: minLon + shift, maxLat: maxLat, maxLon: maxLon + shift)
     }
 
     func isMet(bySegmentFrom a: MapPoint, to b: MapPoint) -> Bool {

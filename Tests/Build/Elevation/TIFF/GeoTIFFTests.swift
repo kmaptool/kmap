@@ -2,9 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// Reading an elevation tile without GDAL. Copernicus publishes Float32, DEFLATE,
-/// predictor 3, point-registered, in 1024-pixel tiles; ALOS publishes Int16, uncompressed,
-/// a row to a strip, registered on cell areas — half a step off the nodes.
+/// Copernicus: Float32, DEFLATE, predictor 3, samples on the nodes, tiles of 1024. ALOS: Int16, not
+/// compressed, a row a strip, samples half a step off the nodes.
 final class GeoTIFFTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -49,7 +48,7 @@ final class GeoTIFFTests: XCTestCase {
         }
     }
 
-    /// Rewrites one u32 tag value in a written file: the fixture only writes sane headers.
+    /// The fixture writes only sane headers.
     private func patchTag(_ url: URL, tag: Int, value: UInt32) throws {
         var bytes = [UInt8](try Data(contentsOf: url))
         let big = bytes[0] == 0x4D
@@ -113,8 +112,7 @@ final class GeoTIFFTests: XCTestCase {
     }
 
     func testAStripCountPastAnyRasterMeansOneStrip() throws {
-        // Some writers put 2^32 - 1 in RowsPerStrip for a single-strip file. That used
-        // to size a tile buffer of width x 4G samples before anything was checked.
+        // Some writers put 2^32 - 1 in RowsPerStrip of a single strip.
         var fixture = Fixture()
         fixture.samples = ramp(4, 3)
         let url = try write(fixture)
@@ -124,7 +122,7 @@ final class GeoTIFFTests: XCTestCase {
     }
 
     func testATileClaimingMoreRowsThanItsBytesHoldIsRefusedAtTheRead() throws {
-        // Taller than the raster is allowed, padding is; bytes that fall short are not.
+        // Padding may be taller than the raster. Too few bytes are refused.
         var fixture = Fixture()
         fixture.samples = ramp(4, 3)
         fixture.tile = (width: 2, height: 2)
@@ -146,25 +144,34 @@ final class GeoTIFFTests: XCTestCase {
     }
 
     func testAPointRegisteredFileIsReadAtItsStatedCorner() throws {
-        // What Copernicus publishes: the tiepoint is the sample itself.
+        // As in Copernicus: the tiepoint is the sample itself.
         var fixture = Fixture()
         fixture.samples = ramp(4, 3)
         let tiff = try GeoTIFF(contentsOf: try write(fixture))
-        XCTAssertEqual(tiff.originLon, 33.0, accuracy: 1e-12)
-        XCTAssertEqual(tiff.originLat, 45.0, accuracy: 1e-12)
-        XCTAssertEqual(tiff.stepLon, 0.25, accuracy: 1e-12)
+        XCTAssertEqual(tiff.placement.originLon, 33.0, accuracy: 1e-12)
+        XCTAssertEqual(tiff.placement.originLat, 45.0, accuracy: 1e-12)
+        XCTAssertEqual(tiff.placement.stepLon, 0.25, accuracy: 1e-12)
         // Rows run southwards.
-        XCTAssertEqual(tiff.stepLat, -0.25, accuracy: 1e-12)
+        XCTAssertEqual(tiff.placement.stepLat, -0.25, accuracy: 1e-12)
+    }
+
+    func testATiepointMayBeOfAnySample() throws {
+        var fixture = Fixture()
+        fixture.samples = ramp(4, 3)
+        fixture.tie = (column: 2, row: 1)
+        let tiff = try GeoTIFF(contentsOf: try write(fixture))
+        XCTAssertEqual(tiff.placement.originLon, 32.5, accuracy: 1e-12)
+        XCTAssertEqual(tiff.placement.originLat, 45.25, accuracy: 1e-12)
     }
 
     func testAnAreaRegisteredFileIsShiftedHalfAStepOntoItsSamples() throws {
-        // What ALOS publishes; read as point-registered it shifts everything half a pixel.
+        // As in ALOS. Read as a point, it would be shifted by half a pixel.
         var fixture = Fixture()
         fixture.samples = ramp(4, 3)
         fixture.rasterType = 1
         let tiff = try GeoTIFF(contentsOf: try write(fixture))
-        XCTAssertEqual(tiff.originLon, 33.125, accuracy: 1e-12)
-        XCTAssertEqual(tiff.originLat, 44.875, accuracy: 1e-12)
+        XCTAssertEqual(tiff.placement.originLon, 33.125, accuracy: 1e-12)
+        XCTAssertEqual(tiff.placement.originLat, 44.875, accuracy: 1e-12)
     }
 
     // MARK: The shapes a file comes in
@@ -173,7 +180,7 @@ final class GeoTIFFTests: XCTestCase {
         var stripped = Fixture()
         stripped.width = 6; stripped.height = 5; stripped.samples = ramp(6, 5)
         var tiled = stripped
-        tiled.tile = (width: 4, height: 4)  // two across, two down, both ragged
+        tiled.tile = (width: 4, height: 4)  // 2 across, 2 down, both cut
         let a = try GeoTIFF(contentsOf: try write(stripped, as: "a.tif"))
         let b = try GeoTIFF(contentsOf: try write(tiled, as: "b.tif"))
         for row in 0..<5 {
@@ -184,7 +191,7 @@ final class GeoTIFFTests: XCTestCase {
     func testSeveralStripsAreJoinedBackIntoOneImage() throws {
         var fixture = Fixture()
         fixture.width = 4; fixture.height = 6; fixture.samples = ramp(4, 6)
-        fixture.tile = (width: 4, height: 2)  // three strips
+        fixture.tile = (width: 4, height: 2)  // 3 strips
         let tiff = try GeoTIFF(contentsOf: try write(fixture))
         XCTAssertEqual(try tiff.row(5), [200, 210, 220, 230])
     }
@@ -201,6 +208,50 @@ final class GeoTIFFTests: XCTestCase {
                 XCTAssertEqual(try tiff.row(row), Array(fixture.samples[(row * 4)..<(row * 4 + 4)]), "row \(row)")
             }
             XCTAssertNil(try tiff.value(row: 5, column: 0), "past the image, not the strip's padding")
+        }
+    }
+
+    private func strip(of raw: [UInt8], rows: Int, packed: Bool) throws -> URL {
+        let body = packed ? try XCTUnwrap(Deflate.deflate(raw)) : raw
+        let file = TIFFBuilder.file(
+            { at in
+                [
+                    TIFFBuilder.long(.imageWidth, [4]), TIFFBuilder.long(.imageLength, [2]),
+                    TIFFBuilder.short(.bitsPerSample, 16), TIFFBuilder.short(.compression, packed ? 8 : 1),
+                    TIFFBuilder.short(.sampleFormat, 2), TIFFBuilder.long(.rowsPerStrip, [rows]),
+                    TIFFBuilder.long(.stripOffsets, [at]), TIFFBuilder.long(.stripByteCounts, [body.count]),
+                    TIFFBuilder.double(.modelPixelScale, [1, 1, 0]),
+                    TIFFBuilder.double(.modelTiepoint, [0, 0, 0, 33, 45, 0])
+                ]
+            },
+            body: body
+        )
+        let url = directory.appendingPathComponent("strip-\(UUID().uuidString).tif")
+        try file.write(to: url)
+        return url
+    }
+
+    /// 1 strip for an image of 2 rows, of 3 rows or of too few.
+    func testAStripPaddedPastTheImageIsReadAndAShortOneRefused() throws {
+        let raw: [UInt8] = (0..<12).flatMap { [$0, 0] }
+        for packed in [false, true] {
+            XCTAssertEqual(try GeoTIFF(contentsOf: strip(of: raw, rows: 3, packed: packed)).row(1), [4, 5, 6, 7])
+            for rows in [2, 3] {
+                let short = try GeoTIFF(contentsOf: strip(of: Array(raw.prefix(14)), rows: rows, packed: packed))
+                XCTAssertThrowsError(try short.row(1))
+            }
+        }
+    }
+
+    /// The memory is that of the image, not of the rows that the header names.
+    func testAStripThatIsNotPaddedMayNameAnyRows() throws {
+        let raw: [UInt8] = (0..<8).flatMap { [$0, 0] }
+        for packed in [false, true] {
+            for rows in [3, 65535, 0xFFFF_FFFF] {
+                let tiff = try GeoTIFF(contentsOf: strip(of: raw, rows: rows, packed: packed))
+                XCTAssertEqual(try tiff.row(1), [4, 5, 6, 7], "\(rows)")
+                XCTAssertNil(try tiff.value(row: 2, column: 0))
+            }
         }
     }
 
@@ -226,7 +277,7 @@ final class GeoTIFFTests: XCTestCase {
     }
 
     func testNegativeHeightsSurviveASixteenBitFile() throws {
-        // A height below sea level: read unsigned it would be 65 106.
+        // A height below the sea, 65106 if read unsigned.
         var fixture = Fixture()
         fixture.samples = [-430, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
         let tiff = try GeoTIFF(contentsOf: try write(fixture))
@@ -241,14 +292,13 @@ final class GeoTIFFTests: XCTestCase {
         let a = try GeoTIFF(contentsOf: try write(little, as: "l.tif"))
         let b = try GeoTIFF(contentsOf: try write(big, as: "b.tif"))
         XCTAssertEqual(try a.row(1), try b.row(1))
-        XCTAssertEqual(a.originLon, b.originLon, accuracy: 1e-12)
+        XCTAssertEqual(a.placement.originLon, b.placement.originLon, accuracy: 1e-12)
     }
 
     // MARK: Predictors
 
     func testTheHorizontalPredictorIsUndoneSampleBySample() throws {
-        // Predictor 2 differences samples, not bytes: a 16-bit band is reassembled
-        // before the sum.
+        // Predictor 2 is of samples, not bytes.
         var fixture = Fixture()
         fixture.predictor = 2
         fixture.samples = [100, 500, 300, -50, 0, 1, 2, 3, 4, 5, 6, 7]
@@ -258,8 +308,7 @@ final class GeoTIFFTests: XCTestCase {
     }
 
     func testTheHorizontalPredictorUndoesFloatWordsAsIntegers() throws {
-        // FABDEM and GEDTM30 write float32 under predictor 2: the words are differenced
-        // as integers, so a sum of floats would give the wrong heights.
+        // As in FABDEM and GEDTM30: float32 under predictor 2, differenced as integers.
         for bigEndian in [false, true] {
             var fixture = Fixture()
             fixture.bits = 32; fixture.format = 3; fixture.predictor = 2; fixture.bigEndian = bigEndian
@@ -271,8 +320,7 @@ final class GeoTIFFTests: XCTestCase {
     }
 
     func testTheFloatingPointPredictorIsUndoneInBothItsPasses() throws {
-        // Predictor 3 shuffles the bytes into columns and then differences them, so
-        // undoing it is the sum and then the gather.
+        // Predictor 3 puts the bytes in columns and then differences them.
         var fixture = Fixture()
         fixture.bits = 32; fixture.format = 3; fixture.predictor = 3
         fixture.samples = [1.5, 900.25, -12.5, 0, 4, 5, 6, 7, 8, 9, 10, 11]
@@ -298,12 +346,12 @@ final class GeoTIFFTests: XCTestCase {
         fixture.samples = ramp(4, 3)
         fixture.magic = 43
         XCTAssertThrowsError(try GeoTIFF(contentsOf: try write(fixture))) { error in
-            XCTAssertEqual("\(error)", "BigTIFF, which this reader does not do")
+            XCTAssertEqual("\(error)", "BigTIFF is not supported")
         }
     }
 
     func testAFileWithMoreThanOneBandIsRefused() throws {
-        // Elevation is one band; reading three as one interleaves the channels.
+        // 3 bands read as 1 would be mixed.
         var fixture = Fixture()
         fixture.samples = ramp(4, 3)
         fixture.bands = 3
@@ -322,7 +370,7 @@ final class GeoTIFFTests: XCTestCase {
     }
 
     func testAFileMissingItsPlaceOnEarthIsRefused() throws {
-        // Without the tiepoint nothing says which degree the samples cover.
+        // Without the tiepoint the place is not known.
         var fixture = Fixture()
         fixture.samples = ramp(4, 3)
         fixture.placed = false
@@ -331,33 +379,27 @@ final class GeoTIFFTests: XCTestCase {
         }
     }
 
-    /// The vector undoing of predictor 3 against the plain one, at widths that end a
-    /// vector exactly, fall short of one and run past several.
-    func testTheFloatPredictorIsUndoneTheSameWayAVectorAtATime() {
-        var random = SplitMix64(state: 20_261_006)
-        for width in [1, 2, 3, 4, 5, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100, 512] {
-            let rows = 3
-            let raw = (0..<(width * 4 * rows)).map { _ in UInt8.random(in: 0...255, using: &random) }
-            var plainBytes = raw
-            var plain = [Float](repeating: 0, count: width * rows)
-            plainBytes.withUnsafeMutableBufferPointer { bytes in
-                plain.withUnsafeMutableBufferPointer {
-                    GeoTIFF.floatRows(bytes.baseAddress!, width: width, rows: rows, into: $0.baseAddress!)
-                }
-            }
-            VectorTiers.each { tier in
-                var vectorBytes = raw
-                var vector = [Float](repeating: 0, count: width * rows)
-                let done = vectorBytes.withUnsafeMutableBufferPointer { bytes in
-                    vector.withUnsafeMutableBufferPointer {
-                        GeoTIFF.vectorFloatRows(bytes.baseAddress!, width: width, rows: rows, into: $0.baseAddress!)
-                    }
-                }
-                XCTAssertEqual(done, tier > 0, "tier \(tier): only the lowest does nothing")
-                guard done else { return }
-                XCTAssertEqual(vector.map(\.bitPattern), plain.map(\.bitPattern), "width \(width), tier \(tier)")
-                XCTAssertEqual(vectorBytes, plainBytes, "width \(width), tier \(tier): the sums left in place")
+    /// They would be read as something else.
+    func testWhatIsNotKnownIsRefused() throws {
+        for (bits, format, predictor, said) in [
+            (32, 4, 1, "sample format 4"), (32, 3, 9, "predictor 9"), (16, 3, 1, "16-bit floating-point samples"),
+            (16, 2, 3, "floating-point predictor with integer samples")
+        ] {
+            var fixture = Fixture()
+            fixture.samples = ramp(4, 3)
+            fixture.bits = bits
+            fixture.format = format
+            fixture.predictor = predictor
+            XCTAssertThrowsError(try GeoTIFF(contentsOf: try write(fixture))) {
+                XCTAssertEqual("\($0)", "unsupported GeoTIFF: \(said)")
             }
         }
+    }
+
+    func testAnUnsignedSampleIsNotNegative() throws {
+        var fixture = Fixture()
+        fixture.samples = [-1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        fixture.format = 1
+        XCTAssertEqual(try GeoTIFF(contentsOf: try write(fixture)).row(0), [65535, 1, 2, 3])
     }
 }

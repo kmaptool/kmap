@@ -15,4 +15,9 @@ struct MeaningBucket {
     var name: String {
         tags.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key ?? ""
     }
+
+    /// Whether it is the look of the meaning at a zoom that another code does not draw it at.
+    func isStroke(besides zooms: Set<Int>) -> Bool {
+        resolutions.contains { !zooms.contains($0.key) && $0.value >= DeriveThresholds.fewestStroke }
+    }
 }

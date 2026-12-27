@@ -19,12 +19,26 @@ enum SuspectExtract {
         }
     }
 
+    /// Outside a build, for one that did not decode.
+    /// - Returns: false for a file that kmap did not download, and for one that is as it was
+    /// published: another would be the same.
+    static func putAsideDamaged(_ extract: URL) -> Bool {
+        guard let stamp = CacheStamp.read(besides: extract) else { return false }
+        if let recorded = stamp.md5 {
+            let found = try? FileMD5.of(extract, shouldStop: { Task.isCancelled })
+            guard let found, found != recorded else { return false }
+        }
+        _ = putAside(extract)
+        return !FileTools.exists(extract)
+    }
+
     /// Dropped where a fresh extract stands, put back where none came, with an undated stamp so
     /// the next build checks it.
     static func settle(besides extract: URL) {
         holding(extract) {
             let kept = kept(of: extract)
             let stamp = keptStamp(besides: extract)
+            FileTools.settleSetAside(of: [extract])
             guard FileTools.exists(kept) else { return FileTools.removeIfPresent(stamp) }
             if FileTools.exists(extract) {
                 FileTools.removeIfPresent(kept)

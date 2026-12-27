@@ -23,7 +23,7 @@ final class ExtractSizes {
         else { return }
         probing.insert(region.id)
         Task { [weak self] in
-            let info = try? await Downloader.probe(url)
+            let info = try? await RemoteProbe.info(of: url)
             guard let self else { return }
             await MainActor.run {
                 self.probing.remove(region.id)

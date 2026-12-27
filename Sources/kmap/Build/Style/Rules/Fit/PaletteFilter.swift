@@ -65,12 +65,10 @@ struct PaletteFilter {
                 }
                 continue
             }
-            if kept.contains(code) || Self.isRoadOrRepair(rule) {
+            if kept.contains(code) || Self.isRoadOrMark(rule) {
                 out += rule
                 drawn.insert(code)
-            } else if let quiet = line.contains(" continue")
-                ? Self.withoutType(rule) : Self.ended(rule, isLine: kind == .line)
-            {
+            } else if let quiet = Self.quieted(rule, isLine: kind == .line) {
                 out += quiet
                 quieted += 1
             } else {
@@ -90,14 +88,18 @@ struct PaletteFilter {
         return !"{[&|);".contains(first)
     }
 
-    /// The build paints the mark of a repair after this.
-    private static func isRoadOrRepair(_ rule: [String]) -> Bool {
-        rule.contains { $0.contains("road_class=") || $0.contains(TypAugment.repairTag) }
+    /// The build paints its marks after this.
+    private static func isRoadOrMark(_ rule: [String]) -> Bool {
+        rule.contains { $0.contains("road_class=") || MapMark.isDrawn(by: $0) }
     }
 
-    /// A layer keeps its actions, as `set kmap:zone_edge=yes`; without any, it goes.
-    private static func withoutType(_ rule: [String]) -> [String] {
-        guard rule.contains(where: { $0.contains("{") }) else { return [] }
+    /// A layer goes. One that acts on the object itself, as `set kmap:zone_edge=yes`, keeps its
+    /// actions. Nil where the rule cannot be silenced.
+    private static func quieted(_ rule: [String], isLine: Bool) -> [String]? {
+        guard let typed = TypeRuleReader.rules(in: rule.joined(separator: "\n")).last, typed.goesOn else {
+            return ended(rule, isLine: isLine)
+        }
+        guard !typed.changesACopy, typed.raw.contains("{") else { return [] }
         return rule.dropLast() + [head(of: rule)]
     }
 

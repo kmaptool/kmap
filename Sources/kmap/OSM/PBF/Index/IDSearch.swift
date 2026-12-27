@@ -11,4 +11,13 @@ enum IDSearch {
         }
         return low
     }
+
+    static func holds(_ id: Int64, in ids: [Int64]) -> Bool { holdsAny(of: id...id, in: ids) }
+
+    static func holdsAny(of range: ClosedRange<Int64>, in ids: [Int64]) -> Bool {
+        ids.withUnsafeBufferPointer { ids in
+            let at = lowerBound(of: range.lowerBound, in: ids, within: 0..<ids.count)
+            return at < ids.count && ids[at] <= range.upperBound
+        }
+    }
 }

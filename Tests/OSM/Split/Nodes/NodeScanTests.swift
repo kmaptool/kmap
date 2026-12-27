@@ -30,7 +30,11 @@ final class NodeScanTests: XCTestCase {
             (middle, side + 5)
         ])
         XCTAssertEqual(scan.ids, Array(1...6))
-        XCTAssertEqual(scan.values, [0] + [UInt16](repeating: AreaNames.outside, count: 5))
+        XCTAssertEqual(
+            scan.values,
+            [0, AreaNames.outside, AreaNames.outside, AreaNames.outside(on: .south)]
+                + [AreaNames.outside, AreaNames.outside]
+        )
         XCTAssertEqual(scan.shared.map(\.at), [1], "on the line")
         XCTAssertEqual(scan.shared.first?.areas.sorted, [0, 1])
         XCTAssertEqual(scan.banded.map(\.at), [2, 4, 5], "beside it")

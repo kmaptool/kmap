@@ -108,4 +108,29 @@ final class AdoptiumCatalogTests: XCTestCase {
         let older = AdoptiumCatalog.address(of: 21, on: .linux, architecture: "x64")?.absoluteString ?? ""
         XCTAssertTrue(older.contains("/latest/21/"), older)
     }
+
+    #if !os(Windows)
+    func testAServerThatFailsOnceIsAskedAgain() async throws {
+        let asked = Counter()
+        let server = try LoopbackServer { request in
+            asked.increment()
+            return asked.value == 1 ? .init(status: 503) : .serving(Data("[]".utf8), to: request)
+        }
+        addTeardownBlock { server.stop() }
+        do {
+            _ = try await AdoptiumCatalog.latest(25, at: server.url("/x"))
+            XCTFail("the listing is empty")
+        } catch { XCTAssertEqual(error as? JavaInstallError, .noRelease(25)) }
+        XCTAssertEqual(asked.value, 2)
+    }
+
+    func testAJavaThatTheServerDoesNotHaveIsNoRelease() async throws {
+        let server = try LoopbackServer { _ in .init(status: 404) }
+        addTeardownBlock { server.stop() }
+        do {
+            _ = try await AdoptiumCatalog.latest(25, at: server.url("/x"))
+            XCTFail("there is none")
+        } catch { XCTAssertEqual(error as? JavaInstallError, .noRelease(25)) }
+    }
+    #endif
 }

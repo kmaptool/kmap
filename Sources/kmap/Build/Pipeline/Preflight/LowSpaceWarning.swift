@@ -8,10 +8,13 @@ struct LowSpaceWarning: BuildStep {
     func run() {
         // Once per volume: on macOS each answer is a round trip to a system service.
         var asked: Set<String> = []
-        for folder in [workDirectory, Paths.root, PathResolution.nearestPresent(recipe.destinationDirectory)] {
+        // Each may be a link to another disk.
+        let caches = [Paths.pbfCache, Paths.hgtCache].map(FileTools.resolvingLinks)
+        for folder in ([workDirectory, Paths.root, recipe.destinationDirectory] + caches).map(
+            PathResolution.nearestPresent
+        ) {
             if let volume = FileTools.volume(of: folder), !asked.insert(volume).inserted { continue }
-            let free = FileTools.freeSpaceBytes(at: folder)
-            guard free > 0, free < Self.lowSpace else { continue }
+            guard let free = FileTools.freeSpaceBytes(at: folder), free < Self.lowSpace else { continue }
             log.warn(
                 "only \(Fmt.bytes(free)) free on the volume holding \(Paths.display(folder)) — large regions may not fit"
             )

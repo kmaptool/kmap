@@ -2,8 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// The road repair waits on the elevation tiles through a gate: it must be woken once
-/// they are there, and never twice with different answers.
+/// The road repair waits for the elevation tiles through a gate.
 final class GateTests: XCTestCase {
     func testAWaiterIsWokenWithTheValueAndALateAskerHasItAtOnce() async {
         let gate = Gate<Int>()
@@ -16,12 +15,25 @@ final class GateTests: XCTestCase {
         XCTAssertEqual(late, 7)
     }
 
-    func testAGateSaysWhetherAskingWouldWait() {
+    func testAThreadIsHeldUntilTheValueArrives() {
+        let gate = Gate<Int>(), woken = expectation(description: "woken"), found = Locked(0)
+        Thread.detachNewThread {
+            let value = gate.wait()
+            found.withLock { $0 = value }
+            woken.fulfill()
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+        XCTAssertEqual(found.withLock { $0 }, 0)
+        gate.open(7)
+        wait(for: [woken], timeout: 10)
+        XCTAssertEqual(found.withLock { $0 }, 7)
+        XCTAssertEqual(gate.wait(), 7, "open already")
+    }
+
+    func testTheValueCanBeAskedForWithoutWaiting() {
         let gate = Gate<Int>()
-        XCTAssertFalse(gate.isOpen)
         XCTAssertNil(gate.opened)
         gate.open(3)
-        XCTAssertTrue(gate.isOpen)
         XCTAssertEqual(gate.opened, 3)
     }
 

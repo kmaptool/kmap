@@ -26,26 +26,8 @@ final class DescriptionPassTests: RuleTestCase {
         XCTAssertEqual(try rules(.off, cyrillic: true), stock)
     }
 
-    /// Set first, it would keep out the height of a summit.
-    func testALabelIsAddedToOnceItIsMade() throws {
-        for file in RuleFiles.drawing {
-            let text = try rules(.inName, cyrillic: true, in: file)
-            XCTAssertTrue(text.hasPrefix(stock), file)
-            XCTAssertTrue(
-                text.contains("set mkgmap:label:1='${mkgmap:label:1} (${description:ru})'; set kmap:described=yes")
-            )
-            XCTAssertTrue(
-                text.dropFirst(stock.count).components(separatedBy: "\n").filter { $0.contains("{ set") }
-                    .allSatisfy { $0.hasPrefix("mkgmap:label:1=* & kmap:described!=yes & ") }
-            )
-        }
-        XCTAssertTrue(try rules(.inName, cyrillic: true).contains("natural!=peak & natural!=volcano & natural!=saddle"))
-        XCTAssertTrue(try rules(.inName, cyrillic: true, in: "lines").contains("& highway!=* & description"))
-    }
-
-    func testAFileWithoutFinalizeGetsOne() throws {
-        let text = try run(DescriptionPass(carrier: .inName, cyrillic: false), on: "a=b [0x01]", in: "points")
-        XCTAssertTrue(text.hasPrefix("a=b [0x01]\n<finalize>\n"))
+    func testNoFieldIsSetForDescriptionsInTheName() throws {
+        XCTAssertEqual(try rules(.inName, cyrillic: true), stock)
     }
 
     func testAMapWithoutCyrillicTakesTheEnglishTextAndNoRussian() throws {

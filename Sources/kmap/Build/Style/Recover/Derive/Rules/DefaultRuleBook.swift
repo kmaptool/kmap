@@ -4,10 +4,13 @@ import Foundation
 /// rule it replaces.
 struct DefaultRuleBook {
     private var byTag: [String: [DefaultRuleLine]] = [:]
+    /// Rules that no telling tag opens, by kind of file.
+    private var unopened: [String: [DefaultRuleLine]] = [:]
     private var filesOf: [String: Set<String>] = [:]
     /// For a new rule: the line it goes above, and the zooms of that kind.
     private var firstRules: [String: [String]] = [:]
     private var resolutions: [String: [Int]] = [:]
+    private(set) var absent = AbsentTags()
     /// Per file: no rule is moved onto a number in use.
     private var emitted: Set<String> = []
 
@@ -52,6 +55,10 @@ struct DefaultRuleBook {
         }
     }
 
+    func kind(ofFile name: String) -> ElementKind? {
+        ElementKind.allCases.first { filesOf[Self.file(for: $0)]?.contains(name) == true }
+    }
+
     func allLines(forKind kindFile: String) -> [DefaultRuleLine] {
         let files = filesOf[kindFile] ?? [kindFile]
         var seen = Set<String>()
@@ -63,6 +70,8 @@ struct DefaultRuleBook {
         }
         return out.sorted { ($0.file, $0.text) < ($1.file, $1.text) }
     }
+
+    func unopened(_ kind: ElementKind) -> [DefaultRuleLine] { unopened[Self.file(for: kind)] ?? [] }
 
     func hasRules(key: String, kind: ElementKind) -> Bool {
         let files = filesOf[Self.file(for: kind)] ?? [Self.file(for: kind)]
@@ -104,6 +113,7 @@ struct DefaultRuleBook {
 
     private mutating func read(name: String, kindFile file: String, text: String) {
         filesOf[file, default: []].insert(name)
+        absent.made.formUnion(RuleText.tagsSet(in: text))
         for rule in ZoomRuleScan.rules(in: text.components(separatedBy: "\n")) {
             if let open = rule.type.range(of: "0x"),
                 let value = Int(
@@ -128,8 +138,8 @@ struct DefaultRuleBook {
                 continue
             }
             // The type is on the next line.
-            guard let open = trimmed.firstIndex(of: "[") else {
-                pendingCondition = trimmed.contains("=") ? trimmed : nil
+            guard let open = RuleText.typeStart(of: trimmed) else {
+                pendingCondition = RuleCondition.isAsking(trimmed) ? trimmed : nil
                 continue
             }
             // A type line may open with actions.
@@ -138,7 +148,7 @@ struct DefaultRuleBook {
             let onItsOwn = before.isEmpty
             let condition = onItsOwn ? (pendingCondition ?? "") : String(trimmed[..<open])
             pendingCondition = nil
-            guard condition.contains("=") else { continue }
+            guard RuleCondition.isAsking(condition) else { continue }
             // Only a condition unique in its kind names 1 rule for a substitution.
             if onItsOwn, seen[condition] != 1 { continue }
             guard
@@ -151,8 +161,12 @@ struct DefaultRuleBook {
             if name == file, (firstRules[file]?.count ?? 0) < 64 {
                 firstRules[file, default: []].append(line.text)
             }
+            // The source map has none, so it is no evidence of the rule.
+            if MapMark.isDrawn(by: condition) { continue }
             let resolution = RuleCondition.resolution(of: onItsOwn ? trimmed : line.text)
-            for pair in RuleCondition.leadingPairs(of: condition) {
+            let pairs = RuleCondition.leadingPairs(of: condition)
+            if pairs.isEmpty { unopened[file, default: []].append(line) }
+            for pair in pairs {
                 byTag[pair, default: []].append(line)
                 if let resolution, let key = pair.split(separator: "=").first {
                     resolutions[file + ":" + key, default: []].append(resolution)

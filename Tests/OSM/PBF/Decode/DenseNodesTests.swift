@@ -4,7 +4,7 @@ import XCTest
 
 final class DenseNodesTests: BlockTestCase {
     func testDenseNodesComeBackWithTheirIDsAndPlaces() {
-        // 3 nodes tell a running sum from a step.
+        // With 3 nodes a running sum differs from a step.
         let b = decode(
             block(nodes: [
                 RawNode(id: 1, lat: 445_000_000, lon: 335_000_000),
@@ -65,18 +65,25 @@ final class DenseNodesTests: BlockTestCase {
         XCTAssertTrue(b.nodes.tags.isEmpty)
     }
 
-    func testFewerCoordinatesThanIDsDoesNotLoseTheNodes() {
-        var bytes = ProtoWriter()
-        bytes.message(PBFSchema.stringTable) { $0.stringField(PBFSchema.stringEntry, "") }
-        bytes.message(PBFSchema.primitiveGroup) { group in
-            group.message(PBFSchema.groupDense) { dense in
-                dense.bytesField(PBFSchema.denseID, packedZigzag([1, 1, 1]))
-                dense.bytesField(PBFSchema.denseLat, packedZigzag([100]))
-                dense.bytesField(PBFSchema.denseLon, packedZigzag([100]))
+    func testABlockWithoutAPlaceForEachNodeIsRefused() throws {
+        func block(_ lats: [Int64], _ lons: [Int64]) -> [UInt8] {
+            var bytes = ProtoWriter()
+            bytes.message(PBFSchema.stringTable) { $0.stringField(PBFSchema.stringEntry, "") }
+            bytes.message(PBFSchema.primitiveGroup) { group in
+                group.message(PBFSchema.groupDense) { dense in
+                    dense.bytesField(PBFSchema.denseID, packedZigzag([1, 1]))
+                    dense.bytesField(PBFSchema.denseLat, packedZigzag(lats))
+                    dense.bytesField(PBFSchema.denseLon, packedZigzag(lons))
+                }
+            }
+            return bytes.bytes
+        }
+        XCTAssertEqual(try decodeChecked(block([5, 5], [7, 7])).nodes.count, 2)
+        for (lats, lons) in [([5], [7, 7]), ([5, 5], [7]), ([], [7, 7]), ([5, 5, 5], [7, 7])] as [([Int64], [Int64])] {
+            XCTAssertThrowsError(try decodeChecked(block(lats, lons)), "\(lats) \(lons)") {
+                guard case .unreadableBlock = $0 as? PBFError else { return XCTFail("\($0)") }
             }
         }
-        let b = decode(bytes.bytes)
-        XCTAssertEqual(b.nodes.count, 3)
     }
 
     func testAStringIndexTooLargeForAnInt32DoesNotCrash() {

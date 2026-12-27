@@ -4,10 +4,13 @@ struct WayRefsScan: OSMSink {
     let wantedParts: OSMParts = .ways
 
     var wanted: WantedIDs
+    let lastStands: Bool
     private(set) var refs: [Int64: [Int64]] = [:]
 
-    init(wanted: WantedIDs) {
+    /// - Parameter lastStands: of the copies of a way.
+    init(wanted: WantedIDs, lastStands: Bool) {
         self.wanted = wanted
+        self.lastStands = lastStands
     }
 
     mutating func way(
@@ -17,7 +20,7 @@ struct WayRefsScan: OSMSink {
         values: ArraySlice<Int32>,
         block: OSMBlock
     ) {
-        if wanted.contains(id), refs[id] == nil { refs[id] = list.exactly }
+        if wanted.contains(id), lastStands || refs[id] == nil { refs[id] = list.exactly }
     }
 
     mutating func clear() {

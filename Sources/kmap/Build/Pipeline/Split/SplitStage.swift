@@ -7,10 +7,9 @@ struct SplitStage: BuildStep {
     /// - Parameter annotated: kept for the next round, which only cuts finer.
     func run(_ extracts: [URL], cut: TileCut, annotated: inout [String]?) async throws -> TileSet {
         board.set(.split, .running, annotated == nil ? t("reading the extract") : t("starting"))
-        let scope = annotate.scope
-        let annotates = annotated == nil && scope.title(foldsContours: recipe.contours) != nil
         let course = SplitPart.course(
-            annotating: annotates ? AnnotatePass.seconds(repairing: scope.repairsRoads, markingVenues: true) : 0
+            annotating: annotated == nil
+                ? AnnotatePass.seconds(repairing: annotate.scope.repairsRoads, markingVenues: true) : 0
         )
         let bar = board.report(.split)
         let folder = workDirectory.appendingPathComponent("tiles", isDirectory: true)
@@ -72,7 +71,7 @@ struct SplitStage: BuildStep {
                 shapeOverlap: toolchain.mkgmapIsPatched ? Int32(recipe.shapeOverlap) : 0
             ),
             progress: progress,
-            // The readers' threads do not see a task's cancellation.
+            // A task's cancellation is not seen on the threads of the readers.
             shouldStop: control.stopAsked
         ) { line in
             log.output(line, stage: StageID.split.rawValue)
@@ -99,12 +98,12 @@ struct SplitStage: BuildStep {
         }
         guard spans else { return [] }
         var boxes: [BBox] = []
-        for region in recipe.regions {
-            guard let rings = await RegionOutline.rings(for: region) else {
+        for (region, outline) in zip(recipe.regions, await context.outlines.all()) {
+            guard let outline else {
                 log.warn("no outline for \(region.name) - tiles may reach over open sea past it")
                 return []
             }
-            boxes += RegionOutline.boxes(of: rings)
+            boxes += outline.grounds.map(\.box)
         }
         guard !boxes.isEmpty else { return [] }
         log.append("the extract runs across 180 deg: tiles kept to the region outline")

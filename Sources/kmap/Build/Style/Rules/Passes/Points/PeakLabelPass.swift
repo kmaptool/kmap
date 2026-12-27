@@ -8,6 +8,17 @@ struct PeakLabelPass: RulePass {
     func apply(to files: RuleFiles, log: Log) throws {
         let split = Self.rules(for: "natural=peak", resolution: 24)
         guard try files.replace([(Self.merged, split)], in: "points") > 0 else { return }
+        // Or inc/name would label the summit by its ref alone.
+        let numbered = """
+            # --- kmap: heights of numbered summits
+            (natural=peak | natural=volcano) & ref=* & ele=* { name '${ref} ${name} ${ele}' | '${ref} ${ele}' }
+            """
+        try files.insert(
+            numbered,
+            marked: "heights of numbered summits",
+            beforeLineWith: "include 'inc/name'",
+            into: "points"
+        )
         log.append("summit labels split so the name and the height do not run together")
     }
 

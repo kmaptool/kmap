@@ -8,6 +8,8 @@ enum ImgContainer {
     private static let blockExponent2 = 0x62
     private static let directorySectorOffset = 0x40
     private static let directoryEntrySize = 512
+    /// 2 bytes of the year, then the month, the day, the hour, the minute and the second.
+    private static let dateOffset = 0x39
 
     /// The subfiles that start with a header of their own, `GARMIN` at byte 2.
     private static let headed: Set<String> = ["TRE", "RGN", "LBL", "NET", "NOD", "DEM", "MDR", "SRT", "TYP"]
@@ -23,6 +25,26 @@ enum ImgContainer {
             head.count > signatureOffset + 6
         else { return false }
         return head[signatureOffset..<(signatureOffset + 6)].elementsEqual(Array("DSKIMG".utf8))
+    }
+
+    /// When the file was made, in seconds since 1970. The clock of the computer, taken for UTC.
+    static func made(_ url: URL) -> Int64? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: dateOffset + 7), head.count == dateOffset + 7 else { return nil }
+        let date = [UInt8](head[dateOffset...]).map(Int.init)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let parts = DateComponents(
+            calendar: calendar,
+            year: date[0] | date[1] << 8,
+            month: date[2],
+            day: date[3],
+            hour: date[4],
+            minute: date[5],
+            second: date[6]
+        )
+        return parts.isValidDate ? parts.date.map { Int64($0.timeIntervalSince1970) } : nil
     }
 
     static func directory(of url: URL) -> [SubFile] {
@@ -77,11 +99,14 @@ enum ImgContainer {
             let take = min(file.blockSize - within, remaining)
             let position = file.blocks[blockIndex] * file.blockSize + within
             guard (try? handle.seek(toOffset: UInt64(position))) != nil,
-                let chunk = try? handle.read(upToCount: take), !chunk.isEmpty
+                let count = Pool.drained({
+                    let chunk = try? handle.read(upToCount: take)
+                    out.append(chunk ?? Data())
+                    return chunk?.count
+                }), count > 0
             else { break }
-            out.append(chunk)
-            cursor += chunk.count
-            remaining -= chunk.count
+            cursor += count
+            remaining -= count
         }
         // All or nothing: a partial subfile would pass for a smaller map.
         return out.isEmpty || remaining > 0 ? nil : out

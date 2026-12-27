@@ -96,7 +96,7 @@ final class RelationPlacerTests: SplitTestCase {
         var sets = TileSets()
         let both = sets.intern([0, 1])
         let wayTable = IDTable(expecting: 4)
-        wayTable.append(ids: [10, 11], values: [2, AreaNames.outside])
+        wayTable.append(ids: [10, 11, 12, 13], values: [2, AreaNames.outside, 0, 4])
         wayTable.seal()
         let nodes = NodeAreas(expecting: 4)
         nodes.table.append(ids: [1], values: [3])
@@ -114,7 +114,12 @@ final class RelationPlacerTests: SplitTestCase {
                     $0.carriesMembers = true; $0.directTiles = [0, 1]; $0.hasMissingMember = true
                 },
                 // Nothing of it is in the extract.
-                23: record { $0.memberNodes = [1] }
+                23: record { $0.memberNodes = [9] },
+                24: record {
+                    $0.carriesMembers = true; $0.memberRelations = [99]
+                },
+                // Its ways are in 1 tile each, and not the same.
+                25: record { $0.memberWays = [12, 13, 10] }
             ],
             carriedTiles: [21: [0, 1, 4], 22: [0, 1]],
             ways: WayTiles(several: [11: both], one: wayTable),
@@ -123,7 +128,7 @@ final class RelationPlacerTests: SplitTestCase {
         ).place(naming: &sets)
         XCTAssertEqual(
             placed.mapValues { sets[$0] },
-            [20: [0, 1, 2, 3], 21: [0, 1, 4], 22: [0, 1, 2, 3, 4]]
+            [20: [0, 1, 2, 3], 21: [0, 1, 4], 22: [0, 1, 2, 3, 4], 25: [0, 2, 4]]
         )
     }
 }

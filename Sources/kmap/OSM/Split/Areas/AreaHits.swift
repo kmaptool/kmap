@@ -48,6 +48,12 @@ struct AreaHits: Hashable {
         return false
     }
 
+    func common(with other: AreaHits) -> AreaHits {
+        var common = AreaHits()
+        for i in 0..<count where other.contains(slots[i]) { common.add(slots[i]) }
+        return common
+    }
+
     mutating func add(_ area: UInt16) {
         guard count < Self.capacity, !contains(area) else { return }
         slots[count] = area

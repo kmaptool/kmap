@@ -1,9 +1,9 @@
 import Foundation
 
-/// The `[_drawOrder]` table of a TYP source: the level each polygon is painted on. A
-/// polygon absent from the table is not drawn at all.
+/// The `[_drawOrder]` table of a TYP source: the level of each polygon. A polygon missing from it
+/// is not drawn.
 extension TypEdit {
-    /// What kmap writes above an entry it added, on a line of its own.
+    /// Written above an added entry, on a line of its own.
     static let addedNote = "; added by kmap"
     private static let tableHeader = "[_draworder]"
 
@@ -11,11 +11,10 @@ extension TypEdit {
         line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == addedNote
     }
 
-    /// Puts a polygon into the draw order, at the level asked for or on top of everything.
+    /// At the level given, or on top of everything.
     static func insertIntoDrawOrder(_ lines: inout [String], code: Int, level: Int?) {
         guard let table = drawOrderTable(in: lines) else { return }
-        // The highest level in the table, so a new polygon lands above ground cover
-        // rather than hidden beneath it.
+        // On top, so that a new polygon is not hidden by ground cover.
         let highest = lines[table].compactMap { drawOrderEntry(of: $0)?.level }.max() ?? 1
         placeInDrawOrder(
             &lines,
@@ -26,11 +25,8 @@ extension TypEdit {
         )
     }
 
-    /// Moves a polygon to another level of the draw order, or adds a missing one.
-    ///
-    /// The entry is written among the others of its new level, so a table kept in level
-    /// order stays that way. The code keeps its spelling; kmap's own note above the
-    /// entry moves with it.
+    /// Moves a polygon to another level, or adds a missing one. The entry goes among those of its
+    /// new level, with its spelling and the note of kmap above it.
     /// - Throws: `EditError.noDrawOrder` without a table, `.notALevel` below 1.
     static func setDrawOrderLevel(
         in source: TypSource,
@@ -45,7 +41,7 @@ extension TypEdit {
         var note: String?
         if let number = table.first(where: { drawOrderEntry(of: lines[$0])?.code == code }) {
             spelling = drawOrderEntry(of: lines[number])?.spelling ?? spelling
-            // Only kmap's own note moves: a divider above the entry belongs to the group.
+            // Only the note of kmap moves: a divider above the entry belongs to the group.
             if number > table.lowerBound,
                 isAddedNote(lines[number - 1])
             {
@@ -58,14 +54,11 @@ extension TypEdit {
         return lines.joined(separator: "\n")
     }
 
-    /// Rearranges the table so that the `tints` are drawn over every one of `covers` and
-    /// the `woods` over the tints: the 2 are taken out and put back, the tints on 1 new
-    /// level and the woods above them, right over the highest cover. The woods keep the
-    /// order they had among themselves, and everything that was above that cover stays
-    /// above the woods.
-    ///
-    /// - Returns: false where nothing was changed: no table, no tint or no wood in it, or
-    ///   the 3 already in that order.
+    /// Puts the `tints` over all of `covers` and the `woods` over the tints: the tints on 1 new
+    /// level right over the highest cover, the woods above them in their own order. What was above
+    /// that cover stays above the woods.
+    /// - Returns: false where nothing was changed: no table, no tint or no wood in it, or all in
+    /// that order already.
     @discardableResult
     static func layWoodsOverTints(
         _ lines: inout [String],
@@ -105,10 +98,8 @@ extension TypEdit {
         return true
     }
 
-    /// Puts new polygons on levels of their own right over the highest of `woods`: each
-    /// with the step it is to stand on, 0 the lowest, and everything that was over the
-    /// woods moving up to make room.
-    ///
+    /// Puts new polygons on levels of their own right over the highest of `woods`, each by its
+    /// step, 0 the lowest. What was over the woods moves up.
     /// - Returns: false where nothing was changed: no table, or no wood in it.
     @discardableResult
     static func layOverWoods(_ lines: inout [String], lifted: [(code: Int, step: Int)], woods: [Int]) -> Bool {
@@ -136,9 +127,8 @@ extension TypEdit {
         return true
     }
 
-    /// Writes an entry after the last one at or below its level, or at the top where
-    /// none is. The note goes on its own line: the TYP compiler reads an entry to the
-    /// end of the line, and a comment behind the level breaks the whole file.
+    /// After the last entry at or below its level, or at the top where none is. The note has a line
+    /// of its own, as the compiler refuses a comment behind the level.
     private static func placeInDrawOrder(
         _ lines: inout [String],
         table: Range<Int>,
@@ -165,7 +155,7 @@ extension TypEdit {
         return open + 1..<TypSource.blockEnd(of: lines, from: open).end
     }
 
-    /// Removes every draw-order entry for a polygon, with kmap's own note above it.
+    /// With the note of kmap above it.
     static func removeFromDrawOrder(_ lines: inout [String], code: Int) {
         guard let table = drawOrderTable(in: lines) else { return }
         var going: Set<Int> = []
@@ -180,9 +170,9 @@ extension TypEdit {
         for number in going.sorted(by: >) { lines.remove(at: number) }
     }
 
-    /// An entry like `Type=0x04b,5`: the type, its level (0 where none is given) and the
-    /// type as spelt in the file. Nil for any other line. A comment behind the level,
-    /// which an older kmap wrote, does not hide the entry.
+    /// An entry as `Type=0x04b,5`: the type, its level (0 where none is given) and its spelling.
+    /// Nil for any other line. mkgmap reads no level past 32 bits. A comment behind the level, from
+    /// old versions of kmap, does not hide the entry.
     private static func drawOrderEntry(
         of line: String
     ) -> (code: Int, level: Int, spelling: String)? {
@@ -194,7 +184,7 @@ extension TypEdit {
             .map { $0.trimmingCharacters(in: .whitespaces) }
         guard let first = parts.first else { return nil }
         guard let code = TypSource.decodedInteger(first) else { return nil }
-        let level = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+        let level = parts.count > 1 ? Int(Int32(parts[1]) ?? 0) : 0
         return (code, level, "Type=\(first)")
     }
 }

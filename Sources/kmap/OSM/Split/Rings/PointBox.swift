@@ -9,6 +9,8 @@ struct PointBox {
         for point in points { extend(to: point) }
     }
 
+    var centre: MapPoint { MapPoint(lat: (minLat + maxLat) / 2, lon: (minLon + maxLon) / 2) }
+
     /// False for a box round nothing.
     func meets(_ area: TileArea) -> Bool {
         minLat < area.maxLat && maxLat >= area.minLat && minLon < area.maxLon && maxLon >= area.minLon

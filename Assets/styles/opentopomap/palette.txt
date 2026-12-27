@@ -76,6 +76,7 @@ poly 0x58 6 #c8e090  Broadleaved forest  # forest-deciduous.png, landuse.xml:34-
 poly 0x59 5 #c8e090  Woodland  # the floor kmap lays under every wood, flat as the reference TYP's: the forest's ground; a level under its pattern, so it never covers it
 poly 0x4f 7 #d9ded5  Scrub  # #bfd4a9 at 0.2, landuse.xml:52-58; pattern in graphics.txt
 poly 0x5b 6 #d9ded5  Scrub  # the floor kmap lays under every scrub, flat as the reference TYP's: #bfd4a9 at 0.2; a level under its pattern, so it never covers it
+poly 0x2a 7 #25b733  Grass  # meadow.png, landuse.xml:46-51; pattern in graphics.txt
 poly 0x55 7 #25b733  Grassland  # meadow.png, landuse.xml:46-51; pattern in graphics.txt
 poly 0x4e 7 #25b733  Orchard  # orchard.png, landuse.xml:77-82; pattern in graphics.txt
 poly 0x1b 7 #25b733  Vineyard  # vineyard.png, landuse.xml:65-70; pattern in graphics.txt

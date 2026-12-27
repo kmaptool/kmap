@@ -1,10 +1,5 @@
 import Foundation
 
-/// The folder of TYPs kmap may edit. Nothing outside it is written to: a TYP on a mounted
-/// drive or inside a `.img` belongs to the product that shipped it, so borrowing a look
-/// means taking a copy first, and the copy is what the editor is pointed at. An import
-/// never overwrites a file already here, which may have been edited since.
-
 extension TypLibrary {
     // MARK: Taking a copy
 
@@ -24,7 +19,6 @@ extension TypLibrary {
         }
     }
 
-    /// Takes a copy of a candidate into the library.
     @discardableResult
     static func take(
         _ candidate: TypCandidate,
@@ -36,19 +30,17 @@ extension TypLibrary {
 
     // MARK: Working with what is already held
 
-    /// The untouched binary kept beside an entry, where there is one. Only a compiled
-    /// import has one: a style created from nothing, or arriving as source, is its own
-    /// original.
+    /// The untouched binary of a compiled import. A style made here, or imported as source, has
+    /// none.
     static func original(of url: URL, library: URL = TypLibrary.directory) -> URL? {
-        // A compiled entry is its own original: the one kept by its name is a text entry's.
+        // A compiled entry is its own original: one kept under its name is of a text entry.
         guard url.pathExtension.lowercased() == "txt" else { return nil }
         let kept = originalsDirectory(in: library)
             .appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".typ")
         return FileTools.exists(kept) ? kept : nil
     }
 
-    /// Rewrites an entry from the binary kept when it was imported, discarding whatever
-    /// edits the entry holds.
+    /// From the kept binary. The edits of the entry are lost.
     @discardableResult
     static func restore(_ url: URL, library: URL = TypLibrary.directory) throws -> URL {
         guard mayWrite(to: url, library: library) else {
@@ -71,26 +63,37 @@ extension TypLibrary {
         return url
     }
 
-    /// Where an imported binary is kept, untouched, beside its decompiled source: a
-    /// subfolder, so it does not appear in the library listing. Kept because the source
-    /// is a reconstruction, and the original still builds where the decoder refused.
+    /// Where imported binaries are kept: a subfolder, so that they are not in the listing. The
+    /// source is a reconstruction, and the original builds even where the decoder refused it.
     static func originalsDirectory(in directory: URL = TypLibrary.directory) -> URL {
         directory.appendingPathComponent("originals", isDirectory: true)
     }
 
-    /// Takes a copy of whatever is at `url`: a TYP is copied, a `.img` has its TYP lifted
-    /// out. Returns where it landed. Never overwrites - a file already in the library may
-    /// have been edited - so the copy gets a dated or numbered name instead.
+    /// Copies a TYP, or the TYP in a `.img`, and returns the place of the copy. A taken name gets a
+    /// date or a number. Called after the user has confirmed the rights, which the log of imports
+    /// keeps with the source.
     @discardableResult
     static func take(
         at url: URL,
         into directory: URL = TypLibrary.directory,
         on day: Date = Date()
     ) throws -> Imported {
+        let taken = try copied(from: url, into: directory, on: day)
+        recordImport(
+            from: url,
+            to: taken.url,
+            at: day,
+            fingerprint: taken.fingerprint,
+            note: "rights confirmed by the user",
+            in: directory
+        )
+        return taken
+    }
+
+    private static func copied(from url: URL, into directory: URL, on day: Date) throws -> Imported {
         guard FileTools.exists(url) else { throw ImportError.notFound(Paths.display(url)) }
         Paths.ensure(directory)
 
-        // A .img is a container; what is wanted is the TYP inside it.
         var binary = url
         var temporary: URL?
         if ImgContainer.isImg(url) {
@@ -110,7 +113,7 @@ extension TypLibrary {
         guard let info = TypInfo.read(binary) else {
             throw ImportError.notATyp(url.lastPathComponent)
         }
-        // Taken here, where the bytes are already in hand and before anything is written.
+        // Here, where the bytes are at hand and before anything is written.
         let mark = fingerprint(ofTypAt: binary)
 
         let stem = FileTools.slugify(
@@ -121,12 +124,12 @@ extension TypLibrary {
         )
         let base = stem.contains("\(info.familyID)") ? stem : "\(stem)-\(info.familyID)"
 
-        // Source comes in as source: nothing to decompile, and nothing to keep a copy of.
+        // Source is copied as it is: nothing to decompile, no original to keep.
         guard info.isBinary else {
             let destination = datedName(base, extension: "txt", in: directory, on: day)
             do {
-                // Byte for byte where every byte reads alike in any code page, or the page
-                // is one kmap cannot read; otherwise as UTF-8 and saying so.
+                // Byte for byte where the bytes read alike in any code page or kmap cannot read the
+                // page, else as UTF-8 with the line for it.
                 let bytes = try Data(contentsOf: binary)
                 if bytes.allSatisfy({ $0 < 0x80 }) {
                     try FileTools.copy(binary, to: destination)
@@ -150,8 +153,8 @@ extension TypLibrary {
             )
         }
 
-        // Compiled: decompile it, so the library entry is editable. The original is kept
-        // beside it, the decompiled source being a reconstruction.
+        // Decompiled, so that the entry is editable. The original is kept beside it, as the source
+        // is a reconstruction.
         guard let decoded = try? TypBinary.read(binary) else {
             let destination = datedName(base, extension: "typ", in: directory, on: day)
             try? FileTools.copy(binary, to: destination)
@@ -188,9 +191,8 @@ extension TypLibrary {
         )
     }
 
-    /// A free name for an import, dated rather than numbered where the plain one is taken:
-    /// a second import of the same product is usually a newer version of it. 2 imports
-    /// on one day fall back to a number after the date.
+    /// With a date, not a number, where the plain name is taken: a 2nd import is usually a newer
+    /// version. 2 imports in 1 day get a number too.
     static func datedName(
         _ base: String,
         extension suffix: String,
@@ -202,8 +204,7 @@ extension TypLibrary {
 
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyy-MM-dd"
-        // Fixed locale, local calendar: the name is the same string whatever the machine's
-        // language, and the date is the local one.
+        // Fixed locale, local calendar: the same text whatever the language of the computer.
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.timeZone = TimeZone.current
         return freeName(
@@ -227,9 +228,8 @@ extension TypLibrary {
         return directory.appendingPathComponent("\(stem).\(suffix)")
     }
 
-    /// Whether a library name is in use. A style's id and its kept original go by the name
-    /// without its extension, so `.typ` and `.txt` of 1 name would be 1 style. `Foo Bar.typ`
-    /// holds `foo-bar` too, its id.
+    /// By the name without the extension, as the id of a style and its kept original: `.typ` and
+    /// `.txt` of 1 name would be 1 style. `Foo Bar.typ` takes `foo-bar` too, its id.
     private static func taken(_ stem: String, extension suffix: String, in directory: URL) -> Bool {
         let kinds = ["typ", "txt"].contains(suffix.lowercased()) ? ["typ", "txt"] : [suffix]
         if kinds.contains(where: { FileTools.exists(directory.appendingPathComponent("\(stem).\($0)")) }) {
@@ -242,7 +242,7 @@ extension TypLibrary {
             guard kinds.contains(file.pathExtension.lowercased()) else { return nil }
             return FileTools.slugify(file.deletingPathExtension().lastPathComponent)
         }
-        // And the numbers 2 files of 1 id are told apart by, which a profile may have saved.
+        // And the numbers that distinguish 2 files of 1 id, which a profile may have saved.
         let numbered = Dictionary(grouping: ids, by: { $0 }).flatMap { slug, files in
             files.count > 1 ? (2...files.count).map { "\(slug)-\($0)" } : []
         }

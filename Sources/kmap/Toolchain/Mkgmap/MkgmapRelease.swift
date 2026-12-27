@@ -20,4 +20,9 @@ enum MkgmapRelease {
     static var folder: URL { Paths.tools.appendingPathComponent("mkgmap", isDirectory: true) }
 
     static var jar: URL { folder.appendingPathComponent(jarName) }
+
+    /// Whether a file is the source of a release that no patch is built from any more.
+    static func isOldSource(_ name: String) -> Bool {
+        name.wholeMatch(of: #/mkgmap-r\d+-src\.zip/#) != nil && !sources.values.contains { $0.file == name }
+    }
 }

@@ -47,6 +47,12 @@ enum DeriveThresholds {
         return resolutions.filter { $0.value >= fewestWitnesses || $0.value == most }
     }
 
+    /// The zooms where more is seen than a few strays of what is seen at the best one.
+    static func held(_ resolutions: [Int: Int]) -> Set<Int> {
+        let least = noise * Double(resolutions.values.max() ?? 0)
+        return Set(steadyZooms(resolutions).filter { Double($0.value) >= least }.keys)
+    }
+
     static func paintsTheSame(_ one: Set<Int64>, _ other: Set<Int64>) -> Bool {
         let smaller = min(one.count, other.count)
         guard smaller > 0 else { return false }

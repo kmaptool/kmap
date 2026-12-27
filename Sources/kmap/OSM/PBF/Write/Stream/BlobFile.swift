@@ -5,6 +5,7 @@ final class BlobFile: @unchecked Sendable {
     /// Small, as a split has a file per tile.
     private static let flushThreshold = 1 << 20
 
+    private let url: URL
     private let handle: FileHandle
     private let failed = Locked<Error?>(nil)
     /// Ahead of their turn.
@@ -13,6 +14,7 @@ final class BlobFile: @unchecked Sendable {
     private var buffer = ProtoWriter(capacity: flushThreshold)
 
     init(_ url: URL) throws {
+        self.url = url
         handle = try FileTools.openForWriting(url, appending: false)
     }
 
@@ -31,7 +33,7 @@ final class BlobFile: @unchecked Sendable {
         return appended - first
     }
 
-    func close() throws { try handle.close() }
+    func close() throws { try FileTools.naming(url) { try handle.close() } }
 
     func flush() {
         guard !buffer.isEmpty else { return }
@@ -45,7 +47,7 @@ final class BlobFile: @unchecked Sendable {
                     count: bytes.count,
                     deallocator: .none
                 )
-                try handle.write(contentsOf: data)
+                try FileTools.naming(url) { try handle.write(contentsOf: data) }
             }
         } catch {
             failed.withLock { $0 = error }

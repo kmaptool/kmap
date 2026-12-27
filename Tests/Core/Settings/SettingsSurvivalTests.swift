@@ -70,7 +70,6 @@ final class SettingsSurvivalTests: XCTestCase {
         XCTAssertEqual(SettingsFile.decode(Data(stored.utf8))?.isWhole, true, "an older file is not a damaged one")
     }
 
-    /// `SettingsStore.init` then renames the file instead of overwriting it.
     func testRubbishReadsAsNothing() {
         XCTAssertNil(SettingsFile.decode(Data("not json at all".utf8)))
     }
@@ -116,23 +115,24 @@ final class SettingsSurvivalTests: XCTestCase {
         )
     }
 
-    func testEveryDamagedFileIsKept() throws {
+    /// Reading repairs nothing, so every command reports it until a change is saved.
+    func testACommandTellsOfADamagedFileUntilAChangeIsSaved() async throws {
         let file = Paths.settingsFile, kept = try? Data(contentsOf: file)
+        let copy = Paths.root.appendingPathComponent("settings.unreadable.json")
         addTeardownBlock {
+            FileTools.removeIfPresent(copy)
             FileTools.removeIfPresent(file)
             if let kept { try FileTools.write(kept, to: file) }
         }
         Paths.bootstrap()
-        let partly = #"{"profiles":[{"id":"A","name":"Kept","choices":{}},{"name":"No id"}]}"#
-        for damaged in ["not json", "nor this", partly] {
-            try FileTools.write(damaged, to: file)
-            let copy = try XCTUnwrap(SettingsStore().damaged)
-            addTeardownBlock { FileTools.removeIfPresent(copy) }
-            XCTAssertNotEqual(copy, file)
-            XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), damaged)
-            XCTAssertNil(SettingsStore().damaged, "the next one is whole")
-        }
-        XCTAssertEqual(SettingsStore().profiles.map(\.name), ["Kept"])
+        try FileTools.write("not json", to: file)
+        var said: [String] = []
+        for _ in 0..<2 { said.append(await CLICapture.awaiting { _ = await CLI.run(["profiles"]) }.error) }
+        SettingsStore().update { $0.javaHeapGB = 7 }
+        said.append(await CLICapture.awaiting { _ = await CLI.run(["profiles"]) }.error)
+        let told = said.map { $0.components(separatedBy: "is damaged: settings that").count - 1 }
+        XCTAssertEqual(told, [1, 1, 0], "\(said)")
+        XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), "not json")
     }
 
     /// The file is damaged by hand while this run has it read.
@@ -143,6 +143,7 @@ final class SettingsSurvivalTests: XCTestCase {
             FileTools.removeIfPresent(file)
             if let kept { try FileTools.write(kept, to: file) }
         }
+        Paths.bootstrap()
         try FileTools.write("not json", to: file)
         store.update { $0.javaBinary = "" }
         let copies = Set(FileTools.contents(of: Paths.root)).subtracting(before)
@@ -152,20 +153,44 @@ final class SettingsSurvivalTests: XCTestCase {
         XCTAssertNil(SettingsStore().damaged)
     }
 
-    #if !os(Windows)
-    func testAnUnreadableFileThatCannotBeMovedIsNamedToo() throws {
-        let file = Paths.settingsFile, kept = try? Data(contentsOf: file), root = Paths.root.path
+    /// The profile that the run made for itself is changed, copied and named as one of the file.
+    func testAChangeReachesTheFirstProfileOfAFileWithoutProfiles() throws {
+        let file = Paths.settingsFile, kept = try? Data(contentsOf: file),
+            before = Set(FileTools.contents(of: Paths.root))
         addTeardownBlock {
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root)
+            for copy in Set(FileTools.contents(of: Paths.root)).subtracting(before)
+            where copy.lastPathComponent.hasPrefix("settings.unreadable") { FileTools.removeIfPresent(copy) }
+            FileTools.removeIfPresent(file)
+            if let kept { try FileTools.write(kept, to: file) }
+        }
+        Paths.bootstrap()
+        for content in ["{}", #"{"javaHeapGB":2}"#, #"{"profiles":"x"}"#, #"{"profiles":[{"name":3}]}"#, "junk", nil] {
+            FileTools.removeIfPresent(file)
+            if let content { try FileTools.write(content, to: file) }
+            let store = SettingsStore(), first = try XCTUnwrap(store.settings.profiles.first)
+            store.addProfile(named: "Two")
+            var renamed = first
+            renamed.name = "Main"
+            _ = store.saveProfile(renamed)
+            let read = SettingsStore().settings
+            XCTAssertEqual(read.profiles.map(\.name), ["Main", "Two"], content ?? "no file")
+            XCTAssertEqual(read.lastProfileID, first.id, content ?? "no file")
+        }
+    }
+
+    /// Another kmap has put the file right in the meantime.
+    func testAFileMadeWholeByAnotherRunIsNoLongerCalledDamaged() throws {
+        let file = Paths.settingsFile, kept = try? Data(contentsOf: file)
+        addTeardownBlock {
             FileTools.removeIfPresent(file)
             if let kept { try FileTools.write(kept, to: file) }
         }
         Paths.bootstrap()
         try FileTools.write("not json", to: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root)
-        try XCTSkipIf(FileManager.default.isWritableFile(atPath: root), "root writes anywhere")
-        XCTAssertEqual(SettingsStore().damaged, file)
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "not json")
+        let store = SettingsStore()
+        XCTAssertEqual(store.damaged, file)
+        try FileTools.write("{}", to: file)
+        store.update { $0.javaBinary = "" }
+        XCTAssertNil(store.damaged)
     }
-    #endif
 }

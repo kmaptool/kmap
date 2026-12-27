@@ -14,7 +14,7 @@ enum ContourOutput {
     static let wayIDSlice: Int64 = 50_000_000
 
     static func write(
-        _ lines: [Contours.Line],
+        _ lines: [ContourLine],
         to url: URL,
         nodeStart: Int64,
         wayStart: Int64,
@@ -40,8 +40,14 @@ enum ContourOutput {
         )
     }
 
+    static func extra(_ elevation: Int, major: Int, medium: Int) -> String {
+        if major > 0, elevation % major == 0 { return "elevation_major" }
+        if medium > 0, elevation % medium == 0 { return "elevation_medium" }
+        return "elevation_minor"
+    }
+
     private static func writeWhole(
-        _ lines: [Contours.Line],
+        _ lines: [ContourLine],
         to url: URL,
         nodeStart: Int64,
         wayStart: Int64,
@@ -91,11 +97,5 @@ enum ContourOutput {
         }
         try ContourTiming.measure("finish") { try writer.finish() }
         return (written, lines.count)
-    }
-
-    static func extra(_ elevation: Int, major: Int, medium: Int) -> String {
-        if major > 0, elevation % major == 0 { return "elevation_major" }
-        if medium > 0, elevation % medium == 0 { return "elevation_medium" }
-        return "elevation_minor"
     }
 }

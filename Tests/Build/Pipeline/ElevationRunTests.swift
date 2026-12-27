@@ -19,7 +19,7 @@ final class ElevationRunTests: XCTestCase {
         build.control.cancel()
         let stage = ElevationStage(
             context: build,
-            relief: Relief(build.recipe),
+            relief: Relief(build),
             lists: DEMTileLists(),
             terrain: Gate<[URL]>()
         )

@@ -23,7 +23,10 @@ struct NodeScan: OSMSink {
         let point = MapPoint(lat: MapUnits.of(lat), lon: MapUnits.of(lon))
         let hits = lookup.areas(at: point)
         ids.append(id)
-        if hits.count > 0 {
+        if hits.count == 0 {
+            values.append(AreaNames.outside(on: lookup.sides(of: point)))
+            return
+        } else {
             let shape = lookup.shapeAreas(at: point, widening: hits)
             if shape.count > hits.count {
                 banded.append((values.count, number(of: AreaBand(strict: hits.inOrder, shape: shape.inOrder))))

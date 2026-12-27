@@ -6,6 +6,7 @@ final class ClaimedBuildingPassTests: RuleTestCase {
     private let polygons = """
         # a comment naming leisure=park [0x17]
         amenity=parking & area!=no [0x05 resolution 22]
+        leisure=garden & garden:type=* & access=yes [0x17 resolution 22]
         shop=* & shop!=no {add name='${shop}'} [0x08 resolution 22]
         historic=castle | tourism=museum [0x22 resolution 21]
         natural=water & mkgmap:mp_created=true [0x3c resolution 20 continue]
@@ -18,7 +19,7 @@ final class ClaimedBuildingPassTests: RuleTestCase {
     func testTheLayerNamesEveryKeyARuleAboveTheStockOneDrawsBy() throws {
         XCTAssertEqual(
             ClaimedBuildingPass.rule(for: polygons),
-            "building=* & building!=no & (amenity=* | historic=* | landuse=* | shop=* | tourism=*)"
+            "building=* & building!=no & (amenity=* | historic=* | landuse=* | leisure=* | shop=* | tourism=*)"
                 + " [0x36 resolution 24 continue]"
         )
         XCTAssertEqual(ClaimedBuildingPass.claimingKeys(in: files), [], "no rules")
@@ -26,7 +27,7 @@ final class ClaimedBuildingPassTests: RuleTestCase {
         XCTAssertTrue(rules.hasSuffix("\n" + polygons), "ahead of every rule")
         XCTAssertEqual(
             ClaimedBuildingPass.claimingKeys(in: files),
-            ["amenity", "historic", "landuse", "shop", "tourism"]
+            ["amenity", "historic", "landuse", "leisure", "shop", "tourism"]
         )
     }
 

@@ -14,6 +14,7 @@ final class SplitPlanner {
     private let nodes: NodeAreas
     private let areas: [TileArea]
     private let shapeOverlap: Int32
+    private let crossed: CrossedTiles
     private let log: (String) -> Void
 
     private var swept: WaySweep
@@ -33,6 +34,7 @@ final class SplitPlanner {
         self.nodes = nodes
         self.areas = areas
         self.shapeOverlap = shapeOverlap
+        crossed = CrossedTiles(areas: areas, shapeOverlap: shapeOverlap, sets: swept.sets)
         self.log = log
         self.swept = swept
         carried = CarriedRelations(among: swept.relations)
@@ -80,8 +82,14 @@ final class SplitPlanner {
         refs = try readRefs(spanning: plan.wayTiles, report: step(.refs))
         clock.took("read the way refs")
 
-        coords = try RingCoordsReader(inputs: inputs, log: log).read(ringNodes(), report: step(.rings))
+        coords = try RingCoordsReader(inputs: inputs, log: log).read(
+            ringNodes(wayTiles: plan.wayTiles),
+            report: step(.rings)
+        )
         clock.took("read the ring coordinates")
+
+        carried.follow(claimCrossed(for: &plan.wayTiles), of: swept.relations)
+        clock.took("found the tiles crossed without a node")
 
         carried.claim(ringClaims())
         clock.took("filled the rings")
@@ -100,6 +108,10 @@ final class SplitPlanner {
         clock.took("spread the tiles onto the nodes")
 
         plan.relationTiles = placeRelations(wayTiles: plan.wayTiles)
+        // Every copy is written where the 1 that counts is.
+        for (id, tile) in swept.repeated where plan.wayTiles[id] == nil {
+            plan.wayTiles[id] = swept.sets.intern([tile])
+        }
         plan.sets = swept.sets.packed()
         step(.place)(1)
         clock.took("placed the relations")
@@ -110,20 +122,42 @@ final class SplitPlanner {
         var ways = Set(spanning.keys)
         for id in carried.ids { ways.formUnion(swept.relations[id]?.memberWays ?? []) }
         let wanted = WantedIDs(ways)
+        let lastStands = inputs.lastStands
         var refs: [Int64: [Int64]] = [:]
         for index in inputs.indices {
-            try inputs.reader(index, reporting: report).readInOrder(make: { WayRefsScan(wanted: wanted) }) { scan in
-                refs.merge(scan.refs) { first, _ in first }
+            try inputs.reader(index, reporting: report).readInOrder(
+                make: { WayRefsScan(wanted: wanted, lastStands: lastStands) }
+            ) { scan in
+                refs.merge(scan.refs) { first, last in lastStands ? last : first }
                 scan.clear()
             }
         }
         return refs
     }
 
-    /// Sorted and unique.
-    private func ringNodes() -> [Int64] {
+    /// And those of the ways that may cross more tiles. Sorted and unique.
+    private func ringNodes(wayTiles: [Int64: Int32]) -> [Int64] {
         let ways = carried.filling.flatMap { swept.relations[$0]?.memberWays ?? [] }
-        return IDSort.unique(of: ways.compactMap { refs[$0] })
+        let crossing = swept.spans.compactMap { id, span in
+            wayTiles[id].map { crossed.nodes(of: span, in: $0, refs: refs[id] ?? []) }
+        }
+        return IDSort.unique(of: ways.compactMap { refs[$0] } + crossing)
+    }
+
+    /// - Returns: by way, the tiles that it crosses without a node there.
+    private func claimCrossed(for wayTiles: inout [Int64: Int32]) -> [Int64: Set<UInt16>] {
+        let spans = Array(swept.spans)
+        let sets = spans.map { wayTiles[$0.key] ?? TileSets.empty }
+        let found = Lanes.map(spans.count, lanes: Machine.workers) { at in
+            crossed.tiles(of: spans[at].value, in: sets[at], refs: refs[spans[at].key] ?? [], coords: coords)
+        }
+        var crossing: [Int64: Set<UInt16>] = [:]
+        for ((id, span), more) in zip(spans, found) where !more.isEmpty {
+            wayTiles[id] = swept.sets.intern(span.tiles.union(more))
+            crossing[id] = more
+        }
+        log("\(crossing.count) way(s) crossing a tile without a node in it")
+        return crossing
     }
 
     private func ringClaims() -> [Set<UInt16>] {

@@ -53,7 +53,7 @@ final class RecoveredLookTests: XCTestCase {
     func testTheirPictureIsPortedOntoOurNumberAndCounted() {
         let log = Log()
         var report = report()
-        RecoveredLook(typ: typ, log: log, rulesDirectory: rules).write(into: &report)
+        write(typ, log, into: &report)
         XCTAssertEqual(report.codePage, 1251)
         XCTAssertEqual(report.ported[.line], 1)
         XCTAssertTrue(report.style.contains("#996600"))
@@ -65,7 +65,7 @@ final class RecoveredLookTests: XCTestCase {
     func testAMapWithNoTypHasNoLookToRecover() {
         let log = Log()
         var report = report()
-        RecoveredLook(typ: nil, log: log, rulesDirectory: rules).write(into: &report)
+        write(nil, log, into: &report)
         XCTAssertTrue(report.style.isEmpty)
         XCTAssertTrue(log.snapshot().contains { $0.text.contains("carries no TYP") })
     }
@@ -74,14 +74,20 @@ final class RecoveredLookTests: XCTestCase {
         let log = Log()
         var report = RecoveryReport()
         report.codesByTag = ["highway=track": ["La": PortThresholds.fewestToPort - 1]]
-        RecoveredLook(typ: typ, log: log, rulesDirectory: rules).write(into: &report)
+        write(typ, log, into: &report)
         XCTAssertTrue(report.ported.isEmpty)
         XCTAssertTrue(log.snapshot().contains { $0.text == "nothing recovered onto kmap's numbers" })
+    }
+
+    private func write(_ typ: TypBinary?, _ log: Log, into report: inout RecoveryReport) {
+        let look = RecoveredLook(typ: typ, log: log, rulesDirectory: rules)
+        look.write(look.mapping(report, zooms: [:])?.ported() ?? [], into: &report)
     }
 
     private func report() -> RecoveryReport {
         var report = RecoveryReport()
         report.codesByTag = ["highway=track": ["La": 40]]
+        report.extentByTag = ["highway=track": ["La": 4000]]
         return report
     }
 }

@@ -46,7 +46,7 @@ final class ContourOutputTests: XCTestCase {
 
     @discardableResult
     private func write(
-        _ lines: [Contours.Line],
+        _ lines: [ContourLine],
         nodeStart: Int64 = 20_000_000_000,
         wayStart: Int64 = 5_000_000_000,
         major: Int = 100,
@@ -70,8 +70,8 @@ final class ContourOutputTests: XCTestCase {
         _ elevation: Int,
         _ points: [(Double, Double)],
         closed: Bool = false
-    ) -> Contours.Line {
-        Contours.Line(
+    ) -> ContourLine {
+        ContourLine(
             elevation: elevation,
             points: points.map { (lat: $0.0, lon: $0.1) },
             closed: closed
@@ -187,7 +187,7 @@ final class ContourOutputTests: XCTestCase {
 
     func testAWholeTilesWorthOfContoursComesBackWhole() throws {
         // More than 1 batch of nodes and of ways.
-        var lines: [Contours.Line] = []
+        var lines: [ContourLine] = []
         for i in 0..<9_000 {
             let lat = 44 + Double(i) * 1e-5
             lines.append(line(20 * (i % 50), [(lat, 33), (lat, 33.1), (lat, 33.2)]))
@@ -201,7 +201,7 @@ final class ContourOutputTests: XCTestCase {
     }
 
     func testIdsPast64BitsAreRefusedBeforeAnythingIsWritten() {
-        let lines = [Contours.Line(elevation: 10, points: [(0, 0), (0, 1), (1, 1)], closed: false)]
+        let lines = [ContourLine(elevation: 10, points: [(0, 0), (0, 1), (1, 1)], closed: false)]
         let file = directory.appendingPathComponent("ids.osm.pbf")
         for (node, way) in [(Int64.max - 2, Int64(1)), (1, .max)] {
             XCTAssertThrowsError(
@@ -219,7 +219,7 @@ final class ContourOutputTests: XCTestCase {
         let points = (0..<9_000).map { (lat: 44 + Double($0) / 10_000, lon: 33.0) }
         XCTAssertThrowsError(
             try ContourOutput.write(
-                [Contours.Line(elevation: 10, points: points, closed: false)],
+                [ContourLine(elevation: 10, points: points, closed: false)],
                 to: folder.appendingPathComponent("c.osm.pbf"),
                 nodeStart: 1,
                 wayStart: 1,

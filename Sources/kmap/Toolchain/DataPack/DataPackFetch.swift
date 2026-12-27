@@ -5,10 +5,9 @@ struct DataPackFetch {
     let downloader: Downloader
     var connections = Downloader.connections
 
-    /// A pack on another disk stays there. A link to nothing is replaced.
+    /// A pack on another disk stays there. A link to nothing leads to itself, and is replaced.
     private var destination: URL {
-        let isLink = FileTools.type(of: pack.file) == .typeSymbolicLink
-        return isLink && FileTools.exists(pack.target) ? pack.target : pack.file
+        FileTools.type(of: pack.file) == .typeSymbolicLink ? pack.target : pack.file
     }
 
     private var stamp: (Data?, Date?) {
@@ -32,11 +31,20 @@ struct DataPackFetch {
             let after = stamp
             if FileTools.exists(pack.file), after.0 != nil, after != before { return }
         }
-        try await downloader.download(url: pack.url, to: staging, connections: connections, lockHeld: true)
-        var stamped = lastModified
-        if stamped == nil { stamped = (try? await Downloader.probe(pack.url))?.lastModified }
-        Paths.ensure(destination.deletingLastPathComponent())
+        let fetched = try await downloader.download(
+            url: pack.url,
+            to: staging,
+            connections: connections,
+            lockHeld: true
+        )
+        guard DataPack.isPack(staging) else {
+            FileTools.removeIfPresent(staging)
+            throw DownloadError.wrongKind(pack.url.lastPathComponent)
+        }
+        try Paths.make(destination.deletingLastPathComponent())
+        // Without one the pack goes by its own date; by an old one it would be out of date.
+        CacheStamp.remove(besides: pack.file)
         try ToolSwap.alone { try FileTools.replace(destination, with: staging) }
-        CacheStamp(size: FileTools.size(of: destination), lastModified: stamped, md5: nil).write(besides: pack.file)
+        CacheStamp(size: fetched.size, lastModified: fetched.lastModified, md5: nil).write(besides: pack.file)
     }
 }

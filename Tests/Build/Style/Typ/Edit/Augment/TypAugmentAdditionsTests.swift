@@ -2,9 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// The sections a build's copy gains.
 final class TypAugmentAdditionsTests: XCTestCase {
-    private let mark = TypAugment.sections(of: StyleAssets.repairMarks)[0]
+    private let mark = TypAugment.sections(of: StyleAssets.mapMarks)[0]
 
     func testOnlyAWantedMarkIsAdded() {
         XCTAssertTrue(TypAugment.additions(wanted: [], moved: [:], copies: [], byteForByte: false).isEmpty)
@@ -28,7 +27,7 @@ final class TypAugmentAdditionsTests: XCTestCase {
         XCTAssertTrue(added[0].text.contains("Type=0x7e"), added[0].text)
     }
 
-    /// A page kept byte for byte cannot carry Cyrillic: the label line goes, the rest stays.
+    /// Such a page has no Cyrillic: the line of the label goes, the rest stays.
     func testAPageKeptByteForByteLosesOnlyTheLinesItCannotHold() {
         let added = TypAugment.additions(
             wanted: [],

@@ -17,10 +17,10 @@ final class WorkFolder: BuildStep {
             guard ownRoot || KmapsWork.isKmaps(workDirectory) else {
                 throw BuildError.workFolderNotKmaps(Paths.display(workDirectory))
             }
-            freed += FileTools.treeSize(of: workDirectory)
-            FileTools.removeIfPresent(workDirectory)
+            freed += WorkRemoval.remove(workDirectory)
         }
         freed += removeUnmarked()
+        freed += WorkRemoval.finish(in: recipe.workRoot)
         if !settings.settings.keepWorkFiles {
             freed += WorkSweep(root: recipe.workRoot, keeping: workDirectory).run()
         }
@@ -40,8 +40,7 @@ final class WorkFolder: BuildStep {
             log.append("work files kept in \(Paths.display(workDirectory))")
             return
         }
-        let freed = FileTools.treeSize(of: workDirectory)
-        FileTools.removeIfPresent(workDirectory)
+        let freed = WorkRemoval.remove(workDirectory)
         log.ok("cleaned up work files\(freed > 0 ? " · freed \(Fmt.bytes(freed))" : "")")
     }
 
@@ -68,7 +67,6 @@ final class WorkFolder: BuildStep {
         let held = HeldLock(trying: FolderLock.url(FolderLock.workPrefix, for: unmarked))
         defer { withExtendedLifetime(held) {} }
         guard held?.isHeld == true else { return 0 }
-        let size = FileTools.treeSize(of: unmarked)
-        return (try? FileTools.remove(unmarked)) == nil ? 0 : size
+        return WorkRemoval.remove(unmarked)
     }
 }

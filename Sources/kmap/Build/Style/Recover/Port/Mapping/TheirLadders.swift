@@ -1,53 +1,55 @@
 import Foundation
 
-enum TheirLadders {
-    /// Meaning to every number of theirs that drew it, with how much and at which zooms. A rule of
-    /// ours for a whole key is answered by values no rule names.
-    static func of(
+/// The numbers of theirs that drew a meaning.
+struct TheirLadders {
+    let theirZooms: [String: [Int: Int]]
+    let theirTyp: TypSource?
+
+    /// By meaning. A rule of ours for a whole key is answered by values no rule names.
+    func byMeaning(
         codesByTag: [String: [String: Int]],
-        ourCodes: [MapElementKind: [String: Set<Int>]],
-        theirZooms: [String: [Int: Int]],
-        theirTyp: TypSource?,
-        theirAreas: [String: [String: Double]]
+        extents: [String: [String: Double]],
+        ourCodes: [MapElementKind: [String: Set<Int>]]
     ) -> [MapElementKind: [String: [TheirRung]]] {
-        var theirs: [MapElementKind: [String: [TheirRung]]] = [:]
-        // What their style draws blank, kept apart: a look only where nothing else is.
-        var blank: [MapElementKind: [String: [TheirRung]]] = [:]
+        var out: [MapElementKind: [String: [TheirRung]]] = [:]
         for (tag, drawn) in codesByTag {
-            let family = tag.split(separator: "=").first.map { $0 + "=*" }
-            for (key, count) in drawn where count >= PortThresholds.fewestToPort {
-                guard let (kind, code) = PortKeys.read(key) else { continue }
-                // A blank number must not take a rung and leave the picture below homeless. A
-                // point is no rung: a blank icon is the name alone.
-                var shows = true
-                if let theirTyp {
-                    guard let section = theirTyp.section(kind, code) else { continue }
-                    shows = kind == .point || PortCoverage.draws(section)
-                }
-                let finest = theirZooms[key]?.keys.max() ?? GarminGrid.fullResolution
-                let area = theirAreas[tag]?[key] ?? 0
-                func add(_ name: String, to rungs: inout [MapElementKind: [String: [TheirRung]]]) {
-                    var held = rungs[kind, default: [:]][name, default: []]
-                    if let at = held.firstIndex(where: { $0.code == code }) {
-                        held[at].count += count
-                        held[at].area += area
-                    } else {
-                        held.append((code, count, finest, area))
-                    }
-                    rungs[kind, default: [:]][name] = held
-                }
-                if shows { add(tag, to: &theirs) } else { add(tag, to: &blank) }
+            let family = tag.split(separator: "=").first.map { String($0) + "=*" }
+            for (key, count) in drawn {
+                let sighting = Sighting(count: count, extent: extents[tag]?[key] ?? 0)
+                guard let (kind, rung) = rung(key, sighting) else { continue }
+                Self.add(rung, to: &out[kind, default: [:]][tag, default: []])
                 if let family, ourCodes[kind]?[tag] == nil {
-                    if shows { add(String(family), to: &theirs) } else { add(String(family), to: &blank) }
+                    Self.add(rung, to: &out[kind, default: [:]][family, default: []])
                 }
             }
         }
-        // Drawn blank and nothing else: that is its look.
-        for (kind, tags) in blank {
-            for (tag, rungs) in tags where theirs[kind]?[tag] == nil {
-                theirs[kind, default: [:]][tag] = rungs
-            }
+        return out
+    }
+
+    func rungs(of drawn: [String: Sighting], _ kind: MapElementKind) -> [TheirRung] {
+        drawn.compactMap { rung($0.key, $0.value) }.filter { $0.kind == kind }.map(\.rung)
+    }
+
+    private static func add(_ rung: TheirRung, to rungs: inout [TheirRung]) {
+        if let at = rungs.firstIndex(where: { $0.code == rung.code }) {
+            rungs[at].seen.add(rung.seen)
+        } else {
+            rungs.append(rung)
         }
-        return theirs
+    }
+
+    private func rung(_ key: String, _ seen: Sighting) -> (kind: MapElementKind, rung: TheirRung)? {
+        guard seen.count >= PortThresholds.fewestToPort, let (kind, code) = PortKeys.read(key) else { return nil }
+        let zooms = theirZooms[key]?.keys
+        return (
+            kind,
+            TheirRung(
+                code: code,
+                look: TheirLook(kind, code, in: theirTyp),
+                finest: zooms?.max() ?? GarminGrid.fullResolution,
+                coarsest: zooms?.min() ?? GarminGrid.fullResolution,
+                seen: seen
+            )
+        )
     }
 }

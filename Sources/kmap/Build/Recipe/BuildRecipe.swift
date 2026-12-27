@@ -111,6 +111,12 @@ struct BuildRecipe {
         return codePage == 1251 ? "name:ru,name,int_name,name:en" : ""
     }
 
+    /// The name tags for mkgmap, the first one first.
+    var nameOrder: [String] {
+        let list = effectiveNameTagList
+        return list.isEmpty ? ["name"] : list.split(separator: ",").map(String.init)
+    }
+
     /// What a barrier stands on is no OSM tag, so the extract is annotated first.
     var needsBarrierContext: Bool {
         hidden.contains { $0.hasPrefix("barriers-") }
@@ -134,8 +140,12 @@ struct BuildRecipe {
 
     var needsElevationData: Bool { contours || demLayer }
 
-    var unknownElevationSources: [String] {
-        needsElevationData ? DEMSources.unknownIDs(in: demSources.lowercased()) : []
+    /// Why its sources cannot be used.
+    var elevationSourceError: BuildError? {
+        guard needsElevationData else { return nil }
+        let list = DEMSourceList(demSources), unknown = list.unknown
+        guard unknown.isEmpty else { return .unknownElevationSource(unknown.joined(separator: ", ")) }
+        return list.ids.isEmpty ? .noElevationSource : nil
     }
 
     /// Without elevation the ground between the road ends is not checked.

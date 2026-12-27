@@ -20,7 +20,11 @@ enum RulePasses {
             // Edits rules the passes above write.
             VocabularyPass(),
             // After every rule that can draw a building first.
-            ClaimedBuildingPass()
+            ClaimedBuildingPass(),
+            // Ahead of every rule with a condition on a kind.
+            AbsentKindPass(),
+            // Ahead of every rule that draws.
+            MovedNumberPass()
         ]
     }
 
@@ -34,8 +38,12 @@ enum RulePasses {
     }
 
     /// After every pass and sheet that finds a rule by its English label.
-    static func labels(_ words: StyleWords) -> [any RulePass] {
-        [OperatorPass()] + (words.cyrillic ? [DefaultNamePass(), RussianLabelPass()] : [])
+    static func labels(_ choices: StyleChoices) -> [any RulePass] {
+        [OperatorPass(), DefaultNamePass(cyrillic: choices.cyrillic)]
+            // The raw value goes after every word.
+            + (choices.cyrillic ? [RussianLabelPass(), RawValuePass()] : [])
+            // Adds to the labels of the others.
+            + (choices.descriptions == .inName ? [DescriptionLabelPass(cyrillic: choices.cyrillic)] : [])
     }
 
     static func apply(_ passes: [any RulePass], to files: RuleFiles, log: Log) throws {

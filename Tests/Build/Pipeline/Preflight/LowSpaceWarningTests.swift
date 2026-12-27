@@ -7,7 +7,7 @@ final class LowSpaceWarningTests: XCTestCase {
     func testRoomEnoughSaysNothing() throws {
         let work = try scratchFolder()
         let build = PipelineFixture.context(workRoot: work)
-        guard FileTools.freeSpaceBytes(at: work) > 8_000_000_000 else {
+        guard let free = FileTools.freeSpaceBytes(at: work), free > 8_000_000_000 else {
             throw XCTSkip("this volume is nearly full")
         }
         LowSpaceWarning(context: build).run()

@@ -8,48 +8,52 @@ struct ExtractFetch: BuildStep {
     func run(_ job: inout ExtractJob) async throws -> Bool {
         log.step("downloading \(job.source.lastPathComponent)")
         let downloader = control.makeDownloader(log)
-        let monitor = watch(downloader, for: job)
-        defer { monitor.cancel() }
-
-        // Beside the cached copy, which only a whole, checked file replaces.
-        let landing = ExtractJob.landing(of: job.destination)
+        let (progress, saying) = (progress, job.label + t("verifying checksum"))
+        let landing = ExtractLanding(source: job.source, destination: job.destination, checksumURL: job.checksumURL) {
+            try progress.checksum(of: $0, saying: saying)
+        }
         // Held to the move into the cache, or another kmap writes over the file being checked.
-        let lock = try await downloader.holdingDownload(of: landing)
+        let before = job.cached.identity
+        let lock = try await downloader.holdingDownload(of: landing.file)
         defer { withExtendedLifetime(lock) {} }
-        if job.cached.isCurrent(job.remote) {
-            log.ok("another kmap has just downloaded it")
+        // Without an answer of the mirror, a copy that came during the wait is the newest.
+        let came = job.remote == nil && job.cached.isDated && job.cached.identity != before
+        if came || job.cached.isCurrent(job.remote) || job.cached.newer(than: job.remote) != nil {
+            log.ok("just downloaded by another kmap process")
             progress.settleOnCache(job)
             return false
         }
-        let sum: String?
-        if let whole = try await wholeSum(of: landing, job) {
+        var sum = try await job.published()
+        if try landing.isWhole(sum) {
             log.append("the file a stopped run downloaded is whole — not fetched again")
-            sum = whole
         } else {
-            try await downloader.download(
-                url: job.source,
-                to: landing,
-                connections: recipe.downloadConnections,
-                lockHeld: true
-            )
-            sum = try await checkedSum(of: landing, &job)
+            job.remote = try await download(job, to: landing.file, with: downloader)
+            sum = try await landing.check(sum)
         }
-        // A copy put back by another kmap would stand in the way.
-        try SuspectExtract.holding(job.destination) {
-            FileTools.removeIfPresent(job.destination)
-            CacheStamp.remove(besides: job.destination)
-            try FileTools.move(landing, to: job.destination)
-        }
+        try landing.settle()
         if sum == nil {
             log.warn("no .md5 to be had for this extract — skipping checksum verification")
-            // Stamped anyway, or the next build fetches it all again.
-            if job.remote == nil { job.adopt(await ExtractProbe.ask(job.source), log: log) }
         } else {
             log.ok("checksum verified")
         }
         job.stamp(md5: sum)
         log.ok("downloaded \(Fmt.bytes(job.cached.size))")
         return true
+    }
+
+    private func download(
+        _ job: ExtractJob,
+        to file: URL,
+        with downloader: Downloader
+    ) async throws -> RemoteInfo {
+        let monitor = watch(downloader, for: job)
+        defer { monitor.cancel() }
+        return try await downloader.download(
+            url: job.source,
+            to: file,
+            connections: recipe.downloadConnections,
+            lockHeld: true
+        )
     }
 
     private func watch(_ downloader: Downloader, for job: ExtractJob) -> Task<Void, Never> {
@@ -62,34 +66,12 @@ struct ExtractFetch: BuildStep {
                     rate: progress.rate,
                     bytesAfter: bytesAfter
                 )
-                board.detail(.download, label + progress.line(secondsLeft: left), fraction: part(progress.fraction))
+                // The size is not known at first.
+                if progress.total > 0 {
+                    board.detail(.download, label + progress.line(secondsLeft: left), fraction: part(progress.fraction))
+                }
                 try? await Task.sleep(nanoseconds: StageBoard.progressTick)
             }
         }
-    }
-
-    /// A run stopped while checking leaves a whole download with no parts beside it.
-    private func wholeSum(of landing: URL, _ job: ExtractJob) async throws -> String? {
-        guard FileTools.exists(landing), !PartFiles(destination: landing).hasParts,
-            let expected = await job.expected?.value
-        else { return nil }
-        return try progress.checksum(of: landing, saying: job.label + t("verifying checksum")) == expected
-            ? expected : nil
-    }
-
-    private func checkedSum(of landing: URL, _ job: inout ExtractJob) async throws -> String? {
-        var published = await job.expected?.value
-        // A mirror that hung before the download may answer after it.
-        if published == nil, let url = job.checksumURL { published = await Downloader.fetchExpectedMD5(url) }
-        guard let expected = published else { return nil }
-        let found = try progress.checksum(of: landing, saying: job.label + t("verifying checksum"))
-        if found == expected { return found }
-        // Published during the download, this is the new file's, and the stamp takes its date.
-        if let url = job.checksumURL, await Downloader.fetchExpectedMD5(url) == found {
-            if let info = try? await Downloader.probe(job.source) { job.remote = info }
-            return found
-        }
-        FileTools.removeIfPresent(landing)
-        throw DownloadError.checksumMismatch(expected: expected, got: found)
     }
 }

@@ -7,6 +7,8 @@ struct MeaningLeaders {
     /// The finest zoom of each meaning: a stroke stopping short of it is the meaning at another
     /// zoom.
     var finest: [String: Int] = [:]
+    /// The zooms that the code drawing most of a meaning draws it at.
+    var zooms: [String: Set<Int>] = [:]
     /// Per class: a yard is no stray of the buildings in it.
     var classed: [String: Int] = [:]
     /// Per tag of a fill, the most drawn on buildings and on open ground.
@@ -16,10 +18,13 @@ struct MeaningLeaders {
     init(of readings: [CodeReading]) {
         for entry in readings {
             for (bucket, meaning) in entry.buckets {
-                self.meaning[bucket] = max(self.meaning[bucket] ?? 0, meaning.count)
+                if meaning.count > self.meaning[bucket] ?? 0 {
+                    self.meaning[bucket] = meaning.count
+                    zooms[bucket] = Set(DeriveThresholds.steadyZooms(meaning.resolutions).keys)
+                }
                 let classed = DeriveKeys.classed(bucket, meaning)
                 self.classed[classed] = max(self.classed[classed] ?? 0, meaning.count)
-                if let finest = entry.code.resolutions.keys.max() {
+                if let finest = meaning.resolutions.keys.max() {
                     self.finest[bucket] = max(self.finest[bucket] ?? 0, finest)
                 }
                 for (tag, count) in meaning.tags {

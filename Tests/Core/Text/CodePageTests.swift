@@ -2,12 +2,10 @@ import XCTest
 
 @testable import kmap
 
-/// The single-byte Windows code pages, which decide whether a Cyrillic map is a Cyrillic
-/// map. The last tests decode and encode every byte of every page both ways and require
-/// `CodePage` to agree with Foundation; they run on Apple platforms only, since elsewhere
-/// there is no second implementation to compare against. The rest run everywhere.
+/// The single-byte Windows code pages. The last tests compare every byte of every page with
+/// Foundation, on Apple platforms only, as no other has a second implementation.
 final class CodePageTests: XCTestCase {
-    /// A six-letter Cyrillic name as Windows-1251.
+    /// A Cyrillic name of 6 letters as Windows-1251.
     private let moscow1251: [UInt8] = [0xCC, 0xEE, 0xF1, 0xEA, 0xE2, 0xE0]
 
     // MARK: Decoding
@@ -17,8 +15,7 @@ final class CodePageTests: XCTestCase {
     }
 
     func testTheSameBytesUnderTheWrongPageAreTheSymptomThatGivesItAway() {
-        // Not an error: a wrong page yields text that reads as a corrupt file rather
-        // than as a wrong guess.
+        // Not an error: the text of a wrong page only reads as damaged.
         XCTAssertEqual(CodePage.decode(moscow1251, codePage: 1252), "Ìîñêâà")
     }
 
@@ -31,19 +28,19 @@ final class CodePageTests: XCTestCase {
     }
 
     func testTheCharactersEachPageExistsFor() {
-        // One letter per page that no other page in the set has at that byte.
+        // 1 letter per page that no other page in the set has at that byte.
         XCTAssertEqual(CodePage.decode([0xE8], codePage: 1250), "č")
         XCTAssertEqual(CodePage.decode([0xE8], codePage: 1251), "и")
         XCTAssertEqual(CodePage.decode([0xE8], codePage: 1252), "è")
         XCTAssertEqual(CodePage.decode([0xE8], codePage: 1253), "θ")
         XCTAssertEqual(CodePage.decode([0xE8], codePage: 1254), "è")
-        // Turkish 1254 differs from 1252 in exactly six places; 0xDD is one of them.
+        // Turkish 1254 differs from 1252 in 6 places; 0xDD is 1 of them.
         XCTAssertEqual(CodePage.decode([0xDD], codePage: 1254), "İ")
         XCTAssertEqual(CodePage.decode([0xDD], codePage: 1252), "Ý")
     }
 
     func testTheEuroSignIsWhereEachPagePutsItAndNotWhereItIsAssumedToBe() {
-        // 0x80 in four of the five, and 0x88 in 1251, which puts Ђ at 0x80 instead.
+        // 0x80 in 4 of the 5, and 0x88 in 1251, which has U+0402 at 0x80.
         for page in [1250, 1252, 1253, 1254] {
             XCTAssertEqual(CodePage.decode([0x80], codePage: page), "€", "in \(page)")
         }
@@ -52,15 +49,14 @@ final class CodePageTests: XCTestCase {
     }
 
     func testAByteWithNoCharacterInThePageRefusesTheWholeString() {
-        // 0x98 is a hole in 1251. Decoding it to a replacement character would report
-        // success on a name that is wrong.
+        // 0x98 is not in 1251. A replacement character would pass for a decoded name.
         XCTAssertNil(CodePage.decode([0x41, 0x98, 0x42], codePage: 1251))
         XCTAssertNil(CodePage.decode([0x81], codePage: 1252))
         XCTAssertNil(CodePage.decode([0xFF], codePage: 1253))
     }
 
     func testTheLenientDecodeFallsBackToLatinOneRatherThanToNothing() {
-        // A label that cannot be decoded is still worth showing.
+        // A label that cannot be decoded is still shown.
         XCTAssertEqual(CodePage.decodeLenient([0x41, 0x98, 0x42], codePage: 1251), "A\u{98}B")
         XCTAssertEqual(CodePage.decodeLenient(moscow1251, codePage: 1251), "Москва")
     }
@@ -106,8 +102,8 @@ final class CodePageTests: XCTestCase {
     }
 
     func testAccentsWrittenAsTwoScalarsStillFitAPageThatHasThem() {
-        // An accented letter is often written as base + combining mark, which is not in
-        // 1252 as written; the encoder composes first.
+        // An accented letter may be a letter and a combining mark, which 1252 lacks. The encoder
+        // composes first.
         let decomposed = "Cre\u{301}che"
         XCTAssertEqual(
             CodePage.encode(decomposed, codePage: 1252),
@@ -115,22 +111,15 @@ final class CodePageTests: XCTestCase {
         )
     }
 
-    func testWhetherAPageCanHoldANameIsAskableWithoutEncodingIt() {
-        XCTAssertTrue(CodePage.canHold("Wien", codePage: 1252))
-        XCTAssertTrue(CodePage.canHold("Москва", codePage: 1251))
-        XCTAssertFalse(CodePage.canHold("Москва", codePage: 1252))
-        XCTAssertTrue(CodePage.canHold("Москва", codePage: CodePage.utf8))
-    }
-
     func testUtf8EncodesAsUtf8() {
         XCTAssertEqual(CodePage.encode("Москва", codePage: CodePage.utf8), Array("Москва".utf8))
     }
 
-    // MARK: Against Foundation, where there is a Foundation to ask
+    // MARK: Against Foundation
 
     #if canImport(Darwin)
     func testEveryByteOfEveryPageDecodesTheWayFoundationDoes() {
-        // 1280 comparisons: every byte of every page, against Foundation's own tables.
+        // 1280 bytes, all of every page.
         let pages: [(Int, String.Encoding)] = [
             (1250, .windowsCP1250), (1251, .windowsCP1251), (1252, .windowsCP1252),
             (1253, .windowsCP1253), (1254, .windowsCP1254)
@@ -193,4 +182,33 @@ final class CodePageTests: XCTestCase {
         }
     }
     #endif
+
+    func testTheDeviceCodepagesAreKnownByName() {
+        XCTAssertEqual(CodePage.named("cp1250"), 1250)
+        XCTAssertEqual(CodePage.named("cp1251"), 1251)
+        XCTAssertEqual(CodePage.named("cp1253"), 1253)
+        XCTAssertEqual(CodePage.named("cp1254"), 1254)
+        XCTAssertEqual(CodePage.named("utf8"), CodePage.utf8)
+        XCTAssertEqual(CodePage.named("utf-8"), CodePage.utf8)
+        // As in `--code-page`, and in capitals.
+        XCTAssertEqual(CodePage.named("1251"), 1251)
+        XCTAssertEqual(CodePage.named("CP1251"), 1251)
+        XCTAssertEqual(CodePage.named("cp1252"), 1252)
+        // A page without a table is refused, not replaced by the western European one.
+        XCTAssertNil(CodePage.named("whatever"))
+        XCTAssertNil(CodePage.named("cp1255"))
+    }
+
+    func testACyrillicNameIsWrittenAsCyrillicBytesAndNotAsNothing() {
+        let bytes = CodePage.encode("Серна", codePage: 1251, lossy: true)
+        XCTAssertEqual(bytes, [0xD1, 0xE5, 0xF0, 0xED, 0xE0])
+    }
+
+    func testANameThePageCannotSpellBecomesQuestionMarksRatherThanDisappearing() {
+        XCTAssertEqual(
+            CodePage.encode("Серна", codePage: 1252, lossy: true),
+            Array(repeating: 0x3F, count: 5)
+        )
+        XCTAssertNil(CodePage.encode("Серна", codePage: 1252, lossy: false))
+    }
 }

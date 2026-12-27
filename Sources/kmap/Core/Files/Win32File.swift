@@ -34,10 +34,12 @@ enum Win32File {
 
     /// Writes `data` beside `url` into a temporary file nobody else may open, then renames
     /// it over `url` on the same handle. The temporary file is deleted on any failure.
-    static func writeAtomically(_ data: Data, to url: URL) throws {
+    /// - Parameter part: the temporary file, of any name otherwise.
+    static func writeAtomically(_ data: Data, to url: URL, through part: URL? = nil) throws {
         let path = url.nativePath
         let temporary =
-            url.deletingLastPathComponent().nativePath + "\\." + url.lastPathComponent
+            part?.nativePath
+            ?? url.deletingLastPathComponent().nativePath + "\\." + url.lastPathComponent
             + ".\(UUID().uuidString.prefix(8)).tmp"
         let handle = temporary.withCString(encodedAs: UTF16.self) {
             CreateFileW(
@@ -206,7 +208,7 @@ enum Win32File {
         return attributes != INVALID_FILE_ATTRIBUTES && attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
     }
 
-    /// The root of the volume holding `path`, `X:\`, or nil where the system will not say.
+    /// The root of the volume of `path`, `X:\`, or nil where unknown.
     static func volume(of path: String) -> String? {
         var root = [WCHAR](repeating: 0, count: Int(MAX_PATH))
         let found = path.withCString(encodedAs: UTF16.self) { GetVolumePathNameW($0, &root, DWORD(root.count)) }
@@ -237,7 +239,7 @@ enum Win32File {
         let made = to.withCString(encodedAs: UTF16.self) { CreateDirectoryW($0, nil) }
         guard made else { throw Win32FileFailure(operation: "copy", path: to, code: GetLastError()) }
         do {
-            for entry in entries(in: from) {
+            for entry in try entries(in: from) {
                 let landing = to + "\\" + entry.name
                 if entry.isDirectory && !entry.isLink {
                     try copyTree(entry.path, to: landing)
@@ -287,7 +289,9 @@ enum Win32File {
         let isDirectory = attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
         let isLink = attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0
         if isDirectory && !isLink {
-            for entry in entries(in: path) { try removeTree(entry.path, waiting: waiting) }
+            func list() throws -> [Entry] { try entries(in: path) }
+            let inside = waiting ? try FileRetry.attempt(isTransient: isTransient, list) : try list()
+            for entry in inside { try removeTree(entry.path, waiting: waiting) }
         }
         if attributes & DWORD(FILE_ATTRIBUTE_READONLY) != 0 { _ = clearReadOnly(path) }
         func remove() throws {
@@ -309,10 +313,12 @@ enum Win32File {
     }
 
     /// Everything directly inside a directory.
-    private static func entries(in directory: String) -> [Entry] {
+    private static func entries(in directory: String) throws -> [Entry] {
         var found = WIN32_FIND_DATAW()
         let search = (directory + "\\*").withCString(encodedAs: UTF16.self) { FindFirstFileW($0, &found) }
-        guard let search, search != INVALID_HANDLE_VALUE else { return [] }
+        guard let search, search != INVALID_HANDLE_VALUE else {
+            throw Win32FileFailure(operation: "list", path: directory, code: GetLastError())
+        }
         defer { FindClose(search) }
         var out: [Entry] = []
         repeat {
@@ -331,6 +337,10 @@ enum Win32File {
                 )
             )
         } while FindNextFileW(search, &found)
+        let end = GetLastError()
+        guard end == DWORD(ERROR_NO_MORE_FILES) else {
+            throw Win32FileFailure(operation: "list", path: directory, code: end)
+        }
         return out
     }
 }

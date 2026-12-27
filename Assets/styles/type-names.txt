@@ -209,6 +209,7 @@ polygon 0x24|Structure|Сооружение
 polygon 0x25|Pedestrian Area|Пешеходная зона
 polygon 0x26|Farm|Сельхозугодья
 polygon 0x27|Land|Суша
+polygon 0x2a|Meadow, grass|Луг, трава
 polygon 0x32|Sea|Море
 polygon 0x3b|Water|Вода
 polygon 0x3c|Water|Вода

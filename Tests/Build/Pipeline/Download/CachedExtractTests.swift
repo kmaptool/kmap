@@ -31,6 +31,26 @@ final class CachedExtractTests: XCTestCase {
         XCTAssertNotEqual(copy.identity, before)
     }
 
+    func testOnlyACopyOfAFinishedDownloadIsDated() throws {
+        XCTAssertTrue(try cached(100, stampedFor: 100, newer).isDated)
+        XCTAssertFalse(try cached(100, stampedFor: 100, nil).isDated)
+        XCTAssertFalse(try cached(90, stampedFor: 100, newer).isDated)
+    }
+
+    #if !os(Windows)
+    /// On another disk.
+    func testACopyBehindALinkHasTheSizeOfTheFile() throws {
+        let copy = try cached(100, stampedFor: 100, newer)
+        let link = CachedExtract(url: try scratchFolder().appendingPathComponent("extract.osm.pbf"))
+        try FileManager.default.createSymbolicLink(at: link.url, withDestinationURL: copy.url)
+        CacheStamp(size: 100, lastModified: newer, md5: nil).write(besides: link.url)
+        XCTAssertTrue(link.isCurrent(offered(100, newer)))
+        let before = link.identity
+        try FileTools.write(Data(count: 7), to: copy.url)
+        XCTAssertNotEqual(link.identity, before)
+    }
+    #endif
+
     private func cached(_ bytes: Int, stampedFor size: Int64, _ modified: String?) throws -> CachedExtract {
         let url = try scratchFolder().appendingPathComponent("extract.osm.pbf")
         try FileTools.write(Data(count: bytes), to: url)
@@ -38,11 +58,11 @@ final class CachedExtractTests: XCTestCase {
         return CachedExtract(url: url)
     }
 
-    private func offered(_ size: Int64, _ modified: String) -> Downloader.RemoteInfo {
-        Downloader.RemoteInfo(
+    private func offered(_ size: Int64, _ modified: String) -> RemoteInfo {
+        RemoteInfo(
             finalURL: URL(fileURLWithPath: "/"),
             size: size,
-            acceptsRanges: true,
+            ranges: .promised,
             lastModified: modified
         )
     }

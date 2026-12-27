@@ -3,7 +3,7 @@ import Foundation
 /// Decodes blocks in any order, each into the sink that is free.
 struct BlockLanes {
     let blobs: [UnsafeRawBufferPointer]
-    let log: BlobPartsLog?
+    let notes: BlobNotes?
     let shouldStop: () -> Bool
     let progress: ProgressReport
 
@@ -31,7 +31,7 @@ struct BlockLanes {
             if shouldStop() { throw CancellationError() }
             try inflated.inflate(blobs[index])
             let held = try inflated.withBytes { try BlockDecoder.decode($0, into: &sink, buffers: &buffers) }
-            log?.note(index, holds: held)
+            try notes?.note(index, holds: held)
             progress(Double(index + 1) / Double(blobs.count))
         }
     }

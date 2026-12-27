@@ -74,8 +74,7 @@ struct WarmStart: BuildStep {
     /// - Returns: whether it was marked.
     private func refuse(_ warm: WarmStartPlan) -> Bool {
         guard let cache = warm.cache else { return false }
-        let free = FileTools.freeSpaceBytes(at: PathResolution.nearestPresent(cache))
-        if free > 0, free < Self.leastRoom {
+        if let free = FileTools.freeSpaceBytes(at: PathResolution.nearestPresent(cache)), free < Self.leastRoom {
             log.append("only \(Fmt.bytes(free)) free for mkgmap's warm start; compiling without one this time")
             return false
         }

@@ -1,13 +1,12 @@
 import Foundation
 
 extension TypAugment.Copy {
-    /// Writes the copy beside the build and says what it gained; the original is never
-    /// written to.
+    /// Writes the copy beside the build and returns what was added to it.
     func written(from typURL: URL, into folder: URL) -> TypAugment.Result {
         let written = folder.appendingPathComponent(typURL.lastPathComponent)
 
-        // The original is never written to. The copy keeps the original's name, so a style
-        // living in the destination folder would otherwise be overwritten by its own copy.
+        // The copy has the name of the original, so a style in the destination folder would be
+        // overwritten by its own copy.
         guard written.standardizedFileURL != typURL.standardizedFileURL else {
             return TypAugment.Result(
                 url: typURL,
@@ -20,17 +19,15 @@ extension TypAugment.Copy {
         }
 
         Paths.ensure(folder)
-        // Stale copies from the shared folder: the shared name would let a theme chosen
-        // once outlive the build that chose it. Removed only when nothing being read lives
-        // there.
+        // Old copies in the shared folder: by the shared name, a theme would outlive its build. Not
+        // where the style itself is in that folder.
         if folder != TypAugment.directory,
             !typURL.standardizedFileURL.path.hasPrefix(TypAugment.directory.standardizedFileURL.path)
         {
             FileTools.removeIfPresent(TypAugment.directory)
         }
-        // Written as UTF-8, and said to be: without the line mkgmap would read it in the
-        // CodePage it names, and the marks' Cyrillic would come out garbled. A page kmap
-        // cannot read goes back in its own bytes.
+        // As UTF-8 with the line for it: by its CodePage mkgmap would garble the Cyrillic of the
+        // marks. A page kmap cannot read keeps its own bytes.
         let bytes = TypSource.bytesToWrite(text, declaring: true, byteForByte: byteForByte)
         do {
             try FileTools.write(bytes, to: written)
@@ -51,7 +48,7 @@ extension TypAugment.Copy {
                 return "\(TypeMeaning.hex(mark.code)) — \(mark.what)"
                     + (moved.map {
                         " (moved off \(TypeMeaning.hex($0.key)),"
-                            + " which this style already draws)"
+                            + " which this style already uses)"
                     } ?? "")
             },
             theme: themeNote,

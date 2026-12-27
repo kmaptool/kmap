@@ -24,6 +24,16 @@ final class MeaningLeadersTests: XCTestCase {
         XCTAssertEqual(leaders.tag["L@highway=path"], 7)
     }
 
+    /// The number is drawn closer up for another thing.
+    func testTheClosestZoomIsThatOfTheMeaning() {
+        var code = CodeEvidence(kind: .line, type: 0x30)
+        code.resolutions = [24: 9, 20: 3]
+        var far = MiniRuleBook.bucket([], tag: "highway=trunk", count: 3)
+        far.resolutions = [20: 3]
+        let reading = CodeReading(key: "L30", code: code, buckets: ["t": far], meant: 12, foreign: true)
+        XCTAssertEqual(MeaningLeaders(of: [reading]).finest["t"], 20)
+    }
+
     func testATagIsBuiltOnlyWhereBuildingsAreARealShareOfIt() throws {
         let rules = try MiniRuleBook.load()
         let forest = try XCTUnwrap(rules.lines(for: "landuse=forest", kind: .area))

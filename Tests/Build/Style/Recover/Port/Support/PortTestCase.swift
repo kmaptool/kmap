@@ -39,6 +39,10 @@ class PortTestCase: XCTestCase {
         polygons: String = "",
         points: String = ""
     ) throws -> RuleSetIndex {
+        try XCTUnwrap(RuleSetIndex.read(styleDirectory: folder(lines: lines, polygons: polygons, points: points)))
+    }
+
+    func folder(lines: String = "", polygons: String = "", points: String = "") throws -> URL {
         let dir = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("port-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -51,6 +55,6 @@ class PortTestCase: XCTestCase {
                 encoding: .utf8
             )
         }
-        return try XCTUnwrap(RuleSetIndex.read(styleDirectory: dir))
+        return dir
     }
 }

@@ -54,7 +54,7 @@ enum RecoverDownloads {
     private static func fetch(_ region: Region, log: Log) async throws {
         let fetched = try await RegionFetch(
             downloader: Downloader(log: log),
-            connections: CLISettings.store().settings.downloadConnections
+            connections: SettingsStore().settings.downloadConnections
         ).fetch([region])
         guard fetched else { throw CancellationError() }
     }

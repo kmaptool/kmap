@@ -5,13 +5,14 @@ import XCTest
 final class MapOptionsTests: MapOptionsTestCase {
     func testTheIndexReadsTheBoundariesWhereTheyAreInstalled() throws {
         XCTAssertEqual(index(context { $0.searchIndex = false }), [])
-        let had = FileTools.exists(Paths.boundsData)
-        if !had {
-            Paths.ensure(Paths.tools)
-            try FileTools.write(Data("bounds".utf8), to: Paths.boundsData)
+        XCTAssertFalse(FileTools.exists(Paths.boundsData))
+        Paths.ensure(Paths.tools)
+        defer { FileTools.removeIfPresent(Paths.boundsData) }
+        let whole = ZipFixture.whole(bytes: 1_100_000)
+        for (pack, isRead) in [(whole, true), (whole.prefix(1_050_000), false)] {
+            try FileTools.write(pack, to: Paths.boundsData)
+            XCTAssertEqual(index(context()).contains("--bounds=\(Paths.boundsData.path)"), isRead)
         }
-        defer { if !had { FileTools.removeIfPresent(Paths.boundsData) } }
-        XCTAssertTrue(index(context()).contains("--bounds=\(Paths.boundsData.path)"))
     }
 
     private func index(_ build: BuildContext) -> [String] {

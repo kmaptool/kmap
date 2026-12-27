@@ -2,6 +2,7 @@ import Foundation
 
 struct HideableCommand: CLICommand {
     let arguments: [String]
+    var readsSettings: Bool { true }
 
     func run() async -> Int32 {
         let flags = CLIFlags(arguments, valued: ["out", "points"], switches: ["regenerate", "quiet"])

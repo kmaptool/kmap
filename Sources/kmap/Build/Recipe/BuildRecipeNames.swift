@@ -132,7 +132,7 @@ extension BuildRecipe {
         if name.count > productNameLimit {
             return "is \(name.count) characters long, the limit is \(productNameLimit)"
         }
-        // 1 scalar: a character may carry thousands of combining marks.
+        // 1 scalar: a character may have thousands of combining marks.
         if let bad = name.unicodeScalars.first(where: { !$0.isASCII || !isProductNameCharacter(Character($0)) }) {
             return "holds \(String(format: "U+%04X", bad.value));"
                 + " allowed are Latin letters, digits, spaces and \(spacedSigns)"
@@ -167,13 +167,12 @@ extension BuildRecipe {
         "\(fileStem)\(total > 1 ? "-p\(ordinal)" : "").img"
     }
 
-    /// Under Map Info; BaseCamp alone shows the first. Plain ASCII: a label is cut at the first
-    /// character its 6-bit alphabet does not hold. OSM asks for the credit.
+    /// Under Map Info; only BaseCamp shows the first line. Plain ASCII: a label is cut at the first
+    /// character outside its 6-bit alphabet. OSM requires the credit.
     /// - Parameter used: the sources the cells came from, best first; empty names those of the
     /// recipe.
     func copyrightLines(demSourcesUsed used: [String]) -> [String] {
-        let sources =
-            used.isEmpty ? CopernicusDEM.canonicalSourceList(demSources).split(separator: ",").map(String.init) : used
+        let sources = used.isEmpty ? DEMSourceList(demSources).ids : used
         // $LONGDATE$ of mkgmap is written in the Java locale, which may not fit the label
         // alphabet.
         var lines = [
@@ -213,4 +212,7 @@ extension BuildRecipe {
     }
 
     static func isFree(_ folder: URL) -> Bool { !FileTools.exists(folder) || FileTools.isEmptyFolder(folder) }
+
+    /// Whether `outputFolderName` may be the name.
+    static func isOutputFolderName(_ name: String) -> Bool { name.starts(with: #/\d{4}-\d{2}-\d{2}_./#) }
 }

@@ -41,6 +41,7 @@ poly 0x4e 5 #e2eecb  Orchard  # @meadow palette.mss:35, base.mss:96-102; graphic
 poly 0x1b 5 #e2eecb  Vineyard  # @meadow palette.mss:35, base.mss:86-92; graphics.txt adds vineyard.png
 poly 0x5a 5 #c2debd  Allotments  # @grass palette.mss:34, base.mss:103-109; graphics.txt adds allotments.png
 poly 0x1f 5 #eee5dc  Mountain meadow  # not drawn by CyclOSM: kmap puts only natural=fell here, which is not in its landuse layer (project.mml:139-168)
+poly 0x2a 5 #c2debd  Grass  # @grass palette.mss:34, landuse_grass and natural_grassland base.mss:41-45
 poly 0x55 5 #c2debd  Grassland  # @grass palette.mss:34, landuse_grass and natural_grassland base.mss:41-45
 poly 0x15 6 #c2debd  Village Green  # @park palette.mss:36, landuse_village_green base.mss:120-123; over the woods in a build, as in the reference TYP
 poly 0x1d 6 #c2debd  Common  # @park palette.mss:36, leisure_common base.mss:32; over the woods in a build, as in the reference TYP

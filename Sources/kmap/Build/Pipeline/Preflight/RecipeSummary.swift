@@ -18,6 +18,9 @@ struct RecipeSummary: BuildStep {
                     + " Set 1251 if this region's names are in Cyrillic."
             )
         }
+        if recipe.customPOIs, !CodePage.hasTable(recipe.codePage) {
+            log.warn("no custom POIs: code page \(recipe.codePage) is not supported in .gpi files")
+        }
         log.append("product: \(recipe.deviceTitle) · tiles from \(recipe.mapIDBase)")
         log.append(
             "options: contours=\(recipe.contours ? "\(recipe.contourInterval) m" : "off")"

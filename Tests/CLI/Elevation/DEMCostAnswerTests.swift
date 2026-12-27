@@ -9,11 +9,12 @@ final class DEMCostAnswerTests: XCTestCase {
         exact: Bool = false,
         archives: Int = 0,
         note: String? = nil
-    ) -> ElevationCost.Estimate {
-        ElevationCost.Estimate(
+    ) -> ElevationEstimate {
+        ElevationEstimate(
             source: "s",
             cells: 5,
             cached: 1,
+            held: 1,
             wanted: wanted,
             published: 3,
             bytes: bytes,
@@ -24,7 +25,7 @@ final class DEMCostAnswerTests: XCTestCase {
         )
     }
 
-    private func said(_ estimates: [ElevationCost.Estimate]) -> [String] {
+    private func said(_ estimates: [ElevationEstimate]) -> [String] {
         CLICapture.of {
             _ = DEMCostAnswer(regions: [], sources: "s", cells: 5, estimates: estimates, seconds: 0).give()
         }.out.split(separator: "\n").dropFirst().map(String.init)
@@ -50,6 +51,7 @@ final class DEMCostAnswerTests: XCTestCase {
         let one = estimate(bytes: 1_000_000)
         XCTAssertEqual(said([one, one]).last, "\(Fmt.bytes(2_000_000)) to download in all")
         XCTAssertEqual(said([one, estimate(bytes: nil)]).count, 2)
+        XCTAssertEqual(said([one, one, estimate(bytes: nil)]).last, "\(Fmt.bytes(2_000_000))+ to download in all")
     }
 
     func testTheWholeIsUnknownWhereASourceIs() {
@@ -67,7 +69,7 @@ final class DEMCostAnswerTests: XCTestCase {
     }
 
     func testNoSourceWeighedIsAFailure() {
-        func code(_ estimates: [ElevationCost.Estimate]) -> Int32 {
+        func code(_ estimates: [ElevationEstimate]) -> Int32 {
             var code: Int32 = -1
             _ = CLICapture.of {
                 code = DEMCostAnswer(regions: [], sources: "s", cells: 5, estimates: estimates, seconds: 0).give()
@@ -77,5 +79,13 @@ final class DEMCostAnswerTests: XCTestCase {
         XCTAssertEqual(code([estimate(bytes: nil), estimate(bytes: nil)]), CLIExit.failed)
         XCTAssertEqual(code([estimate(bytes: nil), estimate(bytes: 5)]), 0)
         XCTAssertEqual(code([estimate(wanted: 0, bytes: nil)]), 0)
+    }
+
+    func testARegionWithoutElevationCostsNothing() {
+        var code: Int32 = -1
+        _ = CLICapture.of {
+            code = DEMCostAnswer(regions: [], sources: "s", cells: 0, estimates: [], seconds: 0).give()
+        }
+        XCTAssertEqual(code, 0)
     }
 }

@@ -40,7 +40,7 @@ final class CompileOptionsTests: MapOptionsTestCase {
 
     /// mkgmap refuses an option its help does not list, even one it reads.
     func testEveryOptionPassedIsOneMkgmapKnows() throws {
-        let flat = context(), high = context { $0.demLayer = true }, relief = Relief(high.recipe)
+        let flat = context(), high = context { $0.demLayer = true }, relief = Relief(high)
         Paths.ensure(high.recipe.workDirectory)
         try FileTools.write(Data(), to: relief.outline.file)
         var passed = compile(flat) + compile(high)

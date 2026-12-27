@@ -107,7 +107,7 @@ final class ProfileStoreTests: XCTestCase {
         western.apply(choices, style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
         XCTAssertEqual(western.codePage, 1252)
 
-        // The profile asked for the page of the region.
+        // The profile has the page of the region.
         XCTAssertTrue(cyrillic.matches(choices, regionCodePage: 1251, askedStyleID: "plain"))
         XCTAssertTrue(western.matches(choices, regionCodePage: 1252, askedStyleID: "plain"))
     }
@@ -190,13 +190,9 @@ final class ProfileStoreTests: XCTestCase {
         store.update {
             $0.profiles = []; $0.lastProfileID = ""
         }
-        store.ensureProfile()
         XCTAssertEqual(store.profiles.count, 1)
         XCTAssertEqual(store.currentProfile.id, store.profiles[0].id)
         XCTAssertFalse(store.currentProfile.name.isEmpty)
-
-        store.ensureProfile()
-        XCTAssertEqual(store.profiles.count, 1)
     }
 
     func testANameAlreadyTakenIsNumberedRatherThanDuplicated() {
@@ -222,11 +218,11 @@ final class ProfileStoreTests: XCTestCase {
         store.update {
             $0.profiles = []; $0.lastProfileID = ""
         }
-        // A store makes its first profile as it opens.
-        let elsewhere = SettingsStore()
-        let theirs = elsewhere.currentProfile.id
-        store.ensureProfile()
-        XCTAssertEqual(SettingsStore().profiles.map(\.id), [theirs], "the other run's is not written over")
+        FileTools.removeIfPresent(Paths.settingsFile)
+        let first = SettingsStore(), second = SettingsStore()
+        XCTAssertFalse(FileTools.isTaken(Paths.settingsFile), "nothing has changed yet")
+        for each in [first, second] { XCTAssertNotNil(each.changeProfile(first.currentProfile.id) { _, _ in }) }
+        XCTAssertEqual(SettingsStore().profiles.map(\.id), [second.currentProfile.id])
     }
 
     func testDeletingWhatAnotherRunLeftLastSaysNothingWasDeleted() {
@@ -324,7 +320,7 @@ final class ProfileStoreTests: XCTestCase {
     func testNewChoicesTakeCopernicusAndSavedOnesKeepTheirSources() throws {
         XCTAssertEqual(BuildChoices().demSources, "copernicus1,copernicus3")
         var settings = Settings()
-        SettingsStore.addFirstProfile(to: &settings)
+        SettingsStore.addFirstProfileIfNone(to: &settings)
         XCTAssertEqual(settings.profiles.first?.choices.demSources, "copernicus1,copernicus3")
         let saved = try JSONDecoder().decode(BuildChoices.self, from: Data(#"{"demSources": "view1,view3"}"#.utf8))
         XCTAssertEqual(saved.demSources, "view1,view3")

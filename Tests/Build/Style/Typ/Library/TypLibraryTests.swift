@@ -76,6 +76,9 @@ final class TypLibraryTests: XCTestCase {
         )
         XCTAssertEqual(TypSource.read(result.url)?.familyID, 1535)
         XCTAssertEqual(try Data(contentsOf: source), before, "the original must be untouched")
+        let log = try String(contentsOf: TypLibrary.importLog(in: library()), encoding: .utf8)
+        XCTAssertTrue(log.contains("\t\(result.url.lastPathComponent)\t"), log)
+        XCTAssertTrue(log.contains("\t\(source.path)\trights confirmed by the user\n"), log)
     }
 
     /// The source is a reconstruction.

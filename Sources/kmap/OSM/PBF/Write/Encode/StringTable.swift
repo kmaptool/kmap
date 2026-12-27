@@ -16,7 +16,7 @@ struct StringTable {
         while true {
             let held = slots[at]
             if held == 0 { break }
-            if hashes[Int(held)] == hash, words[Int(held)] == word { return held }
+            if hashes[Int(held)] == hash, Self.areOfTheSameBytes(words[Int(held)], word) { return held }
             at = (at + 1) & (slots.count - 1)
         }
         words.append(word)
@@ -26,6 +26,15 @@ struct StringTable {
         slots[at] = made
         if words.count * 2 > slots.count { grow() }
         return made
+    }
+
+    /// Swift holds 2 spellings of a letter equal, and a file keeps each.
+    private static func areOfTheSameBytes(_ one: String, _ other: String) -> Bool {
+        guard one.utf8.count == other.utf8.count else { return false }
+        let known = one.utf8.withContiguousStorageIfAvailable { one in
+            other.utf8.withContiguousStorageIfAvailable { memcmp(one.baseAddress!, $0.baseAddress!, one.count) == 0 }
+        }
+        return (known ?? nil) ?? one.utf8.elementsEqual(other.utf8)
     }
 
     private mutating func grow() {

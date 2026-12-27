@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// Custom POI is the only Garmin format with a description field.
 final class MakeGPITests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -15,56 +14,6 @@ final class MakeGPITests: XCTestCase {
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: directory)
     }
-
-    // MARK: What is worth carrying
-
-    func testADescriptionThatOnlyRepeatsTheNameIsNotWorthCarrying() {
-        XCTAssertFalse(MakeGPI.worthCarrying("Родник Лесной", "Родник Лесной"))
-        XCTAssertFalse(MakeGPI.worthCarrying("родник лесной", "Родник Лесной"))
-    }
-
-    func testAVeryShortDescriptionIsNotWorthCarrying() {
-        // A single word under 12 characters.
-        XCTAssertFalse(MakeGPI.worthCarrying("вода", ""))
-        XCTAssertFalse(MakeGPI.worthCarrying("spring", "Woodland"))
-        XCTAssertTrue(MakeGPI.worthCarrying("вода круглый год, чистая", "Родник"))
-        // A phrase may be as short.
-        XCTAssertTrue(MakeGPI.worthCarrying("Вино и рыба", "Ресторан"))
-    }
-
-    func testADescriptionSayingMoreThanTheNameIsCarried() {
-        XCTAssertTrue(
-            MakeGPI.worthCarrying(
-                "Источник в буковом лесу, вода круглый год",
-                "Родник"
-            )
-        )
-    }
-
-    func testADescriptionThatMerelyExtendsTheNameSlightlyIsNot() {
-        // The name and less than 6 characters more.
-        XCTAssertFalse(MakeGPI.worthCarrying("Родник Лесной.", "Родник Лесной"))
-    }
-
-    func testAnObjectWithNoNameStillCarriesItsDescription() {
-        XCTAssertTrue(MakeGPI.worthCarrying("Заброшенная метеостанция", ""))
-    }
-
-    // MARK: What is left out
-
-    func testExcludesAreReadAsExactPairsOrWholeKeys() {
-        let parsed = MakeGPI.parse(["amenity=bench", "barrier=*", " shop=bakery , tourism=* "])
-        XCTAssertEqual(parsed.exact, ["amenity=bench", "shop=bakery"])
-        XCTAssertEqual(parsed.wildcard, ["barrier", "tourism"])
-    }
-
-    func testSomethingWithoutAnEqualsSignIsNotAnExclude() {
-        let parsed = MakeGPI.parse(["nonsense", ""])
-        XCTAssertTrue(parsed.exact.isEmpty)
-        XCTAssertTrue(parsed.wildcard.isEmpty)
-    }
-
-    // MARK: Text encoding
 
     /// The same extracts give the same bytes.
     func testTheFileIsDatedByItsData() throws {
@@ -80,44 +29,13 @@ final class MakeGPITests: XCTestCase {
         )
     }
 
-    func testTheDeviceCodepagesAreKnownByName() {
-        XCTAssertEqual(MakeGPI.codePage(named: "cp1250"), 1250)
-        XCTAssertEqual(MakeGPI.codePage(named: "cp1251"), 1251)
-        XCTAssertEqual(MakeGPI.codePage(named: "cp1253"), 1253)
-        XCTAssertEqual(MakeGPI.codePage(named: "cp1254"), 1254)
-        XCTAssertEqual(MakeGPI.codePage(named: "utf8"), CodePage.utf8)
-        XCTAssertEqual(MakeGPI.codePage(named: "utf-8"), CodePage.utf8)
-        // As in `--code-page`, and in capitals.
-        XCTAssertEqual(MakeGPI.codePage(named: "1251"), 1251)
-        XCTAssertEqual(MakeGPI.codePage(named: "CP1251"), 1251)
-        XCTAssertEqual(MakeGPI.codePage(named: "cp1252"), 1252)
-        // A page without a table is refused, not replaced by the western European one.
-        XCTAssertNil(MakeGPI.codePage(named: "whatever"))
-        XCTAssertNil(MakeGPI.codePage(named: "cp1255"))
-    }
-
-    func testACyrillicNameIsWrittenAsCyrillicBytesAndNotAsNothing() {
-        let bytes = CodePage.encode("Серна", codePage: 1251, lossy: true)
-        XCTAssertEqual(bytes, [0xD1, 0xE5, 0xF0, 0xED, 0xE0])
-    }
-
-    func testANameThePageCannotSpellBecomesQuestionMarksRatherThanDisappearing() {
-        XCTAssertEqual(
-            CodePage.encode("Серна", codePage: 1252, lossy: true),
-            Array(repeating: 0x3F, count: 5)
-        )
-        XCTAssertNil(CodePage.encode("Серна", codePage: 1252, lossy: false))
-    }
-
-    // MARK: Reading an extract
-
     private func scan(
         nodes: [(id: Int64, lat: Double, lon: Double, tags: [(String, String)])],
         ways: [(id: Int64, refs: [Int64], tags: [(String, String)])] = [],
         relations: [PBFRelation] = [],
         exclude: [String] = [],
         prefer: String = "ru"
-    ) throws -> [MakeGPI.Point] {
+    ) throws -> [DescribedPlace] {
         let url = directory.appendingPathComponent("in.osm.pbf")
         let writer = try PBFWriter(to: url)
         writer.header()
@@ -132,17 +50,20 @@ final class MakeGPITests: XCTestCase {
         if !relations.isEmpty { writer.relations(relations) }
         try writer.finish()
 
-        var found = MakeGPI.Scan(prefer: prefer, exclude: MakeGPI.parse(exclude))
-        var ranges: [ClosedRange<Int64>?] = []
-        try PBFReader(url: url).readInOrder(make: {
-            MakeGPI.Scan(prefer: prefer, exclude: MakeGPI.parse(exclude))
-        }) { part in
-            ranges.append(part.wayIDs)
-            found.take(part)
+        let rules = PlaceRules(
+            language: prefer,
+            nameOrder: ["name:" + prefer, "name"],
+            codePage: CodePage.utf8,
+            hidden: HiddenTags(exclude)
+        )
+        var found = GPIScan(rules: rules)
+        var blocks = WayBlocks()
+        try PBFReader(url: url).readNumbered(make: { GPIScan(rules: rules) }) { part, blob in
+            blocks.add(part.wayIDs, of: blob)
+            found.absorb(part)
             part.clear()
         }
-        try found.addMultipolygons(urls: [url], blobWays: [ranges], shouldStop: { false })
-        return try found.resolve(urls: [url], shouldStop: { false })
+        return try PlaceFinder(scan: found, urls: [url], wayBlocks: [blocks], shouldStop: { false }).places()
     }
 
     func testTwoOverlappingExtractsWriteABorderPointOnce() throws {
@@ -169,10 +90,68 @@ final class MakeGPITests: XCTestCase {
             try writer.finish()
             urls.append(url)
         }
-        var gpi = MakeGPI(sources: urls, destination: directory.appendingPathComponent("out.gpi"))
-        gpi.codepage = "cp1251"
+        let gpi = MakeGPI(sources: urls, destination: directory.appendingPathComponent("out.gpi"))
         let report = try gpi.run()
         XCTAssertEqual(report.written, 3, "the shared point once, the two others each")
+        XCTAssertEqual(report.fromNodes, 3)
+    }
+
+    /// 2 extracts of different days have a node and a way in 2 versions.
+    func testAnObjectOfTwoExtractsIsWrittenOnce() throws {
+        let view = [("tourism", "viewpoint"), ("name", "Rock"), ("description", "A view of the bay")]
+        var urls: [URL] = []
+        for (name, shift) in [("a", 0.0), ("b", 0.00001)] {
+            let url = directory.appendingPathComponent("\(name).osm.pbf")
+            let writer = try PBFWriter(to: url)
+            writer.header()
+            writer.nodes(
+                [PBFNode(id: 1, lat: 44.5 + shift, lon: 33.5, tags: view)]
+                    + [(0.0, 0.0), (0, 0.1), (0.1, 0.1)].enumerated().map {
+                        PBFNode(id: Int64($0) + 2, lat: 45 + shift + $1.0, lon: 33 + $1.1, tags: [])
+                    }
+            )
+            // An id of a way is no id of a node.
+            writer.ways([PBFWay(id: 1, refs: [2, 3, 4, 2], tags: view + [("ref", name)])])
+            try writer.finish()
+            urls.append(url)
+        }
+        let out = directory.appendingPathComponent("out.gpi")
+        let report = try MakeGPI(sources: urls, destination: out).run()
+        XCTAssertEqual(report.fromNodes, 1)
+        XCTAssertEqual(report.fromAreas, 1)
+    }
+
+    /// As on the map.
+    func testOfAnObjectRepeatedInAFileTheLastCopyIsWritten() throws {
+        func tags(_ name: String) -> [(String, String)] {
+            [("tourism", "viewpoint"), ("name", name), ("description", "A view of the bay")]
+        }
+        let url = directory.appendingPathComponent("twice.osm.pbf"), writer = try PBFWriter(to: url)
+        writer.header()
+        writer.nodes(
+            ["Old node", "New node"].map { PBFNode(id: 1, lat: 44.5, lon: 33.5, tags: tags($0)) }
+                + [(0.0, 0.0), (0, 0.1), (0.1, 0.1)].enumerated().map {
+                    PBFNode(id: Int64($0) + 2, lat: 45 + $1.0, lon: 33 + $1.1, tags: [])
+                }
+        )
+        writer.ways(["Old area", "New area"].map { PBFWay(id: 1, refs: [2, 3, 4, 2], tags: tags($0)) })
+        writer.relations(
+            ["Old relation", "New relation"].map {
+                PBFRelation(
+                    id: 1,
+                    members: [.init(kind: 1, ref: 1, role: "outer")],
+                    tags: [("type", "multipolygon")] + tags($0)
+                )
+            }
+        )
+        try writer.finish()
+        let out = directory.appendingPathComponent("twice.gpi")
+        XCTAssertEqual(try MakeGPI(sources: [url], destination: out).run().written, 3)
+        let bytes = try Data(contentsOf: out)
+        for kind in ["node", "area", "relation"] {
+            XCTAssertNotNil(bytes.range(of: Data("New \(kind)".utf8)), kind)
+            XCTAssertNil(bytes.range(of: Data("Old \(kind)".utf8)), kind)
+        }
     }
 
     func testADescribedNodeBecomesAPoint() throws {
@@ -186,7 +165,7 @@ final class MakeGPITests: XCTestCase {
             )
         ])
         XCTAssertEqual(points.count, 1)
-        XCTAssertEqual(points[0].name, "Родник")
+        XCTAssertEqual(points[0].text.name, "Родник")
         XCTAssertEqual(points[0].lat, 44.5, accuracy: 1e-6)
     }
 
@@ -215,7 +194,7 @@ final class MakeGPITests: XCTestCase {
                 ]
             )
         ])
-        XCTAssertEqual(points.first?.description, "Широкий вид на долину")
+        XCTAssertEqual(points.first?.text.description, "Широкий вид на долину")
     }
 
     func testAnExcludedObjectIsLeftOut() throws {
@@ -251,15 +230,6 @@ final class MakeGPITests: XCTestCase {
         XCTAssertTrue(points.isEmpty)
     }
 
-    /// The centre of its box is in the bay.
-    func testACrescentIsCarriedInsideItself() {
-        let crescent: [(lat: Double, lon: Double)] = [
-            (0, 0), (0, 10), (10, 10), (10, 0), (8, 0), (8, 8), (2, 8), (2, 0), (0, 0)
-        ]
-        let inside = MakeGPI.pointInside(crescent)!
-        XCTAssertFalse(inside.lat > 2 && inside.lat < 8 && inside.lon < 8, "\(inside) is in the bay")
-    }
-
     func testAMultipolygonWhoseRingIsInPiecesIsCarried() throws {
         let points = try scan(
             nodes: [
@@ -278,7 +248,7 @@ final class MakeGPITests: XCTestCase {
                 )
             ]
         )
-        XCTAssertEqual(points.map(\.name), ["Музей"])
+        XCTAssertEqual(points.map(\.text.name), ["Музей"])
         XCTAssertEqual(points[0].lat, 44.01, accuracy: 1e-6)
     }
 
@@ -300,7 +270,7 @@ final class MakeGPITests: XCTestCase {
                 )
             ]
         )
-        XCTAssertEqual(points.map(\.name), ["Музей"])
+        XCTAssertEqual(points.map(\.text.name), ["Музей"])
         XCTAssertEqual(points[0].lat, 44.01, accuracy: 1e-6)
     }
 
@@ -352,19 +322,13 @@ final class MakeGPITests: XCTestCase {
         XCTAssertFalse(point.lat > 44.01 && point.lat < 44.02 && point.lon > 33.01 && point.lon < 33.02, "\(point)")
     }
 
-    /// The hide list has plurals.
-    func testAnUnnamedPointIsNamedInTheSingular() {
-        XCTAssertEqual(MakeGPI.russianName(key: "man_made", value: "lighthouse"), "Маяк")
-        XCTAssertEqual(MakeGPI.russianName(key: "leisure", value: "slipway"), "Спуск для лодок")
-    }
-
     func testTheNameIsTakenInTheMapsLanguage() throws {
         let tags: [(String, String)] = [
             ("tourism", "viewpoint"), ("name", "Вид"), ("name:en", "View"),
             ("description", "Широкий вид на долину")
         ]
-        XCTAssertEqual(try scan(nodes: [(1, 44.5, 33.5, tags)], prefer: "en").first?.name, "View")
-        XCTAssertEqual(try scan(nodes: [(1, 44.5, 33.5, tags)], prefer: "ru").first?.name, "Вид")
+        XCTAssertEqual(try scan(nodes: [(1, 44.5, 33.5, tags)], prefer: "en").first?.text.name, "View")
+        XCTAssertEqual(try scan(nodes: [(1, 44.5, 33.5, tags)], prefer: "ru").first?.text.name, "Вид")
     }
 
     func testAnAreaIsCarriedAtTheCentreOfItsBox() throws {
@@ -399,15 +363,15 @@ final class MakeGPITests: XCTestCase {
             )
         ])
         // The label of the map.
-        XCTAssertEqual(points.first?.name, "Колодец")
+        XCTAssertEqual(points.first?.text.name, "Колодец")
         // Kinds without a label on the map.
-        XCTAssertEqual(MakeGPI.russianName(key: "natural", value: "spring"), "Родник")
-        XCTAssertEqual(MakeGPI.russianName(key: "natural", value: "tree"), "Дерево")
+        XCTAssertEqual(KindNames.russian(key: "natural", value: "spring"), "Родник")
+        XCTAssertEqual(KindNames.russian(key: "natural", value: "tree"), "Дерево")
         let english = try scan(
             nodes: [(1, 44.5, 33.5, [("man_made", "water_well"), ("description", "Старый колодец, вода солоноватая")])],
             prefer: "en"
         )
-        XCTAssertEqual(english.first?.name, "water well")
+        XCTAssertEqual(english.first?.text.name, "water well")
     }
 
     func testManyDescribedObjectsAcrossManyBlocks() throws {
@@ -450,7 +414,7 @@ final class MakeGPITests: XCTestCase {
         XCTAssertThrowsError(
             try MakeGPI(sources: [source], destination: directory.appendingPathComponent("x.gpi")).run()
         ) {
-            guard case .nothingToWrite = $0 as? MakeGPI.Trouble else { return XCTFail("\($0)") }
+            guard case .nothingToWrite = $0 as? GPITrouble else { return XCTFail("\($0)") }
         }
     }
 
@@ -477,64 +441,25 @@ final class MakeGPITests: XCTestCase {
             XCTAssertThrowsError(
                 try MakeGPI(sources: [source], destination: directory.appendingPathComponent("x.gpi")).run()
             ) {
-                guard case .nothingToWrite = $0 as? MakeGPI.Trouble else { return XCTFail("\($0)") }
+                guard case .nothingToWrite = $0 as? GPITrouble else { return XCTFail("\($0)") }
             }
         }
     }
 
     func testAnUnknownCodePageIsRefusedBeforeAnythingIsRead() {
         var gpi = MakeGPI(
-            source: URL(fileURLWithPath: "/nonexistent/extract.osm.pbf"),
+            sources: [URL(fileURLWithPath: "/nonexistent/extract.osm.pbf")],
             destination: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("never.gpi")
         )
-        gpi.codepage = "cp866"
+        gpi.codePage = 866
         XCTAssertThrowsError(try gpi.run()) { error in
-            guard case MakeGPI.Trouble.unknownCodePage("cp866") = error else {
+            guard case GPITrouble.unknownCodePage("cp866") = error else {
                 return XCTFail("\(error)")
             }
         }
     }
 
-    /// A U 20 m wide, far from 0. The centre of its box is in the yard.
-    func testASmallHouseFarFromZeroIsCarriedInsideItself() throws {
-        let metre = 1 / 111_320.0
-        let shape: [(Double, Double)] = [(0, 0), (0, 20), (20, 20), (20, 15), (5, 15), (5, 5), (20, 5), (20, 0), (0, 0)]
-        for at in 0..<50 {
-            let origin = (lat: 60 + Double(at) * 0.0137, lon: 100 + Double(at) * 0.0171)
-            let ring = shape.map { (lat: origin.lat + $0.0 * metre, lon: origin.lon + $0.1 * metre) }
-            let point = try XCTUnwrap(MakeGPI.pointInside(ring))
-            let north = (point.lat - origin.lat) / metre, east = (point.lon - origin.lon) / metre
-            XCTAssertTrue((0...20).contains(north) && (0...20).contains(east), "\(north) \(east)")
-            XCTAssertFalse(north > 5 && east > 5 && east < 15, "in the yard: \(north) \(east)")
-        }
-    }
-
-    /// The hole is of another outer ring, so there is no ground between its sides and this one.
-    func testAHoleOutsideTheRingIsNoGround() throws {
-        let c: [(lat: Double, lon: Double)] = [
-            (0, 0), (0, 10), (2, 10), (2, 1), (8, 1), (8, 10), (10, 10), (10, 0), (0, 0)
-        ]
-        let hole: [(lat: Double, lon: Double)] = [(3, 13), (3, 18), (7, 18), (7, 13), (3, 13)]
-        let point = try XCTUnwrap(MakeGPI.pointInside(c, holes: [hole]))
-        XCTAssertTrue((0...1).contains(point.lon), "\(point)")
-        let own: [(lat: Double, lon: Double)] = [(1, 1), (1, 9), (9, 9), (9, 1), (1, 1)]
-        let square: [(lat: Double, lon: Double)] = [(0, 0), (0, 10), (10, 10), (10, 0), (0, 0)]
-        let edge = try XCTUnwrap(MakeGPI.pointInside(square, holes: [own]))
-        XCTAssertTrue(edge.lon < 1 || edge.lon > 9, "\(edge)")
-    }
-
-    /// Open rings lack a node in the extract. The widest stretch is the second one.
-    func testAnOpenRingHasItsPointInside() throws {
-        let triangle = try XCTUnwrap(MakeGPI.pointInside([(0, 0), (0, 9), (9, 0)]))
-        XCTAssertEqual(triangle.lat, 3, accuracy: 1e-9)
-        XCTAssertEqual(triangle.lon, 3, accuracy: 1e-9)
-        let u: [(lat: Double, lon: Double)] = [(0, 0), (0, 20), (10, 20), (10, 14), (2, 14), (2, 2), (10, 2), (10, 0)]
-        let point = try XCTUnwrap(MakeGPI.pointInside(u))
-        XCTAssertTrue((14...20).contains(point.lon), "\(point)")
-    }
-
-    /// Asked at the start and for the blocks of each of the 3 passes, after the first one and before
-    /// the write.
+    /// In the scan, the ways of multipolygons, the places, and before the write.
     func testAStopInAnyPassWritesNothing() throws {
         let source = directory.appendingPathComponent("stop.osm.pbf"),
             out = directory.appendingPathComponent("stop.gpi")
@@ -544,7 +469,7 @@ final class MakeGPITests: XCTestCase {
         let tags = [("type", "multipolygon"), ("tourism", "museum"), ("name", "A"), ("description", "B c d e f")]
         writer.relations([PBFRelation(id: 8, members: [.init(kind: 1, ref: 9, role: "outer")], tags: tags)])
         try writer.finish()
-        var made = MakeGPI(source: source, destination: out)
+        var made = MakeGPI(sources: [source], destination: out)
         var asked = 0
         made.shouldStop = {
             asked += 1; return false
@@ -560,8 +485,7 @@ final class MakeGPITests: XCTestCase {
             XCTAssertThrowsError(try made.run(), "\(last)") { XCTAssertTrue($0 is CancellationError) }
             XCTAssertFalse(FileTools.exists(out))
         }
-        let blocks = 3, between = 1, write = 1, start = 1
-        let first = blocks + between, polygons = start + 1, places = start + 1
-        XCTAssertGreaterThanOrEqual(questions, first + polygons + places + write)
+        // The scan 4, the ways and the places 2 each, and the write.
+        XCTAssertGreaterThanOrEqual(questions, 9)
     }
 }

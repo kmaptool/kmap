@@ -7,11 +7,18 @@ enum TypeRuleReader {
         return table
     }
 
-    /// Follows includes.
+    /// Those of the file alone, in order.
+    static func rules(in text: String) -> [TypeRule] {
+        var table: [Int: [TypeRule]] = [:]
+        collect(text: text, into: &table, includeRoot: nil, depth: 0)
+        return table.values.joined().sorted { $0.line < $1.line }
+    }
+
+    /// - Parameter includeRoot: nil where includes are not followed.
     private static func collect(
         text: String,
         into table: inout [Int: [TypeRule]],
-        includeRoot: URL,
+        includeRoot: URL?,
         depth: Int
     ) {
         // `<finalize>` emits no types of its own.
@@ -26,7 +33,7 @@ enum TypeRuleReader {
             if line.isEmpty || line.hasPrefix("#") { continue }
 
             if line.hasPrefix("include ") {
-                guard depth < 4 else { continue }
+                guard let includeRoot, depth < 4 else { continue }
                 followInclude(line, root: includeRoot, into: &table, depth: depth)
                 continue
             }
@@ -61,7 +68,7 @@ enum TypeRuleReader {
                 let first = min(ruleStart ?? index, index)
                 let raw = lines[first...index].joined(separator: "\n")
                 table[bracket.code, default: []].append(
-                    TypeRule(condition: condition, tail: bracket.tail, raw: raw)
+                    TypeRule(condition: condition, tail: bracket.tail, raw: raw, line: first)
                 )
             }
             pendingCondition = ""

@@ -8,8 +8,8 @@ final class TileWriter {
     private(set) var nodeCount = 0
 
     private let writer: PBFWriter
-    /// Nodes across the seam are continued past it.
-    private let seamCentre: Double?
+    /// Degrees of longitude. A way across 180 deg goes on past it, whichever tile has it.
+    private let centre: Double
     /// A split adds runs or single elements, never both.
     private var nodeRuns = RunBatch<NodeRun>(limit: nodesPerBatch)
     private var wayRuns = RunBatch<WayRun>(limit: waysPerBatch)
@@ -19,7 +19,7 @@ final class TileWriter {
 
     init(url: URL, area: TileArea) throws {
         self.url = url
-        seamCentre = area.meetsTheSeam ? MapUnits.degrees(area.centre.lon) : nil
+        centre = MapUnits.degrees(area.centre.lon)
         writer = try PBFWriter(to: url)
         writer.header(
             bbox: BBox(
@@ -38,7 +38,7 @@ final class TileWriter {
     func add(_ node: PBFNode) {
         assert(nodeRuns.isEmpty, "a split adds single nodes or runs, never both")
         var node = node
-        if let seamCentre { node.lon = MapUnits.nearSide(node.lon, of: seamCentre) }
+        node.lon = MapUnits.nearSide(node.lon, of: centre)
         nodes.append(node)
         nodeCount += 1
         if nodes.count >= Self.nodesPerBatch { flushNodes() }
@@ -47,9 +47,11 @@ final class TileWriter {
     func add(nodes run: NodeRun) {
         assert(nodes.isEmpty, "a split adds single nodes or runs, never both")
         var run = run
-        if let seamCentre {
+        let centre = centre
+        // Most runs have none on the far side.
+        if run.rows.contains(where: { MapUnits.nearSide($0.lon, of: centre) != $0.lon }) {
             run.rows = run.rows.map {
-                NodeRow(id: $0.id, lat: $0.lat, lon: MapUnits.nearSide($0.lon, of: seamCentre), tagEnd: $0.tagEnd)
+                NodeRow(id: $0.id, lat: $0.lat, lon: MapUnits.nearSide($0.lon, of: centre), tagEnd: $0.tagEnd)
             }
         }
         nodeCount += run.count

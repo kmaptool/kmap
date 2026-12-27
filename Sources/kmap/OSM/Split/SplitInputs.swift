@@ -2,7 +2,7 @@ import Foundation
 
 struct SplitInputs {
     let urls: [URL]
-    /// The readers' threads do not see a task's cancellation.
+    /// A task's cancellation is not seen on the threads of the readers.
     private let shouldStop: () -> Bool
     private let course: ProgressCourse<Int>
 
@@ -14,6 +14,9 @@ struct SplitInputs {
 
     var count: Int { urls.count }
     var indices: Range<Int> { urls.indices }
+    /// Which copy of a repeated object counts. With several inputs it is the first, the only 1 written.
+    /// With 1 it is the last, as mkgmap takes it.
+    var lastStands: Bool { urls.count == 1 }
 
     func reader(_ index: Int, reporting report: ProgressReport = .silent) -> PBFReader {
         var reader = PBFReader(url: urls[index], shouldStop: shouldStop)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Says in the label that a spring is undrinkable, to be boiled or drying up.
+/// Adds to the label of a spring that it is undrinkable, to be boiled or drying up.
 struct SpringPass: RulePass {
     let words: StyleWords
 
@@ -31,6 +31,8 @@ struct SpringPass: RulePass {
             natural=spring & seasonal=yes & \(JavaPattern.nameSaying(words("spring.seasonal-stem"))) { name '${name}' } [0x6515 resolution 24]
             natural=spring & seasonal=yes \
             { name '${name|def:\(spring)} (\(seasonal))' } [0x6515 resolution 24]
+            # Tagged `amenity=drinking_water` too.
+            natural=spring & kmap:drinking=yes & name!=* { name '\(words("spring.drinking"))' }
             """
         // First match wins, so ahead of the stock rule.
         switch try files.insert(

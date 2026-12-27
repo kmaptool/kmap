@@ -10,9 +10,22 @@ final class TileClaimsTests: XCTestCase {
         claims.claim(4)
         claims.claim(4)
         XCTAssertEqual(claims.onlyTile, 4)
-        claims.leavesTheMap = true
+        XCTAssertFalse(claims.leavesTheMap)
+        claims.leave(on: .north)
+        XCTAssertTrue(claims.leavesTheMap)
+        XCTAssertEqual(claims.sides, [], "a tile has some of it")
         XCTAssertNil(claims.onlyTile)
         XCTAssertEqual(claims.tiles, [4])
+    }
+
+    func testAWayBeyondTheMapIsOnTheSidesOfAllItsNodes() {
+        var claims = TileClaims()
+        claims.leave(on: [.north, .east])
+        XCTAssertEqual(claims.sides, [.north, .east])
+        claims.leave(on: .north)
+        XCTAssertEqual(claims.sides, .north)
+        claims.leave(on: .west)
+        XCTAssertEqual(claims.sides, [])
     }
 
     func testMoreTilesThanTheListHoldsAreAllKept() {

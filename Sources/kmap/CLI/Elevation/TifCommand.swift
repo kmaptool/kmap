@@ -18,8 +18,9 @@ struct TifCommand: CLICommand {
             let started = Date()
             let tiff = try GeoTIFF(contentsOf: source)
             CLILog.line("\(tiff.width)×\(tiff.height)")
-            CLILog.line(String(format: "sample (0,0) at %.9f, %.9f", tiff.originLon, tiff.originLat))
-            CLILog.line(String(format: "step %.12f lon, %.12f lat", tiff.stepLon, tiff.stepLat))
+            let place = tiff.placement
+            CLILog.line(String(format: "sample (0,0) at %.9f, %.9f", place.originLon, place.originLat))
+            CLILog.line(String(format: "step %.12f lon, %.12f lat", place.stepLon, place.stepLat))
             if let dump {
                 let written = try dumpSamples(of: tiff, to: dump)
                 CLILog.line("wrote \(written) bytes")
@@ -28,10 +29,10 @@ struct TifCommand: CLICommand {
             CLILog.line(String(format: "read in %.1f s", seconds))
             CLIOutput.result([
                 "width": .int(tiff.width), "height": .int(tiff.height),
-                "originLon": .double(tiff.originLon),
-                "originLat": .double(tiff.originLat),
-                "stepLon": .double(tiff.stepLon),
-                "stepLat": .double(tiff.stepLat),
+                "originLon": .double(tiff.placement.originLon),
+                "originLat": .double(tiff.placement.originLat),
+                "stepLon": .double(tiff.placement.stepLon),
+                "stepLat": .double(tiff.placement.stepLat),
                 "seconds": .double(seconds)
             ])
             return 0
@@ -53,18 +54,16 @@ struct TifCommand: CLICommand {
             return samples.count
         }
         let file = FileTools.resolvingLinks(url)
-        // In place: a device or a pipe, which cannot be emptied first, and a file in a folder that takes
-        // no other, as `/dev/stdout` sent to a file.
+        // In place: a device or a pipe, which cannot be emptied first, and a file in a folder that
+        // takes no other, as `/dev/stdout` sent to a file.
         if FileTools.type(of: file) != .typeRegular {
             let handle = try FileHandle(forWritingTo: file)
-            defer { try? handle.close() }
             try handle.write(contentsOf: samples)
+            try handle.close()
         } else if FileManager.default.isWritableFile(atPath: file.deletingLastPathComponent().path) {
             try FileTools.write(samples, to: file)
         } else {
-            let handle = try FileTools.openForWriting(file, appending: false)
-            defer { try? handle.close() }
-            try handle.write(contentsOf: samples)
+            try FileTools.fill(file, with: samples)
         }
         return samples.count
     }

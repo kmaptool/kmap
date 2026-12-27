@@ -7,6 +7,7 @@ struct WidenedNumber {
         WidenedNumber(kind: .polygon, now: 0x0d, was: 0x0c),  // a quarry, else industrial ground
         WidenedNumber(kind: .polygon, now: 0x1b, was: 0x4e),  // a vineyard, else orchard
         WidenedNumber(kind: .polygon, now: 0x1e, was: 0x4f),  // heath, else scrub
+        WidenedNumber(kind: .polygon, now: 0x2a, was: 0x55),  // grass and a meadow, else grassland
         WidenedNumber(kind: .polygon, now: 0x1f, was: nil),  // a mountain plateau
         WidenedNumber(kind: .polygon, now: 0x5b, was: nil),  // the floor under scrub
         WidenedNumber(kind: .polygon, now: 0x28, was: nil),  // a salt pond
@@ -37,8 +38,7 @@ struct WidenedNumber {
         WidenedNumber(kind: .point, now: 0x0d00, was: 0x0b00),  // a hamlet, else locality
         WidenedNumber(kind: .point, now: 0x6608, was: 0x6411),  // a tower, else mast
         WidenedNumber(kind: .point, now: 0x6609, was: 0x6411),  // a mast, else pylon
-        WidenedNumber(kind: .point, now: 0x2c10, was: 0x2c02),  // a ruin, a dig, a bunker, else museum
-        WidenedNumber(kind: .point, now: 0x660a, was: nil)  // the ends of a via ferrata
+        WidenedNumber(kind: .point, now: 0x2c10, was: 0x2c02)  // a ruin, a dig, a bunker, else museum
     ]
 
     let kind: MapElementKind

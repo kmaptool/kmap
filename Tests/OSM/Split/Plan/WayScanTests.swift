@@ -24,9 +24,9 @@ final class WayScanTests: SplitTestCase {
     private func tiles(_ scan: WayScan) -> [Int64: Set<UInt16>] {
         Dictionary(
             uniqueKeysWithValues: scan.ways.map { way in
-                switch way.target {
-                case .one(let tile): (way.id, [tile])
-                case .span(let span): (way.id, scan.spans[Int(span)])
+                switch way.extent {
+                case .one(let tile), .near(let tile): (way.id, [tile])
+                case .span(let span): (way.id, scan.spans[Int(span)].tiles)
                 }
             }
         )
@@ -38,7 +38,7 @@ final class WayScanTests: SplitTestCase {
             .init(id: 12, refs: [9], tags: [])
         ])
         XCTAssertEqual(tiles(scan), [10: [0], 11: [0, 1], 12: []], "a way with no node held is nowhere")
-        XCTAssertEqual(scan.ways.first?.target, .one(0))
+        XCTAssertEqual(scan.ways.first?.extent, .one(0))
     }
 
     func testOnlyWhatIsDrawnAndNotRoutedReachesTheBand() throws {
@@ -48,10 +48,51 @@ final class WayScanTests: SplitTestCase {
             .init(id: 13, refs: [3, 4], tags: [("contour", "other")])
         ])
         XCTAssertEqual(tiles(scan), [10: [1], 11: [0, 1], 12: [0, 1], 13: [1]])
+        XCTAssertEqual(scan.ways.first?.extent, .near(1))
     }
 
     func testAWayLeavingTheMapIsWrittenWhole() throws {
-        XCTAssertEqual(try scanned([.init(id: 10, refs: [1, 5], tags: [])]).ways.first?.target, .span(0))
+        XCTAssertEqual(try scanned([.init(id: 10, refs: [1, 5], tags: [])]).ways.first?.extent, .span(0))
+    }
+
+    func testASegmentInNo1TileIsAJump() throws {
+        let scan = try scanned([
+            .init(id: 10, refs: [1, 2, 3, 4], tags: []), .init(id: 11, refs: [1, 9, 3], tags: []),
+            .init(id: 12, refs: [5, 5], tags: [])
+        ])
+        XCTAssertEqual(scan.spans.map { $0.jumps.map { [$0.from, $0.to] } }, [[[2, 3]], [[1, 3]], []])
+        XCTAssertEqual(scan.spans.map(\.leavesTheMap), [false, false, true])
+    }
+
+    func testAWayBeyondTheMapIsNowhereUnlessItMayCrossIt() throws {
+        let nodes = NodeAreas(expecting: 8)
+        let sides: [MapSides] = [[.north, .west], .north, [.north, .east], .east, [.south, .east], [.south, .west]]
+        nodes.table.append(ids: Array(1...6), values: sides.map(AreaNames.outside))
+        nodes.table.seal()
+        let url = path("beyond.osm.pbf"), writer = try PBFWriter(to: url)
+        writer.header()
+        writer.ways([
+            .init(id: 10, refs: [1, 2, 3, 1], tags: []), .init(id: 11, refs: [1, 2, 3, 4, 5, 6, 1], tags: []),
+            .init(id: 12, refs: [1, 2, 3, 4], tags: []), .init(id: 13, refs: [2, 4], tags: []),
+            .init(id: 14, refs: [9], tags: [])
+        ])
+        try writer.finish()
+        var scan = WayScan(nodes: nodes)
+        try PBFReader(url: url).read(into: &scan)
+        XCTAssertEqual(scan.spans.map(\.sides), [.north, [], [], [], .all])
+        XCTAssertEqual(scan.spans.map(\.isNowhere), [true, false, true, false, true])
+        XCTAssertEqual(scan.spans.map(\.isWideRing), [false, true, false, false, false])
+        XCTAssertEqual(scan.spans.map(\.jumps.count), [0, 0, 0, 1, 0], "round a corner of the map")
+    }
+
+    func testARingIsWideUnless1BandHoldsIt() throws {
+        let scan = try scanned([
+            .init(id: 10, refs: [3, 4, 3, 3], tags: []), .init(id: 11, refs: [1, 3, 4, 1], tags: []),
+            .init(id: 12, refs: [1, 4, 2, 1], tags: []),
+            .init(id: 13, refs: [1, 3, 4, 1], tags: [("contour", "elevation")])
+        ])
+        XCTAssertEqual(scan.spans.map(\.isWideRing), [false, true, false, false])
+        XCTAssertEqual(scan.spans.map(\.isShape), [true, true, true, true])
     }
 
     func testARelationKnowsTheTilesOfItsNodesAndWhatItMisses() throws {

@@ -48,7 +48,7 @@ extension BuildRecipe {
         contourInterval = choices.contourInterval
         demLayer = choices.demLayer
         fixSummits = choices.fixSummits
-        demSources = CopernicusDEM.canonicalSourceList(choices.demSources)
+        demSources = DEMSourceList(choices.demSources).text
         levels = choices.levels
         zoomPlan = choices.zoomPlan(among: plans)
         nameTagList =
@@ -79,7 +79,7 @@ extension BuildRecipe {
         mine.styleID = askedStyleID
         var theirs = choices
         if theirs.codePage == 0 { theirs.codePage = regionCodePage }
-        theirs.demSources = CopernicusDEM.canonicalSourceList(theirs.demSources)
+        theirs.demSources = DEMSourceList(theirs.demSources).text
         return mine == theirs
     }
 }

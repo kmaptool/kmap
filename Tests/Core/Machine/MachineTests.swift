@@ -17,8 +17,8 @@ final class MachineTests: XCTestCase {
     }
 
     func testReadersAreCappedButWorkersOnlyStepBack() {
-        // Readers are limited by the speed of the file; workers leave room for the reader and
-        // the writer.
+        // Readers are limited by the speed of the file. Workers leave room for the reader and the
+        // writer.
         XCTAssertLessThanOrEqual(Machine.readers, 16)
         XCTAssertLessThanOrEqual(Machine.readers, Machine.cores)
         XCTAssertLessThanOrEqual(Machine.workers, Machine.cores)
@@ -37,5 +37,8 @@ final class MachineTests: XCTestCase {
         Machine.told(6)
         XCTAssertEqual(Machine.memoryGB, 6)
         XCTAssertEqual(Machine.lanes(10, holdingEach: 0.7), 4)
+        XCTAssertEqual(Machine.bytesForLanes, 3 << 30)
+        Machine.told(.max)
+        XCTAssertEqual(Machine.bytesForLanes, .max)
     }
 }

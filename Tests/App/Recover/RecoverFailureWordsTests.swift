@@ -21,6 +21,10 @@ final class RecoverFailureWordsTests: XCTestCase {
             RecoverFailureWords.of(RecoveryTrouble.noTiles),
             t("the file holds no map tiles — is it a Garmin .img?")
         )
+        XCTAssertEqual(
+            RecoverFailureWords.of(RecoveryTrouble.noElements),
+            t("no map objects within the downloaded regions: the map file may be damaged")
+        )
         let map = URL(fileURLWithPath: "/nowhere/map.img")
         XCTAssertEqual(RecoverFailureWords.of(RecoveryTrouble.noSuchMap(map)), t("no such map: %@", Paths.display(map)))
     }

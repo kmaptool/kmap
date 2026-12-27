@@ -269,13 +269,116 @@ final class MeaningChoiceTests: DeriveTestCase {
     func testAHandfulAtACoarseZoomIsNotAStroke() {
         var seed: Int64 = 0
         var trunk = forCode(.line, 0x02, seed: &seed, [(["highway": "trunk"], 50)])
-        for id in trunk.sources.keys { trunk.sourceZoom[id] = 24 }
+        for id in trunk.sources.keys { trunk.sightings[id] = SourceSighting(resolution: 24) }
         trunk.resolutions = [24: 50]
         var brushed = forCode(.line, 0x0f, seed: &seed, [(["highway": "trunk"], 4)])
-        for id in brushed.sources.keys { brushed.sourceZoom[id] = 20 }
+        for id in brushed.sources.keys { brushed.sightings[id] = SourceSighting(resolution: 20) }
         brushed.resolutions = [20: 4]
         let report = derive(["L2": trunk, "Lf": brushed])
         XCTAssertFalse(report.sheet.contains("0x0f"), report.sheet)
+    }
+
+    /// Few ways are recognized zoomed out.
+    func testAFewOfAllMakeAStrokeOfOtherZooms() {
+        var seed: Int64 = 0
+        var codes: [String: CodeEvidence] = [:]
+        for (key, code, count, zoom) in [("L2", 0x02, 600, 24), ("Lf", 0x0f, 21, 20)] {
+            var seen = forCode(.line, code, seed: &seed, [(["highway": "trunk"], count)])
+            for id in seen.sources.keys { seen.sightings[id] = SourceSighting(resolution: zoom) }
+            seen.resolutions = [zoom: count]
+            codes[key] = seen
+        }
+        let levels = MapLevels(closest: ZoomSet([24]), others: ZoomSet([22, 20]))
+        var report = RecoveryReport()
+        XCTAssertNoThrow(
+            try StyleDerivation(evidence: Evidence(codes: codes, levels: levels), rules: rules).derive(into: &report)
+        )
+        XCTAssertTrue(report.sheet.contains("0x0f"), report.sheet)
+    }
+
+    /// - Parameter seen: by code, the tag, the count and the zoom of its objects.
+    private func sheet(_ seen: [(code: Int, tag: String, count: Int, zoom: Int)]) throws -> String {
+        var seed: Int64 = 0
+        var codes: [String: CodeEvidence] = [:]
+        for one in seen {
+            let key = Evidence.key(.line, one.code)
+            var code = forCode(.line, one.code, seed: &seed, [(["highway": one.tag], one.count)])
+            for id in code.sources.keys { code.sightings[id] = SourceSighting(resolution: one.zoom) }
+            if let held = codes[key] {
+                code.sources.merge(held.sources) { $1 }
+                code.sightings.merge(held.sightings) { $1 }
+                code.elements += held.elements
+                code.resolutions = held.resolutions
+            }
+            code.resolutions[one.zoom, default: 0] += one.count
+            codes[key] = code
+        }
+        let levels = MapLevels(closest: ZoomSet([24]), others: ZoomSet([22, 20]))
+        var report = RecoveryReport()
+        try StyleDerivation(evidence: Evidence(codes: codes, levels: levels), rules: rules).derive(into: &report)
+        return report.sheet
+    }
+
+    /// 1 number: housing close up, main roads further out.
+    func testAMeaningIsJudgedAtItsOwnZooms() throws {
+        let sheet = try sheet([
+            (0x10f00, "residential", 500, 24), (0x10f00, "trunk", 15, 20), (0x10e01, "trunk", 600, 24)
+        ])
+        XCTAssertTrue(sheet.contains("+ highway=trunk [0x10f00 "), sheet)
+    }
+
+    /// The same number close up for a few.
+    func testAStrokeOfAZoomWithoutTheOtherIsNoStray() throws {
+        for (count, isStroke) in [(15, true), (11, false)] {
+            let sheet = try sheet([
+                (0x10f00, "trunk", 5, 24), (0x10f00, "trunk", count, 20), (0x10e01, "trunk", 600, 24)
+            ])
+            XCTAssertEqual(sheet.contains("+ highway=trunk [0x10f00 resolution 20-"), isStroke, sheet)
+        }
+        let others = try sheet([
+            (0x10f00, "trunk", 5, 24), (0x10f00, "trunk", 15, 20), (0x10f00, "residential", 90, 20),
+            (0x10e01, "trunk", 600, 24)
+        ])
+        XCTAssertFalse(others.contains("+ highway=trunk [0x10f00 "), "the number is for other roads there")
+    }
+
+    func testAStrokeOfTheZoomsOfTheOthersIsAStray() throws {
+        let sheet = try sheet([
+            (0x10f00, "trunk", 15, 20), (0x10e01, "trunk", 600, 20), (0x10e01, "residential", 500, 24)
+        ])
+        XCTAssertTrue(sheet.contains("+ highway=trunk [0x10e01 "), sheet)
+        XCTAssertFalse(sheet.contains("+ highway=trunk [0x10f00 "), sheet)
+    }
+
+    /// Garages have no rule of ours, and share the number of the houses.
+    func testAKindWithoutARuleIsDrawnByTheNumberThatDrawsMostOfIt() throws {
+        for (garages, built, there, isRule) in [
+            (20, 0, GroundCount.of(30), true), (20, 0, .of(50), false), (5, 0, .of(5), false), (20, 10, .of(18), true),
+            (20, 15, .of(9), false), (20, 0, .of(3, absent: 90), false),
+            (20, 0, .of(30, absent: 9), true), (20, 0, .of(30, absent: 10), false)
+        ] {
+            var seed: Int64 = 0
+            let houses = forCode(
+                .area,
+                0x13,
+                seed: &seed,
+                [
+                    (["building": "yes"], 900), (["landuse": "garages"], garages - built),
+                    (["landuse": "garages", "building": "garages"], built)
+                ]
+            )
+            var report = RecoveryReport()
+            try StyleDerivation(
+                evidence: Evidence(codes: ["A13": houses]),
+                rules: rules,
+                undrawn: UndrawnRules(rules: .of([(["landuse": "garages"], there)], .area, in: folder))
+            ).derive(into: &report)
+            XCTAssertEqual(
+                report.sheet.contains("+ landuse=garages"),
+                isRule,
+                "\(garages) \(built) \(there.present.count): " + report.sheet
+            )
+        }
     }
 
     func testAYardIsNotAStrayOfTheBuildingsStandingInIt() {

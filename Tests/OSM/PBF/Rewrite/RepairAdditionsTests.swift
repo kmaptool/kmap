@@ -3,7 +3,7 @@ import XCTest
 @testable import kmap
 
 final class RepairAdditionsTests: XCTestCase {
-    private let bridge = RepairPlan.Bridge(
+    private let bridge = RepairBridge(
         node: 102,
         lat: 1,
         lon: 2,
@@ -11,16 +11,13 @@ final class RepairAdditionsTests: XCTestCase {
         word: "fence",
         height: 1.5,
         length: 3,
-        middle: (lat: 1.5, lon: 2.5),
-        way: 0,
-        segment: 0,
-        along: 0.5
+        middle: (lat: 1.5, lon: 2.5)
     )
 
-    private func additions(_ bridges: [RepairPlan.Bridge], extensions: [Int64] = []) -> RepairAdditions {
+    private func additions(_ bridges: [RepairBridge], extensions: [Int64] = []) -> RepairAdditions {
         var plan = RepairPlan()
         plan.bridges = bridges
-        plan.extensions = extensions.map { (node: $0, lat: 5, lon: 6) }
+        plan.landings = extensions.map { (node: $0, lat: 5, lon: 6) }
         return RepairAdditions(plan: plan, language: "en")
     }
 

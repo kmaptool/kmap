@@ -28,13 +28,41 @@ final class TileAreaTests: XCTestCase {
         XCTAssertFalse(meets((200, 0), (200, 100)), "beside it")
     }
 
-    func testThePartPastTheSeamIsCarriedRound() {
-        let half = MapUnits.halfCircle
-        let east = TileArea(minLat: 0, minLon: half - 100, maxLat: 10, maxLon: half + 50)
-        XCTAssertEqual(east.acrossTheSeam, TileArea(minLat: 0, minLon: -half, maxLat: 10, maxLon: -half + 50))
-        let west = TileArea(minLat: 0, minLon: -half - 50, maxLat: 10, maxLon: -half + 100)
-        XCTAssertEqual(west.acrossTheSeam, TileArea(minLat: 0, minLon: half - 50, maxLat: 10, maxLon: half))
-        XCTAssertNil(TileArea(minLat: 0, minLon: 0, maxLat: 10, maxLon: 10).acrossTheSeam)
+    private func area(_ minLat: Int32, _ minLon: Int32, _ maxLat: Int32, _ maxLon: Int32) -> TileArea {
+        TileArea(minLat: minLat, minLon: minLon, maxLat: maxLat, maxLon: maxLon)
+    }
+
+    func testAreasMeetWhereTheyHaveGroundInCommon() {
+        let one = area(0, 0, 100, 100)
+        XCTAssertTrue(one.meets(area(99, 99, 200, 200)))
+        XCTAssertTrue(one.meets(area(-50, 40, 200, 60)), "right through")
+        for beside in [area(100, 0, 200, 100), area(0, 100, 100, 200), area(-100, 0, 0, 100), area(0, -100, 100, 0)] {
+            XCTAssertFalse(one.meets(beside), "\(beside)")
+        }
+    }
+
+    func testAnAreaEnclosesWhatIsNowherePastIt() {
+        let one = area(0, 0, 100, 100)
+        XCTAssertTrue(one.encloses(one))
+        XCTAssertTrue(one.encloses(area(10, 10, 20, 20)))
+        for past in [area(-1, 0, 9, 9), area(0, -1, 9, 9), area(0, 0, 101, 9), area(0, 0, 9, 101)] {
+            XCTAssertFalse(one.encloses(past), "\(past)")
+        }
+    }
+
+    func testAUnionIsTheBoxRoundBoth() {
+        XCTAssertEqual(area(0, 10, 20, 30).union(area(-5, 12, 25, 20)), area(-5, 10, 25, 30))
+        XCTAssertEqual(area(-5, 12, 25, 20).union(area(0, 10, 20, 30)), area(-5, 10, 25, 30))
+    }
+
+    func testAnAreaIsSeenFromAPointAcrossTheSeam() {
+        let half = MapUnits.halfCircle, circle = MapUnits.circle
+        let east = area(0, half - 100, 10, half)
+        XCTAssertEqual(east.shifted(toSee: MapPoint(lat: 0, lon: half - 500)), east)
+        XCTAssertEqual(
+            east.shifted(toSee: MapPoint(lat: 0, lon: 500 - half)),
+            area(0, half - 100 - circle, 10, half - circle)
+        )
     }
 
     func testASegmentAcrossAnyCornerMeetsTheArea() {

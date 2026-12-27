@@ -2,8 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// The repair pass emits 2 types no other style draws: their TYP sections travel with the
-/// build, are added only where missing, and never go into the imported file.
+/// The sections of the marks go with the build, only where missing, and never into the imported
+/// file.
 final class TypAugmentTests: XCTestCase {
     private var folder: URL!
 
@@ -22,8 +22,8 @@ final class TypAugmentTests: XCTestCase {
 
     // MARK: The file the user owns
 
-    /// The copy is named after the original, so a destination folder holding the original
-    /// would be written over; the build goes on with the original instead, and says so.
+    /// The copy has the name of the original. In its folder the build uses the original and reports
+    /// it.
     func testACopyIsNeverWrittenOverTheOriginal() throws {
         let url = try write(TypFixture.source)
         let before = try String(contentsOf: url, encoding: .utf8)
@@ -40,8 +40,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertEqual(result.added, [])
     }
 
-    /// A copy belongs to the build that asked for it and carries that build's theme, so a
-    /// build asking for another theme is not handed it.
+    /// Each build has a copy of its own, with its theme.
     func testTheCopyGoesWhereTheBuildAsksForIt() throws {
         let url = try write(TypFixture.source)
         let scratch = folder.appendingPathComponent("build", isDirectory: true)
@@ -58,16 +57,15 @@ final class TypAugmentTests: XCTestCase {
 
     // MARK: What gets added
 
-    func testAStyleThatDrawsNeitherGetsBoth() throws {
+    func testAStyleWithoutTheMarksGetsThem() throws {
         let url = try write(TypFixture.source)
         let result = try XCTUnwrap(TypAugment.prepare(url))
 
-        XCTAssertEqual(result.added.count, 2)
+        XCTAssertEqual(result.added.count, MapMark.all.count)
         XCTAssertNil(result.refusal)
 
         let after = TypSource.parse(try String(contentsOf: result.url, encoding: .utf8))
-        XCTAssertNotNil(after.section(.line, 0x0d))
-        XCTAssertNotNil(after.section(.point, 0x660b))
+        for mark in MapMark.all { XCTAssertTrue(mark.isDrawn(in: after), mark.what) }
     }
 
     /// A Baltic style keeps its bytes with the marks; their Cyrillic label is left out.
@@ -89,7 +87,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertNotNil(after.section(.point, 0x660b))
     }
 
-    /// Appending must not disturb the file, only lengthen it.
+    /// The file is only longer.
     func testEveryOriginalSectionSurvives() throws {
         let url = try write(TypFixture.source)
         let before = TypSource.parse(TypFixture.source)
@@ -114,7 +112,7 @@ final class TypAugmentTests: XCTestCase {
 
     // MARK: What does not get added
 
-    /// A style that already draws both keeps its own sections; nothing is appended.
+    /// Nothing is appended.
     func testAStyleThatAlreadyDrawsThemIsLeftCompletelyAlone() throws {
         let mine =
             TypFixture.source + """
@@ -136,6 +134,15 @@ final class TypAugmentTests: XCTestCase {
                 String=0x00,Repaired link
                 [end]
 
+                [_point]
+                Type=0x660a
+                DayXpm="2 2 1 1"
+                "a c #D40000"
+                "aa"
+                "aa"
+                String=0x00,Via ferrata
+                [end]
+
                 """
         let url = try write(mine)
         let result = try XCTUnwrap(TypAugment.prepare(url))
@@ -145,8 +152,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), mine)
     }
 
-    /// A style using kmap's numbers for its own vocabulary, a pedestrian street on 0x0d,
-    /// keeps its drawing, and the mark moves to a number left free.
+    /// A style with a pedestrian street on 0x0d keeps it, and the mark moves to a free number.
     func testAMarkMovesOffANumberTheStyleMeansSomethingElseBy() throws {
         let theirs =
             TypFixture.source + """
@@ -175,13 +181,13 @@ final class TypAugmentTests: XCTestCase {
         )
         XCTAssertEqual(
             after.section(.line, moved)?.englishLabel,
-            TypAugment.repairLabel,
+            "Repaired link",
             "the mark is drawn where it moved"
         )
     }
 
-    /// The number has to be free twice over: unused by the borrowed style, and unused by
-    /// kmap's rules, or every footway on it would wear the link's dashes.
+    /// The number must be free in the style and in the rules of kmap, or every footway on it would
+    /// have the dashes of the link.
     func testTheLinkMovesPastTheNumbersOurOwnRulesEmit() throws {
         let theirs =
             TypFixture.source + """
@@ -194,7 +200,7 @@ final class TypAugmentTests: XCTestCase {
                 [end]
 
                 """
-        // Every routing number but 0x13 spoken for, the way kmap's rule set has it.
+        // Every routing number but 0x13 is in use, as in the rules of kmap.
         let rules = folder.appendingPathComponent("rules", isDirectory: true)
         try FileManager.default.createDirectory(at: rules, withIntermediateDirectories: true)
         let used = (0x01...0x16).filter { $0 != 0x13 }
@@ -213,10 +219,9 @@ final class TypAugmentTests: XCTestCase {
         )
     }
 
-    /// A style that draws the link but not the mark keeps its own link.
+    /// A style with the link and without the mark keeps its link.
     func testOnlyWhatIsMissingIsAdded() throws {
-        // Labelled as kmap labels its own: this is the repair link, drawn the style's
-        // own way, and it is left alone.
+        // With the label of kmap it is the repair link, drawn the style's own way.
         let half =
             TypFixture.source + """
 
@@ -231,8 +236,8 @@ final class TypAugmentTests: XCTestCase {
                 """
         let result = try XCTUnwrap(TypAugment.prepare(try write(half)))
 
-        XCTAssertEqual(result.added.count, 1)
-        XCTAssertTrue(result.added[0].contains("0x660b"), result.added[0])
+        XCTAssertEqual(result.added.count, MapMark.all.count - 1)
+        XCTAssertFalse(result.added.contains { $0.contains("0x0d") }, "\(result.added)")
 
         let after = TypSource.parse(try String(contentsOf: result.url, encoding: .utf8))
         XCTAssertEqual(
@@ -260,7 +265,7 @@ final class TypAugmentTests: XCTestCase {
 
     // MARK: What cannot be done
 
-    /// A compiled TYP has no text to append to; the build uses it and reports the reason.
+    /// There is no text to append to.
     func testACompiledTypIsBuiltWithAnywayAndTheReasonIsGiven() throws {
         var bytes = [UInt8](repeating: 0, count: 0x60)
         bytes[0] = 0x5B
@@ -271,8 +276,8 @@ final class TypAugmentTests: XCTestCase {
 
         let build = folder.appendingPathComponent("build-typ", isDirectory: true)
         let result = try XCTUnwrap(TypAugment.prepare(url, into: build))
-        // A copy beside the build: mkgmap writes its own copy next to the file it is
-        // given, which in the user's folder would show up as another style.
+        // A copy beside the build: mkgmap writes its own copy next to the file, which in the user's
+        // folder would be another style.
         XCTAssertEqual(result.url, build.appendingPathComponent("compiled.typ"), "it must still be built with")
         XCTAssertEqual(try Data(contentsOf: result.url), Data(bytes))
         XCTAssertEqual(result.added, [])
@@ -287,49 +292,48 @@ final class TypAugmentTests: XCTestCase {
 
     // MARK: The shipped sections themselves
 
-    /// They have to parse, or a build would compile a TYP with rubbish appended to it.
-    func testTheShippedRepairSectionsAreWellFormed() throws {
-        let sections = TypAugment.sections(of: StyleAssets.repairMarks)
-        XCTAssertEqual(sections.map(\.code).sorted(), [0x0d, 0x660b])
+    /// Else a build would compile a damaged TYP.
+    func testTheSectionsOfTheMarksAreWellFormed() throws {
+        let sections = TypAugment.sections(of: StyleAssets.mapMarks)
+        XCTAssertEqual(sections.map(\.code).sorted(), [0x0d, 0x660a, 0x660b])
 
-        let source = TypSource.parse(StyleAssets.repairMarks)
+        let source = TypSource.parse(StyleAssets.mapMarks)
         let link = try XCTUnwrap(source.section(.line, 0x0d))
         let mark = try XCTUnwrap(source.section(.point, 0x660b))
+        let climber = try XCTUnwrap(source.section(.point, 0x660a))
 
         // The link is a dashed band; the mark is a full-size badge.
         XCTAssertEqual(link.picture?.width, 32)
         XCTAssertEqual(mark.picture?.width, 20)
         XCTAssertEqual(mark.picture?.height, 20)
 
-        // Both name themselves in English and Russian; English is the fallback used when
-        // the receiver's own language has no entry.
-        for section in [link, mark] {
+        // Both have names in English and Russian. A receiver in another language uses the English
+        // one.
+        for section in [link, mark, climber] {
             XCTAssertNotNil(section.englishLabel, section.hex)
             XCTAssertNotNil(section.russianLabel, section.hex)
         }
 
-        // Every picture must agree with its own header, or pixels resolve against colours
-        // that are not there.
-        for section in [link, mark] {
+        // A picture must agree with its header, or the pixels have wrong colours.
+        for section in [link, mark, climber] {
             guard let picture = section.picture else { continue }
             XCTAssertEqual(picture.palette.count, picture.declaredColours, section.hex)
             XCTAssertEqual(picture.rows.count, picture.height, section.hex)
         }
     }
 
-    func testTheSectionsDrawTheCodesTheRepairPassEmits() {
-        XCTAssertEqual(TypAugment.repairTypes.map(\.code).sorted(), [0x0d, 0x660b])
-        for entry in TypAugment.repairTypes {
+    func testEveryMarkHasASection() {
+        XCTAssertEqual(MapMark.all.map(\.code).sorted(), [0x0d, 0x660a, 0x660b])
+        for entry in MapMark.all {
             XCTAssertNotNil(
-                TypSource.parse(StyleAssets.repairMarks)
+                TypSource.parse(StyleAssets.mapMarks)
                     .section(entry.kind, entry.code),
                 TypeMeaning.hex(entry.code)
             )
         }
     }
 
-    /// The compiler reads a draw-order entry to the end of its line, so a note behind
-    /// the level compiles to nothing. Files kmap damaged that way are mended.
+    /// The compiler refuses a note behind the level. Old versions of kmap wrote such notes.
     func testANoteBehindADrawOrderLevelIsMendedForTheBuild() {
         let damaged = """
             [_drawOrder]
@@ -352,7 +356,7 @@ final class TypAugmentTests: XCTestCase {
         )
     }
 
-    /// A file with nothing to mend comes back as it was, byte for byte.
+    /// Byte for byte.
     func testAnUndamagedTypIsNotRewritten() {
         let clean = "[_drawOrder]\nType=0x16,1\n[end]\n"
         XCTAssertEqual(TypAugment.repairedDrawOrder(clean), clean)
@@ -360,8 +364,7 @@ final class TypAugmentTests: XCTestCase {
 
     // MARK: A settlement, the wood drawn across it and the field drawn round it
 
-    /// A TYP with a ground, a wood floor, a forest, an orchard, grass and 2 settlement
-    /// tints, in the order a style usually has them: the tints over all that grows.
+    /// The usual order: the tints over all that grows.
     private static let settled = """
         [_id]
         FID=1
@@ -402,8 +405,8 @@ final class TypAugmentTests: XCTestCase {
         Dictionary(uniqueKeysWithValues: TypSource.parse(text).drawOrder.map { ($0.code, $0.level) })
     }
 
-    /// Grass stays under the tints; the tints go right over it, the wood and the orchard
-    /// over the tints in the order they had, and what was over the tints stays over all.
+    /// Grass stays under the tints. The wood and the orchard go over them in their order, and what
+    /// was over the tints stays over all.
     func testWoodsGoOverTheSettlementTintsAndOpenGroundStaysUnder() throws {
         let url = try write(Self.settled)
         let scratch = folder.appendingPathComponent("build", isDirectory: true)
@@ -428,8 +431,7 @@ final class TypAugmentTests: XCTestCase {
         )
     }
 
-    /// A file saved with CRLF is read line by line on every platform, and its copy comes
-    /// out in 1 kind of ending.
+    /// CRLF is read alike on every platform, and the copy has 1 kind of line ends.
     func testACRLFFileIsArrangedAlikeEverywhere() throws {
         let url = try write(Self.settled.replacingOccurrences(of: "\n", with: "\r\n"))
         let scratch = folder.appendingPathComponent("build", isDirectory: true)
@@ -442,8 +444,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertFalse(written.unicodeScalars.contains("\r"), "no ending of the other kind")
     }
 
-    /// A TYP whose CodePage line mkgmap's probe cannot read goes in as a copy that says
-    /// UTF-8 first, which stops the probe before it.
+    /// The copy declares UTF-8 first, so mkgmap does not get to the CodePage line.
     func testACodePageLineMkgmapCannotReadIsGoneRound() throws {
         let url = try write("[_id]\nCodePage=1252 ;western\nFID=6324\n[end]\n")
         let result = try XCTUnwrap(TypAugment.prepare(url, into: folder.appendingPathComponent("build")))
@@ -451,8 +452,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertTrue(try String(contentsOf: result.url, encoding: .utf8).hasPrefix(TypSource.codingLine))
     }
 
-    /// mkgmap writes a day picture for every point: one drawn by night alone gets its
-    /// night picture by day too, in every build.
+    /// mkgmap writes a day picture for every point, so the night picture is used by day too.
     func testAPointDrawnByNightAloneIsGivenADayInTheBuild() throws {
         let url = try write(
             "[_id]\nFID=6324\n[end]\n[_point]\nType=0x04\nNightXpm=\"1 1 1 1\"\n\"a c #00FF00\"\n\"a\"\n[end]\n"
@@ -462,7 +462,6 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertEqual(point?.xpm?.colours, ["#00FF00"])
     }
 
-    /// A style that already has the 3 in that order is not touched.
     func testATableAlreadyInThatOrderIsLeftAlone() {
         let arranged = [
             "[_drawOrder]", "Type=0x027,1", "Type=0x055,2", "Type=0x010,3", "Type=0x059,4", "Type=0x050,5",
@@ -475,7 +474,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertEqual(lines, arranged)
     }
 
-    /// Tints under everything that grows are lifted over the open ground and no further.
+    /// Over the open ground and no further.
     func testTintsUnderOpenGroundComeUpOverIt() {
         var lines = [
             "[_drawOrder]", "Type=0x027,1", "Type=0x010,2", "Type=0x059,3", "Type=0x050,4", "Type=0x055,4",
@@ -496,7 +495,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertTrue(TypEdit.layWoodsOverTints(&lines, tints: [0x10], woods: [0x59], covers: [0x55]))
     }
 
-    /// With no open ground in the table the 2 go back where the lower of them was.
+    /// The 2 go where the lower of them was.
     func testWithoutOpenGroundTheWoodStillGoesOverTheTint() {
         var lines = ["[_drawOrder]", "Type=0x027,1", "Type=0x059,2", "Type=0x010,3", "Type=0x013,4", "[end]"]
         XCTAssertTrue(TypEdit.layWoodsOverTints(&lines, tints: [0x10], woods: [0x59], covers: [0x55]))
@@ -507,7 +506,6 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertEqual(order[0x13], 6)
     }
 
-    /// No wood or no tint: the table is not touched.
     func testATableWithoutAWoodOrATintIsNotTouched() {
         let bare = ["[_drawOrder]", "Type=0x027,1", "Type=0x010,2", "[end]"]
         var lines = bare
@@ -517,9 +515,8 @@ final class TypAugmentTests: XCTestCase {
 
     // MARK: A glade and the wood it is drawn across
 
-    /// With the mkgmap that hands them out, each kind of open ground the style draws
-    /// gets a copy on a free number, on a level right over the woods, and the option
-    /// names the pairs and the woods.
+    /// With a patched mkgmap each kind of open ground has a copy on a free number, on a level over
+    /// the woods. The option names the pairs and the woods.
     func testOpenGroundGetsACopyOverTheWoods() throws {
         let meadow =
             Self.settled
@@ -541,8 +538,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertEqual(order[0x1a], 9, "and what was over the woods over the copy too")
     }
 
-    /// Without that mkgmap nothing is added: the order alone decides, and a glade
-    /// drawn across a wood lies under it.
+    /// Only the order decides then: a glade across a wood lies under it.
     func testWithoutTheLiftNoCopyIsAdded() throws {
         let meadow =
             Self.settled
@@ -559,7 +555,7 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertTrue(result.woodsLaidOver, "the order is still put right")
     }
 
-    /// The copies stand on the steps asked for, and everything over the woods moves up.
+    /// What was over the woods moves up.
     func testCopiesStandOnTheirStepsOverTheWoods() {
         var lines = [
             "[_drawOrder]", "Type=0x027,1", "Type=0x059,2", "Type=0x050,3", "Type=0x013,4", "[end]"
@@ -570,5 +566,22 @@ final class TypAugmentTests: XCTestCase {
         XCTAssertEqual(order[0x5c], 4)
         XCTAssertEqual(order[0x5d], 5)
         XCTAssertEqual(order[0x13], 6)
+    }
+
+    func testALevelThatMkgmapCannotReadIsNoLevel() {
+        var lines = [
+            "[_drawOrder]", "Type=0x4b,9223372036854775807", "Type=0x10,1", "Type=0x50,1", "Type=0x55,2", "[end]"
+        ]
+        XCTAssertTrue(TypEdit.layWoodsOverTints(&lines, tints: [0x10], woods: [0x50], covers: [0x55]))
+        XCTAssertTrue(TypEdit.layOverWoods(&lines, lifted: [(0x5c, 0)], woods: [0x50]))
+    }
+
+    func testAMeaningOnANumberOfItsOwnKeepsItsPlaceAmongTheGround() {
+        for number in WidenedNumber.all where number.kind == .polygon {
+            guard let was = number.was else { continue }
+            if TypAugment.openCovers.contains(was) { XCTAssertTrue(TypAugment.openCovers.contains(number.now)) }
+            guard let step = TypAugment.liftedOverWoods.first(where: { $0.code == was })?.step else { continue }
+            XCTAssertEqual(TypAugment.liftedOverWoods.first { $0.code == number.now }?.step, step)
+        }
     }
 }

@@ -16,22 +16,41 @@ enum FileTools {
         #endif
     }
 
-    static func size(of url: URL) -> Int64 {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-            let number = attrs[.size] as? NSNumber
-        else { return 0 }
-        return number.int64Value
+    /// Of what a link leads to, as a read gives it.
+    static func size(of url: URL) -> Int64 { (attributes(of: url)?[.size] as? NSNumber)?.int64Value ?? 0 }
+
+    /// Of what a link leads to.
+    static func modified(of url: URL) -> Date? { attributes(of: url)?[.modificationDate] as? Date }
+
+    private static func attributes(of url: URL) -> [FileAttributeKey: Any]? {
+        func isLink(_ found: [FileAttributeKey: Any]?) -> Bool {
+            found?[.type] as? FileAttributeType == .typeSymbolicLink
+        }
+        let own = try? FileManager.default.attributesOfItem(atPath: url.path)
+        guard isLink(own) else { return own }
+        // A link to nothing leads to itself.
+        let real = try? FileManager.default.attributesOfItem(atPath: resolvingLinks(url).path)
+        return isLink(real) ? nil : real
     }
 
     /// For a folder, the sum of its files: a BaseCamp map is a folder.
     static func treeSize(of url: URL) -> Int64 {
         guard isDirectory(url) else { return size(of: url) }
+        return treeSize(of: url) { _ in true }
+    }
+
+    /// What removing a folder frees: not the files that have another name elsewhere.
+    static func sizeFreed(byRemoving folder: URL) -> Int64 {
+        treeSize(of: folder) { ($0[.referenceCount] as? NSNumber)?.intValue ?? 1 < 2 }
+    }
+
+    private static func treeSize(of url: URL, where isCounted: ([FileAttributeKey: Any]) -> Bool) -> Int64 {
         guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { return 0 }
         var total: Int64 = 0
         // 1 call per item; a link is counted as itself.
         for case let item as URL in walker {
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: item.path),
-                attrs[.type] as? FileAttributeType != .typeDirectory,
+                attrs[.type] as? FileAttributeType != .typeDirectory, isCounted(attrs),
                 let bytes = attrs[.size] as? NSNumber
             else { continue }
             total += bytes.int64Value
@@ -39,17 +58,13 @@ enum FileTools {
         return total
     }
 
-    static func modified(of url: URL) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-    }
-
     /// Links are not followed. URL resource values trap on Windows on a file of 2 to 4 GB.
     static func type(of url: URL) -> FileAttributeType? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
     }
 
-    /// Links are not followed. A directory walk has the resource values already, but on Windows they
-    /// trap on a file of 2 to 4 GB.
+    /// Links are not followed. A directory walk has the resource values already, but on Windows
+    /// they trap on a file of 2 to 4 GB.
     static func isRegularFile(_ url: URL) -> Bool {
         #if os(Windows)
         type(of: url) == .typeRegular
@@ -62,7 +77,8 @@ enum FileTools {
         #if os(Windows)
         type(of: url) == .typeDirectory
         #else
-        (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        var held = stat()
+        return lstat(url.path, &held) == 0 && held.st_mode & S_IFMT == S_IFDIR
         #endif
     }
 
@@ -75,6 +91,16 @@ enum FileTools {
 
     static func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Whether the name is taken, also by a link to nothing.
+    static func isTaken(_ url: URL) -> Bool {
+        #if os(Windows)
+        url.nativePath.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } != INVALID_FILE_ATTRIBUTES
+        #else
+        var held = stat()
+        return lstat(url.path, &held) == 0
+        #endif
     }
 
     static func isDirectory(_ url: URL) -> Bool {
@@ -100,14 +126,29 @@ enum FileTools {
         isDirectoryItself(url) && (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.isEmpty == true
     }
 
+    /// All there is in a folder, or in the one that a link leads to, by the path given. On macOS a
+    /// link cannot be listed by its URL.
+    static func entries(
+        of folder: URL,
+        keys: [URLResourceKey]? = nil,
+        options: FileManager.DirectoryEnumerationOptions = []
+    ) throws -> [URL] {
+        let real = resolvingLinks(folder)
+        let found = try FileManager.default.contentsOfDirectory(
+            at: real,
+            includingPropertiesForKeys: keys,
+            options: options
+        )
+        return real == folder
+            ? found
+            : found.map {
+                folder.appendingPathComponent($0.lastPathComponent, isDirectory: $0.hasDirectoryPath)
+            }
+    }
+
     /// Sorted by name, not recursive.
     static func contents(of dir: URL, extension ext: String? = nil) -> [URL] {
-        let items =
-            (try? FileManager.default.contentsOfDirectory(
-                at: dir,
-                includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
-                options: [.skipsHiddenFiles]
-            )) ?? []
+        let items = (try? entries(of: dir, options: .skipsHiddenFiles)) ?? []
         let filtered =
             ext.map { e in
                 items.filter { $0.pathExtension.lowercased() == e.lowercased() }
@@ -149,8 +190,8 @@ enum FileTools {
         #endif
     }
 
-    /// Links to folders are followed: a cache may be on another disk. The paths go through the link.
-    /// A file with 2 paths is listed once, by the nearer.
+    /// Links to folders are followed: a cache may be on another disk. The paths go through the
+    /// link. A file with 2 paths is listed once, by the nearer.
     static func filesThroughLinks(under dir: URL, extension ext: String) -> [URL] {
         // Real path to the first path found.
         var found: [String: String] = [:]
@@ -228,19 +269,18 @@ enum FileTools {
         return false
     }
 
-    /// 0 where unknown. The important-usage capacity of Darwin includes purgeable space.
-    static func freeSpaceBytes(at url: URL) -> Int64 {
+    /// Nil where unknown. On Darwin with the purgeable space, which some volumes give as 0.
+    static func freeSpaceBytes(at url: URL) -> Int64? {
         #if canImport(Darwin)
-        guard let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-            let capacity = values.volumeAvailableCapacityForImportantUsage
-        else { return 0 }
-        return capacity
-        #else
-        guard let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]),
-            let capacity = values.volumeAvailableCapacity
-        else { return 0 }
-        return Int64(capacity)
+        if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+            let capacity = values.volumeAvailableCapacityForImportantUsage, capacity > 0
+        {
+            return capacity
+        }
         #endif
+        return (try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(
+            Int64.init
+        )
     }
 
     /// Lowercased; anything but letters, digits, `-` and `_` becomes a hyphen.

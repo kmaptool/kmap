@@ -52,6 +52,10 @@ struct MainMenuStatusPanel {
             y = drawMissingTools(ctx.tools, into: s, rect: rect, y: y, theme: theme)
         }
 
+        if let file = ctx.settings.damaged {
+            line(t("settings"), t("file damaged"), tone: theme.warn)
+            line("", file.lastPathComponent, tone: theme.dim)
+        }
         line(t("output"), Paths.display(ctx.settings.settings.outputURL))
         let overview = ctx.overview
         line(

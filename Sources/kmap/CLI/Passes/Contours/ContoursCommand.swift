@@ -48,21 +48,19 @@ struct ContoursCommand: CLICommand {
         guard FileTools.exists(tile) else { return CLIOutput.failure("file not found: \(path)") }
         do {
             let started = Date()
-            let grid = try Contours.Grid(contentsOf: tile)
-            var tracer = Contours(grid: grid, step: step)
+            let grid = try ContourGrid(contentsOf: tile)
+            var tracer = ContourTracer(grid: grid, step: step)
             // Over 180 deg the far side of the box is a whole turn from the tiles there.
-            if let clip = (clip ?? nil)?.turned(toward: grid.longitude(Double(grid.n - 1) / 2)) {
-                tracer.clip = (minLat: clip.minLat, minLon: clip.minLon, maxLat: clip.maxLat, maxLon: clip.maxLon)
-            }
+            tracer.clip = (clip ?? nil)?.turned(toward: grid.longitude(Double(grid.n - 1) / 2))
             tracer.tidy = !flags.has("raw")
             if let flatness = flags.double("flatness") { tracer.flatness = flatness }
             let traced = tracer.trace()
-            let lines = flags.has("no-split") ? traced : Contours.split(traced)
+            let lines = flags.has("no-split") ? traced : traced.flatMap(\.ways)
             let seconds = Date().timeIntervalSince(started)
             let census = ContourCensus(of: lines)
             CLILog.line(census.line)
             CLILog.line(String(format: "traced in %.1f s", seconds))
-            let diagnostics = ContourDiagnostics(lines: lines, grid: grid, step: step, flatness: tracer.flatness)
+            let diagnostics = ContourDiagnostics(lines: lines, tracer: tracer)
             if let paths { try diagnostics.dumpPaths(to: paths) }
             let measured = try report(diagnostics, writing: out, flags: flags)
             // Last: a run that could not write its files has no result.
@@ -82,14 +80,14 @@ struct ContoursCommand: CLICommand {
     ) throws -> [String: JSONValue] {
         var measured: [String: JSONValue] = [:]
         if flags.has("deviation") { measured["deviationDegrees"] = diagnostics.reportDeviation() }
-        if let out { try write(diagnostics.lines, to: out, step: diagnostics.step, flags: flags) }
+        if let out { try write(diagnostics.lines, to: out, step: diagnostics.tracer.step, flags: flags) }
         if flags.has("collinear") { measured["collinearity"] = diagnostics.reportCollinearity() }
         if flags.has("lengths") { measured["lengths"] = diagnostics.reportLengths() }
         if flags.has("per-level") { measured["perLevel"] = diagnostics.reportPerLevel() }
         return measured
     }
 
-    private func write(_ lines: [Contours.Line], to out: URL, step: Int, flags: CLIFlags) throws {
+    private func write(_ lines: [ContourLine], to out: URL, step: Int, flags: CLIFlags) throws {
         let counts = try Interrupts.stopping { shouldStop in
             try ContourOutput.write(
                 lines,

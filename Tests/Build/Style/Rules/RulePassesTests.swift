@@ -184,6 +184,17 @@ final class RulePassesTests: XCTestCase {
         XCTAssertTrue(hasCyrillic(try XCTUnwrap(cyrillic["points"])))
     }
 
+    /// mkgmap has its number in the search as soon as a rule draws it.
+    func testNoRuleDrawsAVenueBeforeItsMovedNumberIsTakenOut() throws {
+        try writeStandIn()
+        try runPasses()
+        for file in RuleFiles.drawing {
+            let lines = try read(file).components(separatedBy: "\n")
+            let rule = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("kmap:moved_number=yes") }, file)
+            XCTAssertEqual(lines[..<rule].filter { !$0.hasPrefix("#") && $0.contains("[0x") }, [], file)
+        }
+    }
+
     func testEveryPassIsRunInItsPlace() {
         func names(_ passes: [any RulePass]) -> [String] { passes.map { String(describing: type(of: $0)) } }
         let words = StyleWords(cyrillic: true)
@@ -192,7 +203,8 @@ final class RulePassesTests: XCTestCase {
             Set(additions),
             [
                 "RepairLinkPass", "BusStopPass", "SummitHeightPass", "VolcanoPass", "ClimbingPass", "IconRepairPass",
-                "PeakLabelPass", "InternetAccessPass", "SportLabelPass", "AreaPOIPass", "ProtectedAreaPass",
+                "PeakLabelPass", "InternetAccessPass", "SportLabelPass", "AreaPOIPass", "AbsentKindPass",
+                "MovedNumberPass", "ProtectedAreaPass",
                 "MilitaryGroundPass", "CliffPass", "GroundCoverPass", "LandPass", "WoodlandZoomPass", "ForestKindPass",
                 "ScrubFloorPass", "PlateauRimPass", "ParkingPass", "LandformPass", "AerialwayPass", "TerrainPOIPass",
                 "PassCategoryPass", "WaterSourcePass", "SpringPass", "BarrierSplitPass", "BarrierAccessPass",
@@ -205,14 +217,19 @@ final class RulePassesTests: XCTestCase {
             ("SummitHeightPass", "PeakLabelPass"), ("ClimbingPass", "SportLabelPass"),
             ("WoodlandZoomPass", "ForestKindPass"), ("BarrierSplitPass", "BarrierAccessPass"),
             ("FoundLinePass", "VocabularyPass"), ("FoundPointPass", "VocabularyPass"),
-            ("FoundPolygonPass", "VocabularyPass"), ("VocabularyPass", "ClaimedBuildingPass")
+            ("FoundPolygonPass", "VocabularyPass"), ("VocabularyPass", "ClaimedBuildingPass"),
+            ("ClaimedBuildingPass", "MovedNumberPass"), ("AreaPOIPass", "AbsentKindPass"),
+            ("ClaimedBuildingPass", "AbsentKindPass"), ("AbsentKindPass", "MovedNumberPass")
         ] { XCTAssertLessThan(additions.firstIndex(of: first) ?? .max, additions.firstIndex(of: then) ?? .min, then) }
-        XCTAssertEqual(additions.last, "ClaimedBuildingPass")
+        XCTAssertEqual(additions.last, "MovedNumberPass")
         XCTAssertEqual(
             names(RulePasses.choices(StyleChoices())),
             ["HidePass", "TrailZoomPass", "OverviewPass", "ZoomPlanPass"]
         )
-        XCTAssertEqual(names(RulePasses.labels(words)), ["OperatorPass", "DefaultNamePass", "RussianLabelPass"])
-        XCTAssertEqual(names(RulePasses.labels(StyleWords(cyrillic: false))), ["OperatorPass"])
+        XCTAssertEqual(
+            names(RulePasses.labels(StyleChoices(descriptions: .inName, cyrillic: true))),
+            ["OperatorPass", "DefaultNamePass", "RussianLabelPass", "RawValuePass", "DescriptionLabelPass"]
+        )
+        XCTAssertEqual(names(RulePasses.labels(StyleChoices())), ["OperatorPass", "DefaultNamePass"])
     }
 }

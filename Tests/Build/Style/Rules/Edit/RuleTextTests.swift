@@ -94,6 +94,18 @@ final class RuleTextTests: XCTestCase {
         XCTAssertEqual(text, "# ahead of <finalize>\na=b [0x01]\n\nx=y [0x02]\n\n<finalize>\nname=* {}\n")
     }
 
+    func testABlockGoesAheadOfFinalizeOrAfterIt() {
+        for (rules, all) in [
+            ("a=b [0x01]\n<finalize>\nc=d {}\n", "a=b [0x01]\n<finalize>\n\nx\n\nc=d {}\n\ny\n"),
+            ("a=b [0x01]", "a=b [0x01]\n<finalize>\n\nx\n\ny\n"), ("a=b\n<finalize>", "a=b\n<finalize>\n\nx\n\ny\n")
+        ] {
+            var text = rules
+            RuleText.prependToFinalize("x", in: &text)
+            RuleText.appendToFinalize("y", in: &text)
+            XCTAssertEqual(text, all)
+        }
+    }
+
     func testAHashInQuotesIsNoComment() {
         for (line, text) in [
             ("a=b [0x01]  # a note", "a=b [0x01]  "), ("a='#1' {name \"#2\"}", "a='#1' {name \"#2\"}"), ("# a=b", ""),

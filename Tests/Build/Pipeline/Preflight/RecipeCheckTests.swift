@@ -32,6 +32,13 @@ final class RecipeCheckTests: XCTestCase {
         XCTAssertThrowsError(try RecipeCheck(recipe: build.recipe).run()) { error in
             guard case BuildError.unknownElevationSource("srtm1") = error else { return XCTFail("\(error)") }
         }
+        let none = PipelineFixture.context {
+            $0.demLayer = true
+            $0.demSources = " , "
+        }
+        XCTAssertThrowsError(try RecipeCheck(recipe: none.recipe).run()) { error in
+            guard case BuildError.noElevationSource = error else { return XCTFail("\(error)") }
+        }
         // Not read by a map with no relief.
         let flat = PipelineFixture.context {
             $0.demLayer = false

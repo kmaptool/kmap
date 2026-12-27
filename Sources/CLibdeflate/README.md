@@ -20,7 +20,8 @@ the deflate compressor and decompressor, adler32, and the CPU detection for ARM 
     lib/arm/cpu_features.c  lib/x86/cpu_features.c
 
 Not the gzip wrapper and not crc32, which only gzip uses: kmap writes and reads
-wrapped streams, in PBF blobs and GeoTIFF tiles, and never a gzip file.
+wrapped streams, in PBF blobs and GeoTIFF tiles. The 1 gzip file it reads, the index
+of the coastline data, is an entry of a zip, whose checksum covers it.
 
 The layout is upstream's, so the sources include each other as they do there, with 1
 difference: `libdeflate.h` sits in `include/`, which is the folder SwiftPM exports to

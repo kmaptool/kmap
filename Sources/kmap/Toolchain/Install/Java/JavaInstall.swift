@@ -33,11 +33,11 @@ struct JavaInstall: InstallStep {
 
         let format: ArchiveFormat = release.fileName.hasSuffix(".zip") ? .zip : .tarGzip
         try context.unpacker(format)
-        let archive = Paths.tools.appendingPathComponent(release.fileName)
+        let archive = StagingSweep.archive(release.fileName, for: .java)
         defer { FileTools.removeIfPresent(archive) }
         try await fetch(release, to: archive)
 
-        let staging = Paths.tools.appendingPathComponent("\(StagingSweep.java)\(UUID().uuidString.prefix(8))")
+        let staging = StagingSweep.folder(StagingSweep.java)
         Paths.ensure(staging)
         defer { FileTools.removeIfPresent(staging) }
         begin(t("unpacking"))

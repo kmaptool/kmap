@@ -3,21 +3,22 @@ import XCTest
 @testable import kmap
 
 final class ContourDiagnosticsTests: XCTestCase {
-    private let degree = RoadRepair.metresPerDegree
+    private let degree = GroundMetres.perDegree
 
     /// On the equator a degree is as long both ways.
     private let lines = [
-        Contours.Line(elevation: 20, points: [(0, 0), (0, 1), (0, 2)], closed: false),
-        Contours.Line(elevation: 10, points: [(0, 0), (1, 0)], closed: true),
-        Contours.Line(elevation: 20, points: [(0, 5), (0, 6)], closed: true)
+        ContourLine(elevation: 20, points: [(0, 0), (0, 1), (0, 2)], closed: false),
+        ContourLine(elevation: 10, points: [(0, 0), (1, 0)], closed: true),
+        ContourLine(elevation: 20, points: [(0, 5), (0, 6)], closed: true)
     ]
 
-    private func diagnostics(_ lines: [Contours.Line]) -> ContourDiagnostics {
+    private func diagnostics(_ lines: [ContourLine]) -> ContourDiagnostics {
         ContourDiagnostics(
             lines: lines,
-            grid: Contours.Grid(samples: [0, 10, 20, 30, 45, 50, 60, 70, 80], n: 3, lat: 0, lon: 0),
-            step: 10,
-            flatness: Contours.defaultFlatness
+            tracer: ContourTracer(
+                grid: ContourGrid(samples: [0, 10, 20, 30, 45, 50, 60, 70, 80], n: 3, lat: 0, lon: 0),
+                step: 10
+            )
         )
     }
 
@@ -55,7 +56,7 @@ final class ContourDiagnosticsTests: XCTestCase {
     }
 
     func testAPointInsideAStraightRunIsCollinear() {
-        let bent = Contours.Line(elevation: 5, points: [(0, 0), (0, 1), (1, 1)], closed: false)
+        let bent = ContourLine(elevation: 5, points: [(0, 0), (0, 1), (1, 1)], closed: false)
         let made = reported(diagnostics(lines + [bent]).reportCollinearity)
         XCTAssertTrue(made.out.hasPrefix("2 triple(s), 1 collinear (50.00%); segment median"), made.out)
         guard case .object(let fields) = made.data else { return XCTFail("no data") }
@@ -71,9 +72,11 @@ final class ContourDiagnosticsTests: XCTestCase {
     func testOnAPlaneTheTidyingCostsNothing() {
         let plane = ContourDiagnostics(
             lines: [],
-            grid: Contours.Grid(samples: (0..<25).map { Int16($0 / 5 * 10 + $0 % 5) }, n: 5, lat: 0, lon: 0),
-            step: 7,
-            flatness: 1
+            tracer: ContourTracer(
+                grid: ContourGrid(samples: (0..<25).map { Int16($0 / 5 * 10 + $0 % 5) }, n: 5, lat: 0, lon: 0),
+                step: 7,
+                flatness: 1
+            )
         )
         let made = reported(plane.reportDeviation)
         guard case .double(let worst) = made.data else { return XCTFail("no data") }
@@ -96,12 +99,15 @@ final class ContourDiagnosticsTests: XCTestCase {
             let y = index / 9 - 4, x = index % 9 - 4
             return Int16(400 - 10 * (x * x + y * y))
         }
-        func deviation(_ flatness: Double) -> Double {
+        func deviation(_ flatness: Double, tidy: Bool = true) -> Double {
             let dome = ContourDiagnostics(
                 lines: [],
-                grid: Contours.Grid(samples: samples, n: 9, lat: 0, lon: 0),
-                step: 35,
-                flatness: flatness
+                tracer: ContourTracer(
+                    grid: ContourGrid(samples: samples, n: 9, lat: 0, lon: 0),
+                    step: 35,
+                    tidy: tidy,
+                    flatness: flatness
+                )
             )
             guard case .double(let worst) = reported(dome.reportDeviation).data else { return -1 }
             return worst
@@ -109,5 +115,6 @@ final class ContourDiagnosticsTests: XCTestCase {
         XCTAssertEqual(deviation(0), 0)
         XCTAssertGreaterThan(deviation(0.1), 0.001)
         XCTAssertLessThan(deviation(0.01), 0.01)
+        XCTAssertEqual(deviation(0.1, tidy: false), deviation(0.1), "of lines shown as traced")
     }
 }

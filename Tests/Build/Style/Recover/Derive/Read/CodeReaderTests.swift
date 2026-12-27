@@ -18,7 +18,40 @@ final class CodeReaderTests: DeriveTestCase {
         XCTAssertEqual(big.holds(for: ["place": "town", "population": "~75000", "name": "A"]), true)
         XCTAssertEqual(big.holds(for: ["place": "town", "population": "c. 75000", "name": "A"]), false)
         let either = try XCTUnwrap(DefaultRuleLine(file: "lines", text: "(a=b | c=d) [0x01 resolution 20]"))
-        XCTAssertNil(either.holds(for: ["a": "b"]))
+        XCTAssertEqual(either.holds(for: ["a": "b"]), true)
+    }
+
+    /// A snow fence is no pipeline, though both rules open with `man_made=*`.
+    func testATagOpensOnlyARuleThatHolds() throws {
+        try FileTools.write(
+            "man_made=* & man_made ~ '.*pipe.*' [0x28 resolution 22]\n",
+            to: folder.appendingPathComponent("lines")
+        )
+        let rules = DefaultRuleBook.load(from: folder)
+        var seed: Int64 = 0
+        let code = forCode(
+            .line,
+            0x17,
+            seed: &seed,
+            [(["man_made": "snow_fence"], 13), (["man_made": "pipeline"], 20)]
+        )
+        let read = try XCTUnwrap(CodeReader(rules: rules).reading("L17", code).reading)
+        let lines = Dictionary(uniqueKeysWithValues: read.buckets.values.map { ($0.name, $0.lines.map(\.code)) })
+        XCTAssertEqual(lines, ["man_made=snow_fence": [], "man_made=pipeline": ["28"]])
+    }
+
+    /// The rules above give a shop without a name one.
+    func testARuleThatAsksForATagTheRulesSetIsOpened() throws {
+        try FileTools.write(
+            "shop=* { set x:y=z; add name='${shop}' }\nshop=ticket & name=* & ref=* [0x01]\nshop=ticket & name=* [0x02]\n",
+            to: folder.appendingPathComponent("points")
+        )
+        let rules = DefaultRuleBook.load(from: folder)
+        XCTAssertTrue(rules.absent.made.isSuperset(of: ["x:y", "name"]))
+        var seed: Int64 = 0
+        let code = forCode(.point, 0x2f01, seed: &seed, [(["shop": "ticket"], 5)])
+        let read = try XCTUnwrap(CodeReader(rules: rules).reading("P2f01", code).reading)
+        XCTAssertEqual(read.buckets.values.map { $0.lines.map(\.code) }, [["2"]])
     }
 
     func testAreasAlongTheCoastWitnessNothing() {
@@ -82,8 +115,7 @@ final class CodeReaderTests: DeriveTestCase {
             )
         ])
         XCTAssertEqual(report.outcomes["L2"]?.status, .resolved)
-        // Examined, not waved through: a default code number is no promise the foreign style means
-        // the same.
+        // Checked too: a default number may have another meaning in the foreign style.
         XCTAssertEqual(
             report.outcomes["L2"]?.meaning,
             "highway=trunk ×50 — a default code too"
@@ -99,7 +131,7 @@ final class CodeReaderTests: DeriveTestCase {
     func testTagsSharingAFirstRuleShareTheRulesTheCodeLeads() throws {
         try FileTools.write(
             """
-            (waterway=stream | waterway=drain | waterway=ditch) & intermittent=yes [0x26 resolution 22]
+            (waterway=stream | waterway=drain | waterway=ditch) & tunnel!=yes [0x26 resolution 22]
             waterway=stream [0x18 resolution 22]
             waterway=drain [0x34 resolution 22]
             waterway=ditch [0x35 resolution 22]
@@ -170,5 +202,21 @@ final class CodeReaderTests: DeriveTestCase {
         var code = CodeEvidence(kind: .line, type: 0x30)
         for id in 1...witnesses { code.sources[Int64(id)] = ["highway": "path"] }
         return Evidence(codes: ["L30": code])
+    }
+
+    func testAMeaningIsSeenAtEveryZoomOfItsLevels() throws {
+        try FileTools.write("place=hamlet [0x01]\n", to: folder.appendingPathComponent("points"))
+        var seed: Int64 = 0
+        var code = forCode(.point, 0x0a, seed: &seed, [(["place": "hamlet"], 5)])
+        for id in code.sources.keys {
+            code.sightings[id] = SourceSighting(resolution: 23)
+            code.sightings[id]?.add(SourceSighting(resolution: 21))
+        }
+        let levels = MapLevels(closest: ZoomSet([24]), others: ZoomSet([19, 21, 23]))
+        let reader = CodeReader(rules: DefaultRuleBook.load(from: folder), levels: levels)
+        XCTAssertEqual(
+            try XCTUnwrap(reader.reading("Pa", code).reading).buckets.values.map(\.resolutions),
+            [[21: 5, 22: 5, 23: 5]]
+        )
     }
 }

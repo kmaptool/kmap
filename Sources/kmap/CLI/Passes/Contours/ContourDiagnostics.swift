@@ -1,13 +1,9 @@
 import Foundation
 
 struct ContourDiagnostics {
-    /// A smaller cross product is floating-point noise.
-    private static let straightBelow = 1e-12
-
-    let lines: [Contours.Line]
-    let grid: Contours.Grid
-    let step: Int
-    let flatness: Double
+    let lines: [ContourLine]
+    /// That the lines are of.
+    let tracer: ContourTracer
 
     func dumpPaths(to url: URL) throws {
         var text = ""
@@ -21,26 +17,16 @@ struct ContourDiagnostics {
         try FileTools.write(text, to: url)
     }
 
-    /// The largest distance of a point dropped by the tidying from the line.
+    /// The largest distance of a point dropped by the tidying from the line without it.
     func reportDeviation() -> JSONValue {
-        var worst = 0.0
-        var tracer = Contours(grid: grid, step: step)
-        tracer.flatness = 0
-        for line in Contours.split(tracer.trace()) where line.points.count > 2 {
-            for i in 1..<(line.points.count - 1) {
-                let a = line.points[i - 1], b = line.points[i], c = line.points[i + 1]
-                let cross = (c.lon - a.lon) * (b.lat - a.lat) - (c.lat - a.lat) * (b.lon - a.lon)
-                let span = ((c.lat - a.lat) * (c.lat - a.lat) + (c.lon - a.lon) * (c.lon - a.lon)).squareRoot()
-                guard span > 0 else { continue }
-                let off = abs(cross) / span
-                if off < flatness { worst = max(worst, off) }
-            }
-        }
+        var untidy = tracer
+        untidy.tidy = false
+        let worst = untidy.trace().map { deviation($0.points) }.max() ?? 0
         CLILog.line(
             String(
                 format: "largest deviation of a removed point: %.3e degrees (%.6f mm)",
                 worst,
-                worst * RoadRepair.metresPerDegree * 1000
+                worst * GroundMetres.perDegree * 1000
             )
         )
         return .double(worst)
@@ -52,10 +38,10 @@ struct ContourDiagnostics {
         var segments: [Double] = []
         for line in lines {
             for i in 1..<(max(1, line.points.count - 1)) where line.points.count > 2 {
-                let a = line.points[i - 1], b = line.points[i], c = line.points[i + 1]
-                let cross = (b.lon - a.lon) * (c.lat - a.lat) - (b.lat - a.lat) * (c.lon - a.lon)
+                var tidying = LineTidying(flatness: tracer.flatness)
+                for point in line.points[i - 1...i + 1] { tidying.add(point) }
                 checked += 1
-                if abs(cross) < Self.straightBelow { flat += 1 }
+                if tidying.points.count < 3 { flat += 1 }
             }
             segments += segmentLengths(of: line)
         }
@@ -108,11 +94,34 @@ struct ContourDiagnostics {
     }
 
     /// In metres, on a plane at the latitude of each segment.
-    private func segmentLengths(of line: Contours.Line) -> [Double] {
+    private func segmentLengths(of line: ContourLine) -> [Double] {
         zip(line.points, line.points.dropFirst()).map { a, b in
-            let kx = RoadRepair.metresPerDegree * cos(a.lat * .pi / 180)
-            let dx = (b.lon - a.lon) * kx, dy = (b.lat - a.lat) * RoadRepair.metresPerDegree
-            return (dx * dx + dy * dy).squareRoot()
+            GroundMetres.distance(a.lat, a.lon, b.lat, b.lon, GroundMetres.perLonDegree(at: a.lat))
         }
+    }
+
+    /// In degrees. The kept points are some of all of them, in the same order.
+    private func deviation(_ all: [(lat: Double, lon: Double)]) -> Double {
+        var tidying = LineTidying(flatness: tracer.flatness)
+        for point in all { tidying.add(point) }
+        let kept = tidying.points
+        var worst = 0.0, at = 0
+        for point in all {
+            if at + 1 < kept.count, point == kept[at + 1] { at += 1 }
+            guard at + 1 < kept.count, point != kept[at] else { continue }
+            worst = max(worst, Self.distance(point, from: kept[at], to: kept[at + 1]))
+        }
+        return worst
+    }
+
+    private static func distance(
+        _ point: (lat: Double, lon: Double),
+        from a: (lat: Double, lon: Double),
+        to b: (lat: Double, lon: Double)
+    ) -> Double {
+        let lat = b.lat - a.lat, lon = b.lon - a.lon, square = lat * lat + lon * lon
+        guard square > 0 else { return hypot(point.lat - a.lat, point.lon - a.lon) }
+        let along = max(0, min(1, ((point.lat - a.lat) * lat + (point.lon - a.lon) * lon) / square))
+        return hypot(point.lat - a.lat - along * lat, point.lon - a.lon - along * lon)
     }
 }

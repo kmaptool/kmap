@@ -2,6 +2,7 @@ import Foundation
 
 struct RecoverCheckCommand: CLICommand {
     let arguments: [String]
+    var readsSettings: Bool { true }
 
     func run() async -> Int32 {
         await Interrupts.cancelling { await check() }

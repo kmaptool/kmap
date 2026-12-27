@@ -4,12 +4,11 @@ import Foundation
 struct PBFRewriter {
     let url: URL
     let plan: RepairPlan
-    let network: RoadNetwork
     let language: String
-    var barriers: [Int64: String] = [:]
+    var barriers: [Int64: BarrierWayKind] = [:]
     var ferrataEnds: Set<Int64> = []
-    /// Areas with the venue of another one.
-    var repeatedVenues: Set<Int64> = []
+    /// The areas with the venue of another place.
+    var venues = VenueKeepers()
     var labels = LabelRules()
     /// In the order of their ids.
     var contours: [URL] = []
@@ -17,33 +16,16 @@ struct PBFRewriter {
     var shouldStop: @Sendable () -> Bool = { false }
     var progress = ProgressReport.silent
 
-    /// By the id of the way. The planner numbers the points of a way without those missing in the
-    /// extract.
-    private var inserts: [Int64: [WayInsert]] {
-        var inserts: [Int64: [WayInsert]] = [:]
-        for (way, planned) in plan.inserts {
-            let refs = network.refs[network.points(of: Int(way))]
-            inserts[network.wayID[Int(way)]] = planned.map { insert in
-                let at = refs.startIndex + Int(insert.segment)
-                return WayInsert(
-                    anchor: refs[at],
-                    occurrence: refs[..<at].filter { $0 == refs[at] }.count,
-                    along: insert.along,
-                    node: insert.node
-                )
-            }
-        }
-        return inserts
-    }
-
     private var tables: RewriteTables {
         RewriteTables(
             moves: plan.moves,
             merges: plan.merges,
-            inserts: inserts,
+            routeOutlines: plan.routeOutlines,
+            inserts: plan.wayInserts,
             barriers: barriers,
             ferrataEnds: ferrataEnds,
-            repeatedVenues: repeatedVenues
+            repeatedVenues: venues.repeated,
+            venueContacts: venues.contacts
         )
     }
 
@@ -53,7 +35,8 @@ struct PBFRewriter {
         var output = RewriteOutput(
             writer: try PBFWriter(to: destination),
             additions: RepairAdditions(plan: plan, language: language),
-            contours: contours
+            contours: contours,
+            shouldStop: shouldStop
         )
         var batch = RewriteBatch(width: Machine.readers)
         try Data(contentsOf: url, options: .alwaysMapped).withUnsafeBytes { file in
@@ -80,8 +63,7 @@ struct PBFRewriter {
         with rebuilder: BlockRebuilder,
         into output: inout RewriteOutput
     ) throws {
-        if shouldStop() { throw CancellationError() }
-        if let failure = output.failure { throw failure }
+        try output.check()
         try batch.write(with: rebuilder, into: &output)
     }
 }

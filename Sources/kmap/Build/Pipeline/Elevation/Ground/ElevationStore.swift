@@ -11,12 +11,12 @@ final class ElevationStore: Sendable {
     }
 
     var isOneArcSecond: Bool {
-        let fine = serving().map { DEMDirectories.isOneArcSecond($0.folder) }
+        let fine = serving().map(DEMDirectories.isOneArcSecond)
         let count = fine.filter { $0 }.count
         return count > 0 && count * 2 >= fine.count
     }
 
-    /// Finest first.
+    /// Best first.
     func searchPaths() -> [URL] {
         if let kept = state.withLock({ $0.paths }) { return kept }
         let ranked = walk()
@@ -26,12 +26,8 @@ final class ElevationStore: Sendable {
 
     func forget() { state.withLock { $0.paths = nil } }
 
-    func burned(_ folders: [URL]) {
-        state.withLock {
-            $0.burned = folders
-            $0.paths = nil
-        }
-    }
+    /// - Parameter copies: the folder of each.
+    func burned(_ copies: [DegreeCell: URL]) { state.withLock { $0.burned = copies } }
 
     /// The cells of this map on disk; the cache may hold others'.
     func count() -> Int {
@@ -39,30 +35,24 @@ final class ElevationStore: Sendable {
         return ground.cells.filter { Self.folder(of: $0, in: folders) != nil }.count
     }
 
-    func folder(of cell: (lat: Int, lon: Int)) -> URL? { Self.folder(of: cell, in: searchPaths()) }
+    /// That of its burned copy, or of the first source that has it.
+    func folder(of cell: DegreeCell) -> URL? {
+        state.withLock { $0.burned[cell] } ?? Self.folder(of: cell, in: searchPaths())
+    }
 
     /// Best first. A burned copy counts as its original.
     func sourcesUsed() -> [String] {
-        let used = Set(serving().map(\.folder))
-        var ids: [String] = []
-        for folder in searchPaths() where used.contains(folder) {
-            let id = DEMDirectories.sourceID(of: folder.lastPathComponent)
-            if !ids.contains(id) { ids.append(id) }
-        }
-        return ids
+        func ids(_ folders: [URL]) -> [String] { folders.map { DEMDirectories.sourceID(of: $0.lastPathComponent) } }
+        let used = Set(ids(serving()))
+        return ids(searchPaths()).reduce(into: []) { if used.contains($1), !$0.contains($1) { $0.append($1) } }
     }
 
-    private func serving() -> [(cell: (lat: Int, lon: Int), folder: URL)] {
-        let folders = searchPaths()
-        return ground.cells.compactMap { cell in Self.folder(of: cell, in: folders).map { (cell, $0) } }
-    }
+    /// The folder of each cell on disk.
+    private func serving() -> [URL] { ground.cells.compactMap(folder) }
 
-    private func walk() -> [URL] {
-        DEMDirectories.ranked(chosen: sources.ids, burned: state.withLock { $0.burned })
-    }
+    private func walk() -> [URL] { DEMDirectories.ranked(chosen: sources.ids) }
 
-    private static func folder(of cell: (lat: Int, lon: Int), in folders: [URL]) -> URL? {
-        let name = HGTName.of(lat: cell.lat, lon: cell.lon) + ".hgt"
-        return folders.first { FileTools.exists($0.appendingPathComponent(name)) }
+    private static func folder(of cell: DegreeCell, in folders: [URL]) -> URL? {
+        folders.first { DEMDirectories.holds(cell, in: $0) }
     }
 }

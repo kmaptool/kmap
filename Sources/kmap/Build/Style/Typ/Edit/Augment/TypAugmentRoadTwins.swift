@@ -5,8 +5,7 @@ extension TypAugment {
     /// The first block free in the TYP and the rules is used.
     static let twinBases = [0x11f00, 0x11e00, 0x11d00, 0x11c00, 0x11b00]
 
-    /// Edits the build's TYP copy in place.
-    ///
+    /// Edits the TYP copy of the build in place.
     /// - Returns: road code to twin code for the roads the TYP draws.
     static func twinRoads(in typ: URL, roads: Set<Int>, taken: Set<Int>) -> [Int: Int] {
         guard let data = try? Data(contentsOf: typ) else { return [:] }
@@ -27,6 +26,21 @@ extension TypAugment {
         return twinBases.first { base in drawn.allSatisfy { !used.contains(base | $0.code) } }
     }
 
+    /// Labels kept for the receiver's lists, hidden on the map.
+    static func nothing(_ kind: MapElementKind, _ code: Int, labels: [String] = []) -> [String] {
+        // A line's pattern is 32 pixels long.
+        let (width, height) = kind == .line ? (32, 1) : (8, 8)
+        var out = [kind.typSection, "Type=" + TypeMeaning.hex(code)]
+        out.append("Xpm=\"\(width) \(height) 2 1\"")
+        out.append("\"! c #000000\"")
+        out.append("\"# c none\"")
+        out += [String](repeating: "\"" + String(repeating: "#", count: width) + "\"", count: height)
+        out += labels
+        out.append("FontStyle=NoLabel")
+        out.append("[end]")
+        return out
+    }
+
     /// The roads made transparent, their looks appended under the twin codes.
     private static func twinned(_ drawn: [TypSection], in source: [String], base: Int) -> String {
         var lines = source
@@ -36,7 +50,7 @@ extension TypAugment {
             let original = Array(lines[section.lines])
             copies.insert(copy(original, code: base | section.code), at: 0)
             let labels = original.filter { key(of: $0).hasPrefix("string") }
-            lines.replaceSubrange(section.lines, with: nothing(code: section.code, labels: labels))
+            lines.replaceSubrange(section.lines, with: nothing(.line, section.code, labels: labels))
         }
         var out = lines.joined(separator: "\n")
         if !out.hasSuffix("\n") { out += "\n" }
@@ -51,20 +65,6 @@ extension TypAugment {
     }
 
     private static func key(of line: String) -> String {
-        guard let equals = line.firstIndex(of: "=") else { return "" }
-        return line[..<equals].trimmingCharacters(in: .whitespaces).lowercased()
-    }
-
-    /// Labels kept for the receiver's lists, hidden on the map.
-    static func nothing(code: Int, labels: [String]) -> [String] {
-        var out = ["[_line]", "Type=" + TypeMeaning.hex(code)]
-        out.append("Xpm=\"32 1 2 1\"")
-        out.append("\"! c #000000\"")
-        out.append("\"# c none\"")
-        out.append("\"" + String(repeating: "#", count: 32) + "\"")
-        out += labels
-        out.append("FontStyle=NoLabel")
-        out.append("[end]")
-        return out
+        TypSource.entry(of: line)?.key.lowercased() ?? ""
     }
 }

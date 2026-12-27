@@ -37,6 +37,16 @@ final class VocabularyPassTests: RuleTestCase {
         }
     }
 
+    /// It may be the outline of a school or a quarry too.
+    func testABarrierDoesNotEndTheWay() throws {
+        let stock = try XCTUnwrap(RenumberedRule.all.first { $0.name == "hedge" }).old
+        let text = try run(CliffPass(), on: try run(VocabularyPass(), on: stock, in: "lines"), in: "lines")
+        let rules = TypeRuleReader.rules(in: text)
+            .filter { $0.condition.contains("barrier=") || $0.condition.contains("natural=cliff") }
+        XCTAssertEqual(rules.count, 4)
+        for rule in rules { XCTAssertTrue(rule.changesACopy, rule.raw) }
+    }
+
     func testALiftAndAGradeGoBackToTheNumberTheySharedWithTheirKind() {
         func was(_ code: Int) -> Int? { WidenedNumber.all.first { $0.kind == .line && $0.now == code }?.was }
         XCTAssertEqual(was(0x38), 0x25, "a cable car is a lift")

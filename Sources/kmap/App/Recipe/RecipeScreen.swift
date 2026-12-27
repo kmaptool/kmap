@@ -66,8 +66,8 @@ final class RecipeScreen: Screen {
         }
         switch form.handle(key, ctx: ctx) {
         case .none: return .none
-        case .route(let route): return route
-        case .commit: return startBuild(ctx)
+        case .route(let route): return left(route)
+        case .commit: return left(startBuild(ctx))
         case .profileChosen(let id):
             ctx.settings.useProfile(id)
             return .none
@@ -102,6 +102,12 @@ final class RecipeScreen: Screen {
         }
     }
 
+    /// A build or a cleared cache changes what is still to fetch.
+    private func left(_ route: Route) -> Route {
+        if case .push = route { cost.forget() }
+        return route
+    }
+
     /// Region id to country id, for the split by country: the last ancestor below the continent.
     private static func countries(of regions: [Region], in index: RegionIndex?) -> [String: String] {
         guard let index else { return [:] }
@@ -125,9 +131,8 @@ final class RecipeScreen: Screen {
             form.message = t("this region has no downloadable extract")
             return .none
         }
-        let unknown = recipe.unknownElevationSources
-        guard unknown.isEmpty else {
-            form.message = BuildError.unknownElevationSource(unknown.joined(separator: ", ")).localizedDescription
+        if let error = recipe.elevationSourceError {
+            form.message = error.localizedDescription
             return .none
         }
         // A new install has no Java and no mkgmap: they are offered, and then the build.

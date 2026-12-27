@@ -49,11 +49,26 @@ final class OurNumbersTests: PortTestCase {
     }
 
     func testABandReachesItsTopAndABareResolutionEveryZoomIn() {
-        XCTAssertEqual(OurNumbers.rung(of: "resolution 22-23").banded, true)
-        XCTAssertEqual(OurNumbers.rung(of: "resolution 22-23").finest, 23)
-        XCTAssertEqual(OurNumbers.rung(of: "resolution 22").banded, false)
-        XCTAssertEqual(OurNumbers.rung(of: "resolution 22").finest, GarminGrid.fullResolution)
-        XCTAssertEqual(OurNumbers.rung(of: "continue").finest, GarminGrid.fullResolution)
+        let every = PortThresholds.everyZoom
+        XCTAssertEqual(OurNumbers.reach(of: "resolution 22-23"), ZoomReach(finest: 23, coarsest: 22))
+        XCTAssertEqual(OurNumbers.reach(of: "road_class=1 resolution 22"), ZoomReach(finest: every, coarsest: 22))
+        XCTAssertEqual(
+            OurNumbers.reach(of: "continue"),
+            ZoomReach(finest: every, coarsest: GarminGrid.fullResolution)
+        )
+    }
+
+    func testANumberIsCloseWhereEveryRuleOfItReachesTheClosestZoom() throws {
+        let rules = try index(
+            lines: """
+                highway=primary [0x02 resolution 18-20]
+                highway=track [0x0a resolution 20-22]
+                highway=track & tracktype=grade1 [0x0a resolution 22]
+                highway=path [0x16 resolution 22-24]
+                highway=steps [0x16 resolution 23]
+                """
+        )
+        XCTAssertEqual(OurNumbers.close(in: rules)[.line], [0x16])
     }
 
     func testANumberReachesAsFarAsItsFurthestRule() throws {
@@ -66,7 +81,7 @@ final class OurNumbersTests: PortTestCase {
                 """
         )
         let out = OurNumbers.reach(in: rules)[.line] ?? [:]
-        XCTAssertEqual(out[0x02], 21)
-        XCTAssertEqual(out[0x0a], PortThresholds.everyZoom)
+        XCTAssertEqual(out[0x02], ZoomReach(finest: 21, coarsest: 18))
+        XCTAssertEqual(out[0x0a], ZoomReach(finest: PortThresholds.everyZoom, coarsest: 20))
     }
 }

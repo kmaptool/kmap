@@ -22,6 +22,10 @@ final class App {
 
     func run() async {
         Paths.bootstrap()
+        if let error = ctx.settings.unopened {
+            CLILog.error(SettingsFile.notOpened(error))
+            exit(CLIExit.failed)
+        }
         // The language must be resolved before the first frame is drawn.
         L10n.bootstrap(ctx.settings)
         terminal.start()

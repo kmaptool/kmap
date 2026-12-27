@@ -1,7 +1,7 @@
 import Foundation
 
 struct CompileOptions {
-    /// The index is built at packing. The address options stay: the tiles carry what they find.
+    /// The index is built at packing. The address options stay: the tiles have what they find.
     private static let packOnly: Set<String> = ["--index", "--split-name-index"]
 
     let recipe: BuildRecipe
@@ -53,7 +53,7 @@ struct CompileOptions {
     }
 
     private func sea() -> [String] {
-        guard FileTools.exists(Paths.seaData) else {
+        guard DataPack.sea.isInstalled else {
             // `floodblocker` drops a sea with streets in it, which would flood the land.
             return [
                 "--generate-sea=multipolygon,extend-sea-sectors,close-gaps=6000,floodblocker,land-tag=natural=land"

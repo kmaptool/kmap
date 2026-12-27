@@ -28,30 +28,35 @@ struct PBFReader {
         var batch = InflatedBatch(width: width)
         var buffers = DecodeBuffers()
         try mapped { file in
-            let (blobs, log) = BlobParts.select(try dataBlobs(in: file), of: url, wanted: sink.wantedParts)
+            let all = try dataBlobs(in: file)
+            let (numbers, notes) = try select(all, in: file, wanted: sink.wantedParts)
+            let blobs = numbers.map { all[$0] }
             for first in stride(from: 0, to: blobs.count, by: width) {
                 let range = first..<min(first + width, blobs.count)
                 try checkStop()
                 try batch.inflate(blobs[range])
                 for i in range {
-                    // Not inside `log?.note`, where it is skipped without a log.
-                    let held = try batch.decode(i - first, into: &sink, buffers: &buffers)
-                    log?.note(i, holds: held)
+                    try notes.note(i, holds: batch.decode(i - first, into: &sink, buffers: &buffers))
                 }
                 progress(Double(range.upperBound) / Double(blobs.count))
             }
-            log?.keep()
+            try notes.keep()
         }
     }
 
     /// In file order. `apply` is to empty the sink, which is used again.
     func readInOrder<Sink: OSMSink>(make: () -> Sink, apply: (inout Sink) throws -> Void) throws {
+        try readNumbered(make: make) { sink, _ in try apply(&sink) }
+    }
+
+    /// `readInOrder` with the number of the blob in the file.
+    func readNumbered<Sink: OSMSink>(make: () -> Sink, apply: (inout Sink, Int) throws -> Void) throws {
         try mapped { file in
             let all = try dataBlobs(in: file)
             guard !all.isEmpty else { return }
             let ring = BlockRing(make: make)
-            let (blobs, log) = BlobParts.select(all, of: url, wanted: ring.wantedParts)
-            try decode(blobs, in: ring, log: log, apply: apply)
+            let (numbers, notes) = try select(all, in: file, wanted: ring.wantedParts)
+            try decode(numbers, of: all, in: ring, notes: notes, apply: apply)
         }
     }
 
@@ -63,9 +68,9 @@ struct PBFReader {
         guard !chosen.isEmpty else { return }
         try mapped { file in
             let all = try dataBlobs(in: file)
-            let blobs = all.indices.filter(chosen.contains).map { all[$0] }
             let ring = BlockRing(make: make)
-            try decode(blobs, in: ring, log: nil, apply: apply)
+            try decode(all.indices.filter(chosen.contains), of: all, in: ring, notes: nil) { sink, _ in try apply(&sink)
+            }
         }
     }
 
@@ -75,12 +80,13 @@ struct PBFReader {
         try mapped { file in
             let all = try dataBlobs(in: file)
             guard !all.isEmpty else { return }
-            let (blobs, log) = BlobParts.select(all, of: url, wanted: sinks[0].wantedParts)
+            let (numbers, notes) = try select(all, in: file, wanted: sinks[0].wantedParts)
+            let blobs = numbers.map { all[$0] }
             guard !blobs.isEmpty else { return }
             try checkStop()
-            let lanes = BlockLanes(blobs: blobs, log: log, shouldStop: shouldStop, progress: progress)
+            let lanes = BlockLanes(blobs: blobs, notes: notes, shouldStop: shouldStop, progress: progress)
             try lanes.decode(into: &sinks)
-            log?.keep()
+            try notes.keep()
         }
         return sinks
     }
@@ -98,25 +104,35 @@ struct PBFReader {
         return blobs
     }
 
+    private func select(
+        _ blobs: [UnsafeRawBufferPointer],
+        in file: UnsafeRawBufferPointer,
+        wanted: OSMParts
+    ) throws -> (numbers: [Int], notes: BlobNotes) {
+        let areSorted = PBFBlobs.header(in: file).map(PBFHeader.isSorted) ?? false
+        return try BlobParts.select(blobs, of: url, wanted: wanted, areSorted: areSorted)
+    }
+
     private func checkStop() throws {
         if shouldStop() || Task.isCancelled { throw CancellationError() }
     }
 
     private func decode<Sink: OSMSink>(
-        _ blobs: [UnsafeRawBufferPointer],
+        _ numbers: [Int],
+        of all: [UnsafeRawBufferPointer],
         in ring: BlockRing<Sink>,
-        log: BlobPartsLog?,
-        apply: (inout Sink) throws -> Void
+        notes: BlobNotes?,
+        apply: (inout Sink, Int) throws -> Void
     ) throws {
-        guard !blobs.isEmpty else { return }
+        guard !numbers.isEmpty else { return }
         try checkStop()
         var applied = 0
-        try ring.decode(blobs, log: log) { sink in
+        try ring.decode(numbers.map { all[$0] }, notes: notes) { sink in
             try checkStop()
-            try apply(&sink)
+            try apply(&sink, numbers[applied])
             applied += 1
-            progress(Double(applied) / Double(blobs.count))
+            progress(Double(applied) / Double(numbers.count))
         }
-        log?.keep()
+        try notes?.keep()
     }
 }

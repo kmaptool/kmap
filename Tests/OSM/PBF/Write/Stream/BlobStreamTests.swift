@@ -86,24 +86,8 @@ final class BlobStreamTests: PBFTestCase {
     func testAFailedLastWriteFailsTheStreamAndLeavesNoFile() throws {
         let stream = try BlobStream(to: path())
         stream.submit { [.copied(header: [1], blob: [2])] }
-        let former = signal(SIGXFSZ, SIG_IGN)
-        var limit = rlimit()
-        #if canImport(Glibc)
-        let fileSize = __rlimit_resource_t(RLIMIT_FSIZE.rawValue)
-        #else
-        let fileSize = RLIMIT_FSIZE
-        #endif
-        getrlimit(fileSize, &limit)
-        let usual = limit
-        limit.rlim_cur = 0
-        setrlimit(fileSize, &limit)
-        let end = Result { try stream.finish() }
-        let plain = Result { try Data([1]).write(to: path("plain")) }
-        limit = usual
-        setrlimit(fileSize, &limit)
-        signal(SIGXFSZ, former)
-        if case .success = plain { throw XCTSkip("the limit of the file size is not kept here, as on WSL1") }
-        XCTAssertThrowsError(try end.get())
+        let end = try withoutRoom { Result { try stream.finish() } }
+        XCTAssertThrowsError(try end.get()) { XCTAssertTrue(ErrorWords.of($0).contains(path().path), "\($0)") }
         XCTAssertFalse(stream.landed)
     }
     #endif
@@ -122,10 +106,10 @@ final class BlobStreamTests: PBFTestCase {
         XCTAssertEqual(try names().count, 1)
         during.removeAll()
         XCTAssertEqual(try names(), [])
+        XCTAssertThrowsError(try cut.finish()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
         let whole = try BlobStream(to: folder.appendingPathComponent("whole.pbf"), unfinished: after)
         try whole.finish()
         after.removeAll()
         XCTAssertEqual(try names(), ["whole.pbf"])
-        withExtendedLifetime(cut) {}
     }
 }

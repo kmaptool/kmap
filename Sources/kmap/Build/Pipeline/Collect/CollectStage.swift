@@ -6,6 +6,8 @@ struct CollectStage: BuildStep {
 
     func run(_ map: CompiledMap) throws -> [BuildOutput] {
         board.set(.collect, .running, t("copying"))
+        // One may have been too young when the build began.
+        AbandonedOutputs(folder: recipe.outputDirectory).sweep()
         let (folder, lock) = claimedDestination()
         defer { withExtendedLifetime(lock) {} }
         Paths.ensure(folder)

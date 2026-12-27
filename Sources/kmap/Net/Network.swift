@@ -1,13 +1,7 @@
 import Foundation
 
-/// Whether this process may reach the network. A test run may not, and that is decided
-/// here, as `Paths.root` decides where a test writes, rather than test by test.
-///
-/// A screen's `tick` starts fetches of its own in the background: the region index, the
-/// packs' news. A test that drew whatever came back was drawing the network, not the
-/// screen; and on Linux a fetch still under way as the test process exited made
-/// FoundationNetworking's first session there, which libcurl refused, and the process
-/// crashed after its tests had passed.
+/// Whether this process may reach the network. A test run may not: screens start requests in the
+/// background, and on Linux one still running at the exit crashes the process.
 enum Network {
     static let isOpen = !Paths.isATestRun
 

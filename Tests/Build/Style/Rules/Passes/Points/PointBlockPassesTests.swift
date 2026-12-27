@@ -16,6 +16,56 @@ final class PointBlockPassesTests: RuleTestCase {
         )
     }
 
+    /// Above the rule for areas, which keeps one with any of the keys.
+    func testAPlaceIsNotWhatItSaysItIsNot() throws {
+        for file in ["points", "polygons"] {
+            let rules = try run(AbsentKindPass(), on: stock, in: file)
+            XCTAssertTrue(rules.hasPrefix("# --- kmap: kinds that a place is not") && rules.hasSuffix(stock))
+            for key in ["amenity", "healthcare", "man_made", "office", "shop", "tourism"] {
+                XCTAssertTrue(rules.contains("\n\(key)=no { delete \(key) }"), key)
+            }
+        }
+    }
+
+    /// First, as a drawn object goes to the search at once.
+    func testAMovedNumberIsNotInTheSearchOfNumbers() throws {
+        for file in RuleFiles.drawing {
+            let rules = try run(MovedNumberPass(), on: stock, in: file)
+            XCTAssertTrue(rules.hasPrefix("# --- kmap: house numbers of repeated venues") && rules.hasSuffix(stock))
+            let rule = try XCTUnwrap(
+                rules.components(separatedBy: "\n").first { $0.hasPrefix("kmap:moved_number=yes") }
+            )
+            XCTAssertTrue(rule.hasSuffix(" { set mkgmap:numbers=false }"))
+            XCTAssertEqual(rule.contains("!="), file == "lines", file)
+        }
+    }
+
+    /// A square would lose the houses on it.
+    func testNoRoadIsTakenOutOfTheSearchOfNumbers() throws {
+        let rule = try XCTUnwrap(
+            try run(MovedNumberPass(), on: stock, in: "lines").components(separatedBy: "\n")
+                .first { $0.hasPrefix("kmap:moved_number=yes") }
+        )
+        // "highway!=*" spares "highway=", and "man_made!=pier" that alone.
+        let spared = rule.prefix { $0 != "{" }.components(separatedBy: CharacterSet(charactersIn: " &*"))
+            .filter { $0.contains("!=") }.map { $0.replacingOccurrences(of: "!=", with: "=") }
+        let lines = try String(
+            contentsOf: RealBaseStyle.preparedDirectory().appendingPathComponent("lines"),
+            encoding: .utf8
+        )
+        // Ferries have no numbers in the stock rules, and no venue is a repair.
+        let roads = lines.replacing("\n    ", with: " ").split(separator: "\n").filter {
+            !$0.hasPrefix("#") && !$0.hasPrefix("route=ferry") && !$0.hasPrefix(KmapTag.repair)
+                && $0.contains("road_class=")
+        }
+        XCTAssertGreaterThan(roads.count, 10)
+        let left = roads.filter { road in
+            let condition = road.prefix { $0 != "{" && $0 != "[" }
+            return !spared.contains(where: condition.contains)
+        }
+        XCTAssertEqual(left.map(String.init), [])
+    }
+
     func testAParkingIsLabelledBeforeTheStockRuleDrawsIt() throws {
         let rules = try run(ParkingPass(words: english), on: stock, in: "points")
         XCTAssertTrue(rules.hasSuffix(stock))

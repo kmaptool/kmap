@@ -20,8 +20,8 @@ struct RuleFit: BuildStep {
         let mine = StyleSnapshot(context: context).folder
         guard FileTools.exists(mine) || (try? SharedStyles().snapshot(shared, to: mine)) != nil else { return shared }
         let rules = RuleFiles(directory: mine)
-        let moved = try RepairMarkMove(moves: typ?.moved ?? [:]).apply(to: rules)
-        if moved > 0 { log.append("\(moved) repair rule(s) moved with their mark") }
+        let moved = try MarkMove(moves: typ?.moved ?? [:]).apply(to: rules)
+        if moved > 0 { log.append("\(moved) rule(s) moved to the new numbers of kmap marks") }
         try fit(rules)
         return mine
     }
@@ -29,7 +29,8 @@ struct RuleFit: BuildStep {
     func fit(_ rules: RuleFiles) throws {
         let source = MapPalette.source(of: recipe.style)
         // Unpainted, the receiver draws its own marker.
-        if source?.section(.point, FerrataEndPass.code) == nil {
+        let end = MapMark.ferrataEnd, compiled = MapPalette.source(at: typ?.url ?? recipe.style.typURL)
+        if compiled.map({ end.isDrawn(in: $0, on: typ?.moved[end.kind]?[end.code]) }) != true {
             try FerrataEndRemoval().apply(to: rules)
         }
         // The fallback first: what neither number paints goes quiet. A user's folder keeps its
@@ -62,21 +63,19 @@ struct RuleFit: BuildStep {
         return (split, split > 0 ? roads : [])
     }
 
-    /// A TYP not made for kmap's numbers leaves the rest to the receiver on purpose.
+    /// A TYP not made for kmap's numbers leaves the rest to the receiver.
     private func quieten(_ rules: RuleFiles, to source: TypSource) throws {
-        guard
-            source.lines.contains(where: {
-                $0.trimmingCharacters(in: .whitespaces).hasSuffix(StylePort.forOurNumbers)
-            })
-        else { return }
+        guard StylePort.isForOurNumbers(source) else { return }
         let quiet = try PaletteFilter(palette: source, chosen: Self.handPicked()).apply(to: rules, log: log)
-        // A rule that could not be silenced is painted clear.
-        guard let copy = ownCopy, let lines = quiet.left[.line], !lines.isEmpty else { return }
-        guard let cleared = TypAugment.paintClear(lines: lines, in: copy) else {
-            log.warn("the TYP copy could not be written: the receiver draws \(lines.count) line(s) its own way")
+        // What is still drawn without a picture is made transparent.
+        guard let copy = ownCopy, !quiet.left.values.allSatisfy(\.isEmpty) else { return }
+        guard let cleared = TypAugment.paintClear(quiet.left, in: copy) else {
+            log.warn("the TYP copy could not be changed: some numbers are drawn in the default style of the receiver")
             return
         }
-        if cleared > 0 { log.append("\(cleared) line(s) painted clear: this palette draws nothing there") }
+        if cleared > 0 {
+            log.append("\(cleared) type number(s) made transparent: no picture in the TYP file")
+        }
     }
 
     private static func handPicked() -> [MapElementKind: Set<Int>] {

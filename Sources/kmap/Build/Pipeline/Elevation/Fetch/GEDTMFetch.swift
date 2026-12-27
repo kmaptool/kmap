@@ -7,52 +7,90 @@ struct GEDTMFetch: BuildStep {
     let progress: ElevationProgress
     let source: GEDTM30
 
-    func run(last: Bool, report: ProgressReport) async throws {
-        Paths.ensure(source.cacheDirectory)
-        let wanted = SourceCells(context: context, relief: relief).left(to: source.sourceID)
-        guard !wanted.isEmpty else { return }
+    func run(_ step: FetchStep) async throws -> [UnreachedCells] {
+        let wanted = SourceCells(context: context, relief: relief).left(to: source)
+        guard wanted.contains(where: { !source.isDone($0) }) else { return outside(wanted) }
         // To the end: another kmap would clear chunks this one still converts from.
-        Paths.ensure(source.chunkDirectory)
-        let lock = try await Downloader(log: log).holdingDownload(of: source.chunkDirectory)
+        try Paths.make(source.chunks.directory)
+        let lock = try await Downloader(log: log).holdingDownload(of: source.chunks.directory)
         defer { withExtendedLifetime(lock) {} }
-        let unconverted = wanted.filter { !source.isDone(lat: $0.lat, lon: $0.lon) }
+        let unconverted = wanted.filter { !source.isDone($0) }
         guard !unconverted.isEmpty else {
             log.debug("all \(wanted.count) \(source.label) cell(s) already done")
-            return
+            return outside(wanted)
         }
+        try Paths.make(source.cacheDirectory)
+        do {
+            return try await fetch(unconverted, step) + outside(wanted)
+        } catch {
+            try control.rethrowIfFinal(error)
+            let left = unconverted.filter { !source.isDone($0) }
+            return [UnreachedCells(source: source.label, cells: left, reason: .cutShort(error))] + outside(wanted)
+        }
+    }
 
-        source.dropStaleChunks()
+    private func outside(_ cells: [DegreeCell]) -> [UnreachedCells] {
+        let cells = cells.filter(source.marks.isOutside)
+        return cells.isEmpty ? [] : [UnreachedCells(source: source.label, cells: cells, reason: .unpublished)]
+    }
+
+    /// - Returns: the cells with a chunk that did not come. The others are converted.
+    private func fetch(_ unconverted: [DegreeCell], _ step: FetchStep) async throws -> [UnreachedCells] {
         log.step("reading the \(source.label) tile index")
-        let read = source.remote()
-        let layout = try await GEDTM30.parsing { try await GEDTM30.layout(read: read) }
-        let needs = try needs(of: unconverted, layout)
-        let under = Set(needs.flatMap(\.tiles))
-        let spans = try await GEDTM30.parsing { try await GEDTM30.spans(of: under, in: layout, read: read) }
-        try await download(Array(spans.sorted { $0.key < $1.key }.map(\.value)), report: report)
+        let reader = RemoteFileReader(file: source.file, server: control.servers, log: log)
+        let index = try await GEDTM30Index(reader)
+        let needs = try needs(of: unconverted, index.layout)
+        let spans = try await index.spans(of: Set(needs.flatMap(\.tiles)))
+        let trouble = try await GEDTMDownload(
+            context: context,
+            source: source,
+            copy: reader.copy,
+            begins: { progress.fetchStarted() }
+        )
+        .run(spans.sorted { $0.key < $1.key }.map(\.value), report: step.report)
+        guard let trouble else {
+            if step.endsDownloads { progress.downloadsFinished() }
+            try await convert(needs, of: needs, step, layout: index.layout, spans: spans)
+            return []
+        }
+        // The file may be another one by now.
+        if DownloadError.isOfTheFile(trouble) { source.file.forget() }
+        let whole = needs.filter { $0.tiles.allSatisfy { spans[$0].map(source.chunks.has) ?? true } }
+        if !whole.isEmpty { try await convert(whole, of: needs, step, layout: index.layout, spans: spans) }
+        let left = Set(needs.map(\.cell)).subtracting(whole.map(\.cell))
+        let cells = unconverted.filter(left.contains)
+        return [UnreachedCells(source: source.label, cells: cells, reason: .cutShort(trouble))]
+    }
 
-        if last { progress.downloadsFinished() }
+    /// - Parameter all: the cells that need the chunks. One shared with a cell not converted now
+    ///   stays.
+    private func convert(
+        _ needs: [GEDTMCellNeed],
+        of all: [GEDTMCellNeed],
+        _ step: FetchStep,
+        layout: GEDTM30Layout,
+        spans: [Int: GEDTM30Span]
+    ) async throws {
         progress.buildStarted(t("converting"))
-        let outcome = try await convert(needs, layout: layout, spans: spans)
-        // A chunk goes once no cell needing it is left.
-        let kept = Set(outcome.failed.flatMap(\.tiles))
-        for (tile, span) in spans where !kept.contains(tile) { FileTools.removeIfPresent(source.chunk(span)) }
+        progress.conversionStarted(step.index, cells: needs.count)
+        let use = GEDTMChunkUse(all, files: spans.mapValues(source.chunks.file))
+        let outcome = try await convert(needs, use, GEDTM30Conversion(layout: layout), spans: spans)
         log.ok(
             "\(outcome.converted) \(source.label) tile(s) converted"
                 + (outcome.sea > 0 ? ", \(outcome.sea) open sea" : "")
         )
-        if outcome.converted == 0, last, relief.store.count() == 0 { throw BuildError.noElevationTiles }
     }
 
     /// One outside the source is remembered, so a rebuild skips the index.
     private func needs(
-        of cells: [(lat: Int, lon: Int)],
-        _ layout: GEDTM30.Layout
+        of cells: [DegreeCell],
+        _ layout: GEDTM30Layout
     ) throws -> [GEDTMCellNeed] {
         var needs: [GEDTMCellNeed] = []
         for cell in cells {
-            let tiles = try layout.tiles(lat: cell.lat, lon: cell.lon, nodes: source.nodes)
+            let tiles = try layout.tiles(under: cell)
             if tiles.isEmpty {
-                try? source.leave(source.outsideMark(lat: cell.lat, lon: cell.lon))
+                try source.marks.leaveOutside(cell)
             } else {
                 needs.append(GEDTMCellNeed(cell: cell, tiles: tiles))
             }
@@ -63,76 +101,49 @@ struct GEDTMFetch: BuildStep {
         return needs
     }
 
-    /// Only what is missing: a chunk on disk is whole.
-    private func download(_ spans: [GEDTM30.Span], report: ProgressReport) async throws {
-        let chunks = spans.filter { $0.count > 0 && !FileTools.exists(source.chunk($0)) }
-        let weight = chunks.reduce(0) { $0 + $1.count }
-        log.step("fetching \(chunks.count) \(source.label) tile(s), \(Fmt.bytes(Int64(weight)))")
-        guard !chunks.isEmpty else { return }
-        progress.fetchStarted()
-        let fetched = Counter(), flight = Flight()
-        let watch = FetchWatch(board: board, source: source.label, total: chunks.count, flight: flight, report: report)
-            .start { fetched.value }
-        defer { watch.cancel() }
-        try await TaskLanes.run(chunks.count, atOnce: ElevationFetch.lanes) { index in
-            let span = chunks[index], downloader = Downloader(log: log)
-            flight.joined(downloader)
-            var arrived: Int64 = 0
-            defer { flight.left(downloader, carrying: arrived) }
-            try await downloader.download(
-                url: source.url,
-                from: span.offset,
-                count: Int64(span.count),
-                to: source.chunk(span),
-                locking: false
-            )
-            arrived = Int64(span.count)
-            fetched.increment()
-        }
-    }
-
     /// Each decodes its own tiles: a shared cache over a wide region would hold gigabytes.
     private func convert(
         _ needs: [GEDTMCellNeed],
-        layout: GEDTM30.Layout,
-        spans: [Int: GEDTM30.Span]
-    ) async throws -> (converted: Int, sea: Int, failed: [GEDTMCellNeed]) {
+        _ use: GEDTMChunkUse,
+        _ conversion: GEDTM30Conversion,
+        spans: [Int: GEDTM30Span]
+    ) async throws -> (converted: Int, sea: Int) {
         let converted = Counter()
         let sea = Counter()
-        let failed = Locked<[Int]>([])
-        progress.conversionStarted(needs.count)
         try await TaskLanes.run(needs.count, atOnce: Machine.workers) { index in
             let cell = needs[index].cell
-            let name = HGTName.of(lat: cell.lat, lon: cell.lon)
-            let destination = source.cachedTile(lat: cell.lat, lon: cell.lon)
+            let destination = source.cachedTile(cell)
             do {
-                let ground = try source.write(lat: cell.lat, lon: cell.lon, layout: layout, to: destination) {
-                    tile in
+                let ground = try conversion.write(cell, to: destination) { tile in
                     guard let span = spans[tile], span.count > 0 else { return nil }
                     // A chunk that does not decode is fetched again next time.
+                    let chunk = source.chunks.file(span)
                     do {
-                        let data = try Data(contentsOf: source.chunk(span))
-                        guard data.count == span.count else { throw GEDTM30.Trouble.truncated }
-                        return try GEDTM30.decode(data, layout: layout)
+                        let data = try Data(contentsOf: chunk)
+                        guard data.count == span.count else { throw GEDTM30Trouble.truncated }
+                        return try conversion.samples(data)
                     } catch {
-                        FileTools.removeIfPresent(source.chunk(span))
+                        // Another cell on the same tile may have removed it.
+                        guard FileTools.exists(chunk) else { throw GEDTM30Trouble.truncated }
+                        // Its place may be of an earlier edition of the file.
+                        source.file.forget()
+                        FileTools.removeIfPresent(chunk)
                         throw error
                     }
                 }
                 if ground > 0 {
                     converted.increment()
                 } else {
-                    try source.leave(source.seaMark(lat: cell.lat, lon: cell.lon))
+                    try source.marks.leaveSea(cell)
                     sea.increment()
                 }
+                use.converted(needs[index])
             } catch {
-                FileTools.removeIfPresent(destination)
-                failed.withLock { $0.append(index) }
-                log.warn("\(name): could not be converted — \(ErrorWords.of(error))")
+                try control.rethrowIfFinal(error)
+                log.warn("\(cell.name): could not be converted — \(ErrorWords.of(error))")
             }
             progress.cellConverted()
         }
-        let lost = failed.withLock { $0 }.map { needs[$0] }
-        return (converted.value, sea.value, lost)
+        return (converted.value, sea.value)
     }
 }

@@ -4,7 +4,7 @@ import Foundation
 extension LoopbackServer.Reply {
     static let modified = "Tue, 06 Oct 2026 20:00:00 GMT"
 
-    static func serving(_ file: Data, to request: LoopbackServer.Request) -> Self {
+    static func serving(_ file: Data, to request: LoopbackServer.Request, modified: String = modified) -> Self {
         var headers = [("Content-Length", "\(file.count)"), ("Last-Modified", modified), ("Accept-Ranges", "bytes")]
         if request.method == "HEAD" { return .init(status: 200, headers: headers) }
         guard let range = request.header("Range"), let dash = range.firstIndex(of: "-"),

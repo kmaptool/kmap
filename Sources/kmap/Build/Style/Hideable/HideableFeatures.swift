@@ -32,13 +32,19 @@ enum HideableFeatures {
         )
     ]
 
-    private static let cached = Locked<[HideableFeature]?>(nil)
+    private static let cached = Locked<(all: [HideableFeature], tags: Set<String>)?>(nil)
 
-    static var all: [HideableFeature] {
-        cached.withLock { held in
-            if let held { return held }
-            let made = curated + HideableCatalogueParser.parse(HideableCatalogue.text())
-            held = made
+    static var all: [HideableFeature] { held.all }
+
+    /// What the map draws on its own, as `key=value`.
+    static var tags: Set<String> { held.tags }
+
+    private static var held: (all: [HideableFeature], tags: Set<String>) {
+        cached.withLock { cached in
+            if let cached { return cached }
+            let all = curated + HideableCatalogueParser.parse(HideableCatalogue.text())
+            let made = (all, Set(all.flatMap(\.tags)))
+            cached = made
             return made
         }
     }
@@ -73,8 +79,8 @@ enum HideableFeatures {
             name: name,
             category: "Barriers and gates",
             note: note,
-            // The .gpi does not know the way a barrier stands on, so any choice drops them all.
-            tag: "barrier=*",
+            // A barrier is no point of the custom POI file.
+            tags: [],
             substitutions: BarrierRules.groups.map { group in
                 (
                     file: "points",

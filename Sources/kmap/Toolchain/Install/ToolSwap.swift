@@ -50,9 +50,19 @@ enum ToolSwap {
 
     /// Puts back a tool set aside by an install cut short, see `FileTools.replace`.
     static func settleInterrupted(in tools: URL = Paths.tools) {
+        let mkgmap = tools.appendingPathComponent(MkgmapRelease.folder.lastPathComponent)
+        // Both jars run with the same libraries.
+        let jars = [MkgmapRelease.jarName, MkgmapPatch.jarName].map { mkgmap.appendingPathComponent($0) }
         alone {
-            FileTools.settleSetAside(in: tools)
-            FileTools.settleSetAside(in: tools.appendingPathComponent("mkgmap", isDirectory: true))
+            for tool in [tools.appendingPathComponent(OwnJava.home.lastPathComponent), mkgmap] {
+                FileTools.settleSetAside(of: [tool])
+            }
+            FileTools.settleSetAside(of: jars + [MkgmapJar.libraries(beside: jars[0])])
+            FileTools.removeCopies(in: mkgmap)
+            for pack in DataPack.all {
+                let file = tools.appendingPathComponent(pack.file.lastPathComponent)
+                FileTools.settleSetAside(of: [FileTools.resolvingLinks(file)])
+            }
         }
     }
 }

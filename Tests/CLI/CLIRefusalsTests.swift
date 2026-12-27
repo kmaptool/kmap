@@ -132,9 +132,5 @@ final class CLIRefusalsTests: XCTestCase {
             let said = await refusal(of: ["build", "region-a", bad])
             XCTAssertTrue(said.contains(String(bad.prefix { $0 != "=" })), said)
         }
-        XCTAssertEqual(DEMSources.unknownIDs(in: "copernicus1, view3,fabdem1,gedtm1,copernicus90"), [])
-        XCTAssertEqual(DEMSources.unknownIDs(in: "copernicus1,mars"), ["mars"])
-        // By their exact names: a word that only starts like one is not one.
-        XCTAssertEqual(DEMSources.unknownIDs(in: "view1,view2,srtm1,alos1"), ["view2", "srtm1", "alos1"])
     }
 }

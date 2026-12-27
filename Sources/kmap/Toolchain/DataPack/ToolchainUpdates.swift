@@ -31,6 +31,7 @@ enum ToolchainUpdates: String, Codable, CaseIterable {
     func stillGood(checked: Date?, now: Date = Date()) -> Bool {
         guard let interval else { return true }
         guard let checked else { return false }
-        return now.timeIntervalSince(checked) < interval
+        // One ahead of now is of a wrong clock.
+        return (0..<interval).contains(now.timeIntervalSince(checked))
     }
 }

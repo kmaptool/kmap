@@ -18,7 +18,7 @@ final class NodePlacerTests: SplitTestCase {
         XCTAssertEqual(areas(1), [0])
         XCTAssertEqual(areas(2), [0, 1])
         XCTAssertEqual(areas(3), [1])
-        XCTAssertEqual(nodes.table.value(for: 4), AreaNames.outside)
+        XCTAssertEqual(nodes.table.value(for: 4), AreaNames.outside(on: .east))
         XCTAssertNil(nodes.table.value(for: 5))
     }
 

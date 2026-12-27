@@ -2,172 +2,169 @@ import XCTest
 
 @testable import kmap
 
-/// A damaged or hostile GeoTIFF is refused at the door: no huge allocation, no overflow
-/// trap, no read of what the reader does not use.
+/// A damaged file is refused before it takes memory or traps.
 final class GeoTIFFDamageTests: XCTestCase {
-    private struct Tag {
-        let tag: Int, type: Int, count: Int
-        let bytes: [UInt8]
-    }
-
-    private static func le16(_ v: Int) -> [UInt8] { [UInt8(truncatingIfNeeded: v), UInt8(truncatingIfNeeded: v >> 8)] }
-    private static func le32(_ v: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: v >> (8 * $0)) } }
-    private static func le64(_ v: UInt64) -> [UInt8] {
-        (0..<8).map { UInt8(truncatingIfNeeded: v >> (8 * UInt64($0))) }
-    }
-    private static func short(_ tag: Int, _ values: [Int]) -> Tag {
-        Tag(tag: tag, type: 3, count: values.count, bytes: values.flatMap(le16))
-    }
-    private static func long(_ tag: Int, _ values: [Int]) -> Tag {
-        Tag(tag: tag, type: 4, count: values.count, bytes: values.flatMap(le32))
-    }
-    private static func double(_ tag: Int, _ values: [Double]) -> Tag {
-        Tag(tag: tag, type: 12, count: values.count, bytes: values.flatMap { le64($0.bitPattern) })
-    }
-
-    /// A classic little-endian TIFF: header, the directory at 8, its values, then `body`.
-    private static func tiff(_ tags: (Int) -> [Tag], body: [UInt8]) -> [UInt8] {
-        func build(_ bodyAt: Int) -> [UInt8] {
-            let list = tags(bodyAt).sorted { $0.tag < $1.tag }
-            let directorySize = 2 + list.count * 12 + 4
-            var entries = le16(list.count), values: [UInt8] = []
-            for tag in list {
-                entries += le16(tag.tag) + le16(tag.type) + le32(tag.count)
-                if tag.bytes.count <= 4 {
-                    entries += tag.bytes + [UInt8](repeating: 0, count: 4 - tag.bytes.count)
-                } else {
-                    entries += le32(8 + directorySize + values.count)
-                    values += tag.bytes
-                }
-            }
-            var header: [UInt8] = [0x49, 0x49]
-            header += le16(42)
-            header += le32(8)
-            return header + entries + le32(0) + values
-        }
-        return build(build(0).count) + body
-    }
-
-    /// 1 band of int16 in 1 tile, with the size and the placement given.
-    private func file(
-        width: Tag,
-        height: Tag,
+    /// 1 band of Int16 in 1 tile.
+    private func open(
+        width: TIFFEntry = TIFFBuilder.short(.imageWidth, 1),
         tile: Int = 1,
         scale: [Double] = [1.0 / 3600, 1.0 / 3600, 0],
-        tie: [Double] = [0, 0, 0, 30, 46, 0],
-        extra: [Tag] = []
-    ) throws -> URL {
-        let bytes = Self.tiff(
+        tie: [Double] = [0, 0, 0, 30, 46, 0]
+    ) throws -> GeoTIFF {
+        let size = 2 * tile * tile
+        let file = TIFFBuilder.file(
             { at in
                 [
-                    width, height,
-                    Self.short(TIFF.Tag.bitsPerSample, [16]), Self.short(TIFF.Tag.compression, [1]),
-                    Self.short(TIFF.Tag.sampleFormat, [2]),
-                    Self.short(TIFF.Tag.tileWidth, [tile]), Self.short(TIFF.Tag.tileLength, [tile]),
-                    Self.long(TIFF.Tag.tileOffsets, [at]), Self.long(TIFF.Tag.tileByteCounts, [2 * tile * tile]),
-                    Self.double(TIFF.Tag.modelPixelScale, scale), Self.double(TIFF.Tag.modelTiepoint, tie)
-                ] + extra
+                    width, TIFFBuilder.short(.imageLength, tile), TIFFBuilder.short(.bitsPerSample, 16),
+                    TIFFBuilder.short(.compression, 1), TIFFBuilder.short(.sampleFormat, 2),
+                    TIFFBuilder.short(.tileWidth, tile), TIFFBuilder.short(.tileLength, tile),
+                    TIFFBuilder.long(.tileOffsets, [at]), TIFFBuilder.long(.tileByteCounts, [size]),
+                    TIFFBuilder.double(.modelPixelScale, scale), TIFFBuilder.double(.modelTiepoint, tie)
+                ]
             },
-            body: [UInt8](repeating: 0x11, count: 2 * tile * tile)
+            body: [UInt8](repeating: 0x11, count: size)
         )
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("damaged-\(UUID().uuidString).tif")
-        try FileTools.write(Data(bytes), to: url)
-        addTeardownBlock { FileTools.removeIfPresent(url) }
-        return url
+        let url = try scratchFolder().appendingPathComponent("damaged.tif")
+        try FileTools.write(file, to: url)
+        return try GeoTIFF(contentsOf: url)
     }
 
     func testAnOrdinaryFileOpens() throws {
-        let url = try file(
-            width: Self.short(TIFF.Tag.imageWidth, [2]),
-            height: Self.short(TIFF.Tag.imageLength, [2]),
-            tile: 2
-        )
-        XCTAssertEqual(try GeoTIFF(contentsOf: url).width, 2)
+        XCTAssertEqual(try open(width: TIFFBuilder.short(.imageWidth, 2), tile: 2).width, 2)
     }
 
-    /// A size its single tile cannot hold: a row of it would be gigabytes.
-    func testASizeNotItsTileGridsIsRefused() throws {
-        for width in [Self.double(TIFF.Tag.imageWidth, [9e14]), Self.long(TIFF.Tag.imageWidth, [0xFFFF_FFFF])] {
-            let url = try file(width: width, height: Self.short(TIFF.Tag.imageLength, [1]))
-            XCTAssertThrowsError(try GeoTIFF(contentsOf: url))
-        }
+    /// A row of it would be gigabytes.
+    func testASizeItsTilesDoNotHoldIsRefused() {
+        XCTAssertThrowsError(try open(width: TIFFBuilder.double(.imageWidth, [9e14])))
+        XCTAssertThrowsError(try open(width: TIFFBuilder.long(.imageWidth, [0xFFFF_FFFF])))
     }
 
-    /// Placed off the globe: every figure made of it later would overflow.
-    func testAPlacementOffTheGlobeIsRefused() throws {
-        for (scale, tie) in [
-            ([1e300, 1e300, 0.0], [0, 0, 0, 30, 47, 0.0]), ([1.0 / 1200, 1.0 / 1200, 0], [0, 0, 0, 1e17, 47, 0])
-        ] {
-            let url = try file(
-                width: Self.short(TIFF.Tag.imageWidth, [1]),
-                height: Self.short(TIFF.Tag.imageLength, [1]),
-                scale: scale,
-                tie: tie
-            )
-            XCTAssertThrowsError(try GeoTIFF(contentsOf: url))
-        }
+    func testAPlaceOffTheGlobeIsRefused() {
+        XCTAssertThrowsError(try open(scale: [1e300, 1e300, 0]))
+        XCTAssertThrowsError(try open(tie: [0, 0, 0, 1e17, 47, 0]))
     }
 
-    /// Tags the reader does not use are skipped, however many numbers they claim.
-    func testTagsNotReadCostNothing() throws {
-        let flood = (0..<50).map {
-            Tag(tag: 40_000 + $0, type: 1, count: 1 << 20, bytes: [UInt8](repeating: 0, count: 8))
-        }
-        let url = try file(
-            width: Self.short(TIFF.Tag.imageWidth, [1]),
-            height: Self.short(TIFF.Tag.imageLength, [1]),
-            extra: flood
-        )
-        let started = Date()
-        XCTAssertNoThrow(try GeoTIFF(contentsOf: url))
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
-    }
-
-    // MARK: GEDTM30
-
-    private func gedtm(
-        width: Int,
-        height: Int,
-        tile: Int,
-        tiles: Int,
-        tie: [Double] = [0, 0, 0, 30, 47, 0]
-    ) -> GEDTM30.Read {
-        let bytes = Self.tiff(
+    /// A raster of 4 x 1 samples in 4 tiles.
+    private func row(
+        offsets: (Int) -> [Int],
+        bytes: Int = 2,
+        counts: [Int]? = nil,
+        more: [TIFFEntry] = [],
+        body: [UInt8]
+    ) throws -> GeoTIFF {
+        let second = 1.0 / 3600
+        let file = TIFFBuilder.file(
             { at in
                 [
-                    Self.long(TIFF.Tag.imageWidth, [width]), Self.long(TIFF.Tag.imageLength, [height]),
-                    Self.short(TIFF.Tag.bitsPerSample, [32]), Self.short(TIFF.Tag.compression, [8]),
-                    Self.short(TIFF.Tag.sampleFormat, [3]),
-                    Self.short(TIFF.Tag.tileWidth, [tile]), Self.short(TIFF.Tag.tileLength, [tile]),
-                    Self.long(TIFF.Tag.tileOffsets, Array(repeating: at, count: tiles)),
-                    Self.long(TIFF.Tag.tileByteCounts, Array(repeating: 0, count: tiles)),
-                    Self.double(TIFF.Tag.modelPixelScale, [1.0 / 3600, 1.0 / 3600, 0]),
-                    Self.double(TIFF.Tag.modelTiepoint, tie)
-                ]
+                    TIFFBuilder.short(.imageWidth, 4), TIFFBuilder.short(.imageLength, 1),
+                    TIFFBuilder.short(.bitsPerSample, 16), TIFFBuilder.short(.compression, 1),
+                    TIFFBuilder.short(.sampleFormat, 2), TIFFBuilder.short(.tileWidth, 1),
+                    TIFFBuilder.short(.tileLength, bytes / 2), TIFFBuilder.long(.tileOffsets, offsets(at)),
+                    TIFFBuilder.long(.tileByteCounts, counts ?? Array(repeating: bytes, count: 4)),
+                    TIFFBuilder.double(.modelPixelScale, [second, second, 0]),
+                    TIFFBuilder.double(.modelTiepoint, [0, 0, 0, 30, 46, 0])
+                ] + more
             },
-            body: []
+            body: body
         )
-        return { offset, count in
-            guard offset >= 0, offset < Int64(bytes.count), count >= 0 else { return Data() }
-            return Data(bytes[Int(offset)..<min(bytes.count, Int(offset) + count)])
+        let url = try scratchFolder().appendingPathComponent("row.tif")
+        try FileTools.write(file, to: url)
+        return try GeoTIFF(contentsOf: url)
+    }
+
+    /// A small file could unpack to any size.
+    func testTilesThatShareTheirBytesAreRefused() throws {
+        let body = [UInt8](repeating: 1, count: 4096)
+        XCTAssertNoThrow(try row(offsets: { at in (0..<4).map { at + $0 * 1024 } }, bytes: 1024, body: body))
+        XCTAssertThrowsError(try row(offsets: { Array(repeating: $0, count: 4) }, bytes: 4096, body: body)) { error in
+            guard case GeoTIFFTrouble.truncated = error else { return XCTFail("\(error)") }
         }
     }
 
-    func testAGEDTMGridPastAnyGlobeIsRefused() async throws {
-        do {
-            _ = try await GEDTM30.layout(read: gedtm(width: 0xFFFF_FFFF, height: 0xFFFF_FFFF, tile: 1, tiles: 2))
-            XCTFail("a grid of 2^64 tiles taken")
-        } catch {}
+    /// Together the sizes are past the largest whole number.
+    func testTileSizesPastAnyFileAreRefused() throws {
+        let many = 20_000
+        let file = TIFFBuilder.file { _ in
+            [
+                TIFFBuilder.short(.imageWidth, 1), TIFFBuilder.short(.imageLength, 1),
+                TIFFBuilder.short(.bitsPerSample, 16), TIFFBuilder.short(.sampleFormat, 2),
+                TIFFBuilder.short(.tileWidth, 1), TIFFBuilder.short(.tileLength, 1),
+                TIFFBuilder.long(.tileOffsets, Array(repeating: 8, count: many)),
+                TIFFBuilder.double(.tileByteCounts, Array(repeating: 9e14, count: many)),
+                TIFFBuilder.double(.modelPixelScale, [1.0 / 3600, 1.0 / 3600, 0]),
+                TIFFBuilder.double(.modelTiepoint, [0, 0, 0, 30, 46, 0])
+            ]
+        }
+        let url = try scratchFolder().appendingPathComponent("sizes.tif")
+        try FileTools.write(file, to: url)
+        XCTAssertThrowsError(try GeoTIFF(contentsOf: url)) { error in
+            guard case GeoTIFFTrouble.truncated = error else { return XCTFail("\(error)") }
+        }
     }
 
-    func testAGEDTMTiepointOffTheGlobeIsRefused() async throws {
-        do {
-            _ = try await GEDTM30.layout(
-                read: gedtm(width: 4, height: 4, tile: 2, tiles: 4, tie: [0.5, 0.5, 0, 1e300, 47, 0])
-            )
-            XCTFail("a tiepoint at 1e300 taken")
-        } catch {}
-        let sane = try await GEDTM30.layout(read: gedtm(width: 4, height: 4, tile: 2, tiles: 4))
-        XCTAssertEqual(sane.width, 4)
+    func testBitsInTheOtherOrderAreRefused() throws {
+        let body = [UInt8](repeating: 1, count: 8), places = { (at: Int) in (0..<4).map { at + $0 * 2 } }
+        XCTAssertNoThrow(try row(offsets: places, more: [TIFFBuilder.short(.fillOrder, 1)], body: body))
+        XCTAssertThrowsError(try row(offsets: places, more: [TIFFBuilder.short(.fillOrder, 2)], body: body)) {
+            XCTAssertEqual("\($0)", "unsupported GeoTIFF: fill order 2")
+        }
+    }
+
+    func testTheFirstOfRepeatedTagsCounts() throws {
+        let body = [UInt8](repeating: 1, count: 8), places = { (at: Int) in (0..<4).map { at + $0 * 2 } }
+        XCTAssertEqual(try row(offsets: places, more: [TIFFBuilder.short(.imageWidth, 2)], body: body).width, 4)
+    }
+
+    /// Taken as absent, it would have the default value, and the samples would be read as others.
+    func testAKnownTagThatDoesNotReadIsRefused() throws {
+        let body = [UInt8](repeating: 1, count: 8), places = { (at: Int) in (0..<4).map { at + $0 * 2 } }
+        func entry(_ type: TIFFFieldType, _ count: Int, _ bytes: [UInt8]) -> TIFFEntry {
+            TIFFEntry(tag: TIFFTag.predictor.rawValue, type: type, count: count, bytes: bytes)
+        }
+        XCTAssertNoThrow(try row(offsets: places, more: [entry(.short, 1, [1, 0])], body: body))
+        for entry in [
+            entry(.text, 1, [1]), entry(.signedShort, 1, [2, 0]), entry(.short, 0, []),
+            entry(.short, 1 << 30, [1, 0]), TIFFBuilder.double(.predictor, [1.5])
+        ] {
+            XCTAssertThrowsError(try row(offsets: places, more: [entry], body: body), "\(entry)") { error in
+                guard case GeoTIFFTrouble.unsupported("tag 317 has an unreadable value") = error else {
+                    return XCTFail("\(error)")
+                }
+            }
+        }
+        // Of a tag that is not read any type is taken.
+        let other = TIFFEntry(tag: 65000, type: .signedRational, count: 0, bytes: [])
+        XCTAssertNoThrow(try row(offsets: places, more: [other], body: body))
+    }
+
+    func testASampleWithoutAHeightIsNoNumber() throws {
+        let body: [UInt8] = [0xF1, 0xD8, 5, 0, 0, 0, 0xF1, 0xD8], places = { (at: Int) in (0..<4).map { at + $0 * 2 } }
+        XCTAssertEqual(try row(offsets: places, body: body).row(0), [-9999, 5, 0, -9999])
+        let marked = try row(offsets: places, more: [TIFFBuilder.text(.gdalNodata, "-9999 ")], body: body).row(0)
+        XCTAssertEqual(marked.map(\.isNaN), [true, false, false, true])
+        XCTAssertEqual(Array(marked[1...2]), [5, 0])
+    }
+
+    /// GDAL writes a tile without heights so.
+    func testATileLeftOutHasNoHeights() throws {
+        let body: [UInt8] = [5, 0, 6, 0], places = { (at: Int) in [at, 0, 0, at + 2] }, counts = [2, 0, 0, 2]
+        XCTAssertEqual(try row(offsets: places, counts: counts, body: body).row(0), [5, 0, 0, 6])
+        let nodata = TIFFBuilder.text(.gdalNodata, "-9999")
+        let marked = try row(offsets: places, counts: counts, more: [nodata], body: body).row(0)
+        XCTAssertEqual(marked.map(\.isNaN), [false, true, true, false])
+        let cut = try row(offsets: { [$0, $0 + 2, 0, $0 + 2] }, counts: counts, body: body)
+        XCTAssertThrowsError(try cut.row(0), "it has a place and no bytes")
+        // A zeroed table would make a cell of 0 m.
+        XCTAssertThrowsError(try row(offsets: { _ in [0, 0, 0, 0] }, counts: [0, 0, 0, 0], body: body)) {
+            guard case GeoTIFFTrouble.unsupported("no samples") = $0 else { return XCTFail("\($0)") }
+        }
+    }
+
+    /// Of an area where the file does not have it.
+    func testThePlaceOfASampleIsTheCentreOfItsArea() throws {
+        let half = 0.5 / 3600, key = TIFFBuilder.short(.geoKeyDirectory, 1, 1, 0, 1, 1025, 0, 1, 2)
+        let places = { (at: Int) in (0..<4).map { at + $0 * 2 } }, body = [UInt8](repeating: 0, count: 8)
+        XCTAssertEqual(try row(offsets: places, body: body).placement.originLon, 30 + half, accuracy: 1e-9)
+        XCTAssertEqual(try row(offsets: places, more: [key], body: body).placement.originLon, 30, accuracy: 1e-9)
     }
 }

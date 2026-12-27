@@ -27,6 +27,68 @@ final class BlockDecoderTests: BlockTestCase {
         }
     }
 
+    /// A block of 2 ways with something between them, read by a sink for ways and by another one.
+    private func assertRefused(_ what: String, _ block: [UInt8]) {
+        func check(_ sink: some OSMSink) {
+            var sink = sink, buffers = DecodeBuffers()
+            XCTAssertThrowsError(
+                try block.withUnsafeBytes { try BlockDecoder.decode($0, into: &sink, buffers: &buffers) },
+                what
+            ) {
+                guard case .unreadableBlock = $0 as? PBFError else { return XCTFail("\(what): \($0)") }
+            }
+        }
+        check(CollectedElements())
+        check(SummitScan())
+    }
+
+    private func block(_ odd: (inout ProtoWriter) -> Void) -> [UInt8] {
+        var block = ProtoWriter()
+        block.message(PBFSchema.stringTable) { $0.stringField(PBFSchema.stringEntry, "") }
+        block.message(PBFSchema.primitiveGroup) { group in
+            for id in Int64(1)...2 {
+                group.message(PBFSchema.groupWays) { $0.varintField(PBFSchema.elementID, id) }
+                if id == 1 { odd(&group) }
+            }
+        }
+        return block.bytes
+    }
+
+    func testDamageInAGroupIsRefused() {
+        assertRefused("another wire type", block { $0.varintField(PBFSchema.groupWays, 1) })
+        assertRefused("nodes of another wire type", block { $0.varintField(PBFSchema.groupNodes, 1) })
+        for wire in [3, 4, 6, 7] { assertRefused("wire type \(wire)", block { $0.key(9, wire) }) }
+        assertRefused(
+            "a length past the end",
+            block {
+                $0.key(9, Wire.lengthDelimited); $0.varint(1 << 40)
+            }
+        )
+    }
+
+    func testDamageInABlockIsRefused() {
+        for field in [PBFSchema.stringTable, PBFSchema.primitiveGroup] {
+            var block = ProtoWriter()
+            block.varintField(field, 5)
+            assertRefused("field \(field) as a number", block.bytes)
+        }
+        var strings = ProtoWriter()
+        strings.message(PBFSchema.stringTable) { $0.varintField(PBFSchema.stringEntry, 5) }
+        assertRefused("a string as a number", strings.bytes)
+    }
+
+    func testDamageInAnElementIsRefusedByWhoeverWantsIt() {
+        for part in [PBFSchema.groupDense, PBFSchema.groupWays, PBFSchema.groupRelations] {
+            var block = ProtoWriter()
+            block.message(PBFSchema.stringTable) { $0.stringField(PBFSchema.stringEntry, "") }
+            block.message(PBFSchema.primitiveGroup) { $0.message(part) { $0.key(PBFSchema.elementID, 7) } }
+            var sink = CollectedElements(), buffers = DecodeBuffers()
+            XCTAssertThrowsError(
+                try block.bytes.withUnsafeBytes { try BlockDecoder.decode($0, into: &sink, buffers: &buffers) }
+            )
+        }
+    }
+
     func testRandomDamageNeverCrashesTheReader() throws {
         // Refused or read, but no trap.
         let url = path("small.osm.pbf")
@@ -157,16 +219,24 @@ final class BlockDecoderTests: BlockTestCase {
         XCTAssertEqual(Array(b.ways.refs[b.ways.refRange(at: 0)]), [])
     }
 
-    func testTruncatedBytesDoNotCrashTheDecoder() {
+    func testTruncatedBytesAreRefused() {
         let full = block(
             strings: ["", "highway", "track"],
             nodes: [RawNode(id: 1, lat: 100, lon: 200, tags: [(1, 2)])],
             ways: [RawWay(id: 2, refs: [1, 2, 3], tags: [(1, 2)])],
             relations: 1
         )
-        for length in 0..<full.count {
-            let b = decode(Array(full.prefix(length)))
-            XCTAssertLessThanOrEqual(b.nodes.count, 1, "prefix of \(length)")
+        // Between 2 fields the end of a block does not show.
+        var ends: Set<Int> = [0]
+        full.withUnsafeBytes { bytes in
+            var reader = ProtoReader(bytes)
+            while let field = reader.nextField() {
+                reader.skip(wire: field.wire)
+                ends.insert(reader.index)
+            }
+        }
+        for length in 0..<full.count where !ends.contains(length) {
+            XCTAssertThrowsError(try decodeChecked(Array(full.prefix(length))), "prefix of \(length)")
         }
     }
 

@@ -15,7 +15,7 @@ struct HideableRegeneration: Sendable {
                 try report(made)
                 return 0
             }
-            guard Toolchain(settings: CLISettings.store()).findMkgmap() != nil else {
+            guard Toolchain(settings: SettingsStore()).findMkgmap() != nil else {
                 return CLIOutput.refuse(
                     t("mkgmap is needed to read the rules the catalogue is built from — run `kmap install mkgmap`")
                 )

@@ -8,14 +8,24 @@ struct CarriedRelations {
     private(set) var tiles: [Int64: Set<UInt16>] = [:]
 
     init(among relations: [Int64: RelationRecord]) {
-        for (id, record) in relations where record.isSpread {
+        for (id, record) in relations where record.isCarried {
             ids.append(id)
             tiles[id] = record.directTiles
             if record.fillsRings { filling.append(id) }
         }
     }
 
+    /// They go to the tiles that their ways cross without a node there too.
+    mutating func follow(_ crossed: [Int64: Set<UInt16>], of relations: [Int64: RelationRecord]) {
+        for id in ids {
+            for way in relations[id]?.memberWays ?? [] {
+                if let more = crossed[way] { tiles[id, default: []].formUnion(more) }
+            }
+        }
+    }
+
+    /// - Parameter claimed: by those of `filling`.
     mutating func claim(_ claimed: [Set<UInt16>]) {
-        for (id, more) in zip(filling, claimed) { tiles[id] = more }
+        for (id, more) in zip(filling, claimed) { tiles[id, default: []].formUnion(more) }
     }
 }

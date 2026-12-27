@@ -1,36 +1,45 @@
 import Foundation
 
-extension TIFF {
-    /// Integers out of a file in its own byte order.
-    struct Order: Sendable {
-        let bigEndian: Bool
+/// The byte order of a file.
+struct TIFFOrder {
+    let bigEndian: Bool
 
-        /// `width` bytes at `at`, counted from the start of `data`; 0 past its end.
-        func word(_ data: Data, _ at: Int, _ width: Int) -> UInt64 {
-            data.withUnsafeBytes { raw in
-                guard at >= 0, at + width <= raw.count else { return 0 }
-                var value: UInt64 = 0
-                for i in 0..<width {
-                    value = value << 8 | UInt64(raw[at + (bigEndian ? i : width - 1 - i)])
-                }
-                return value
-            }
+    init(bigEndian: Bool) {
+        self.bigEndian = bigEndian
+    }
+
+    /// From the mark a file opens with, II or MM.
+    init?(opening data: Data) {
+        switch data.prefix(2).map({ $0 }) {
+        case [0x49, 0x49]: bigEndian = false
+        case [0x4D, 0x4D]: bigEndian = true
+        default: return nil
         }
+    }
 
-        func int(_ data: Data, _ at: Int, _ width: Int) -> Int {
-            Int(truncatingIfNeeded: word(data, at, width))
-        }
-
-        /// 1 value of a field type as a number; nil for the types not read: text,
-        /// rationals and signed integers.
-        func number(_ data: Data, _ at: Int, type: Int) -> Double? {
-            switch type {
-            case FieldType.byte, FieldType.short, FieldType.long, FieldType.long8:
-                Double(word(data, at, TIFF.size(ofType: type)))
-            case FieldType.float: Double(Float(bitPattern: UInt32(truncatingIfNeeded: word(data, at, 4))))
-            case FieldType.double: Double(bitPattern: word(data, at, 8))
-            default: nil
+    /// `width` bytes at `at`, counted from the start of `data`; 0 past its end.
+    func word(_ data: Data, _ at: Int, _ width: Int) -> UInt64 {
+        data.withUnsafeBytes { raw in
+            guard at >= 0, at + width <= raw.count else { return 0 }
+            var value: UInt64 = 0
+            for i in 0..<width {
+                value = value << 8 | UInt64(raw[at + (bigEndian ? i : width - 1 - i)])
             }
+            return value
+        }
+    }
+
+    func int(_ data: Data, _ at: Int, _ width: Int) -> Int {
+        Int(truncatingIfNeeded: word(data, at, width))
+    }
+
+    /// Nil for the types not read: text, rationals and signed integers.
+    func number(_ data: Data, _ at: Int, type: TIFFFieldType) -> Double? {
+        switch type {
+        case .byte, .short, .long, .long8: Double(word(data, at, type.size))
+        case .float: Double(Float(bitPattern: UInt32(truncatingIfNeeded: word(data, at, type.size))))
+        case .double: Double(bitPattern: word(data, at, type.size))
+        default: nil
         }
     }
 }

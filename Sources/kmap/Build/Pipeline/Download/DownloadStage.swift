@@ -4,10 +4,11 @@ import Foundation
 struct DownloadStage: BuildStep {
     let context: BuildContext
 
+    /// The extracts are held for the build, see `ExtractPins`.
     func run() async throws -> [URL] {
         let regions = recipe.regions
         let cached = regions.map { CachedExtract(url: Paths.cachedExtract(forRegion: $0.id)) }
-        let answers = await probes()
+        let answers = try await probes()
         // The cached copy stands in where the server did not answer.
         let sizes = regions.indices.map { answers[$0].source?.info.size ?? cached[$0].size }
         let served = Set(
@@ -31,9 +32,14 @@ struct DownloadStage: BuildStep {
                 destination: cached[index].url,
                 label: regions.count > 1 ? "\(index + 1)/\(regions.count)" + DownloadProgress.separator : "",
                 part: { slices.fraction(region: index, at: $0) },
-                bytesAfter: toFetch[(index + 1)...].reduce(0, +)
+                bytesAfter: toFetch[(index + 1)...].reduce(0) { $0 + Double($1) }
             )
-            outcomes.append(try await fetch(job, answer: answers[index]))
+            var outcome = try await fetch(job, answer: answers[index])
+            while !ExtractPins(workDirectory: workDirectory).pin(job.destination) {
+                try control.stopIfCancelled()
+                outcome = try await fetch(job, answer: answers[index])
+            }
+            outcomes.append(outcome)
         }
         let extracts = cached.map(\.url)
         board.set(
@@ -51,7 +57,7 @@ struct DownloadStage: BuildStep {
         // The answer names the file, which need not be the `-latest` one.
         if answer.source == nil, answer.refused == nil {
             board.set(.download, .running, t("checking for a newer extract"))
-            job.adopt(await ExtractProbe.ask(job.source), log: log)
+            job.adopt(await ExtractProbe.ask(job.source, server: control.servers), log: log)
         } else {
             job.adopt(answer, log: log)
         }
@@ -65,8 +71,8 @@ struct DownloadStage: BuildStep {
                 worked: true
             )
         } catch {
-            try control.rethrowIfCancelled(error)
-            // A mirror that answers the question may still fail the download.
+            try control.rethrowIfFinal(error)
+            // The mirror may answer the probe and fail the download.
             guard let fallback = job.fallback, job.cached.exists, job.cached.identity == fallback else { throw error }
             log.warn(
                 "the download did not get through (\(ErrorWords.of(error)))"
@@ -80,7 +86,7 @@ struct DownloadStage: BuildStep {
     private func summary(of extracts: [URL], fetched: Int) -> String {
         guard extracts.count > 1 else {
             return (fetched == 0 ? t("cached") : t("downloaded")) + " · "
-                + Fmt.bytes(FileTools.size(of: extracts[0]))
+                + Fmt.bytes(CachedExtract(url: extracts[0]).size)
         }
         let cached = extracts.count - fetched
         let how =
@@ -92,10 +98,10 @@ struct DownloadStage: BuildStep {
         return tn("%d extract(s)", extracts.count) + " — " + how
     }
 
-    /// A build of 1 region asks later.
-    private func probes() async -> [ExtractProbe] {
+    /// A build of 1 region probes later.
+    private func probes() async throws -> [ExtractProbe] {
         guard recipe.regions.count > 1 else { return recipe.regions.map { _ in ExtractProbe() } }
         board.set(.download, .running, t("checking for a newer extract"))
-        return await ExtractProbe.ask(recipe.regions)
+        return try await ExtractProbe.ask(recipe.regions, server: control.servers)
     }
 }

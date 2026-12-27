@@ -49,14 +49,18 @@ enum AdoptiumCatalog {
 
     static func latest(_ feature: Int) async throws -> JavaRelease {
         guard let address = address(of: feature) else { throw JavaInstallError.unsupportedMachine }
-        var request = URLRequest(url: address)
+        return try await latest(feature, at: address)
+    }
+
+    static func latest(_ feature: Int, at address: URL) async throws -> JavaRelease {
+        var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData)
         // The API refuses a request without it.
         request.setValue("kmap/\(Version.number)", forHTTPHeaderField: "User-Agent")
-        let (listing, response) = try await URLSession.shared.data(for: request)
-        if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
-            throw status == 404 ? JavaInstallError.noRelease(feature) : DownloadError.badStatus(status)
+        do {
+            return try release(in: try await Retry.repeating { try await Fetch.data(request) }, of: feature)
+        } catch DownloadError.badStatus(404) {
+            throw JavaInstallError.noRelease(feature)
         }
-        return try release(in: listing, of: feature)
     }
 
     /// The newest with a checksum.

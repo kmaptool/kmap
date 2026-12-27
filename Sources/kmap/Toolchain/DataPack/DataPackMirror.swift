@@ -5,7 +5,7 @@ enum DataPackMirror {
     /// downloaded on a guess.
     static func news(
         of pack: DataPack,
-        probe: (URL) async throws -> Downloader.RemoteInfo = { try await Downloader.probeRetrying($0) }
+        probe: (URL) async throws -> RemoteInfo = { try await RemoteProbe.infoRetrying(of: $0) }
     ) async throws -> DataPackNews? {
         guard pack.isInstalled else { return nil }
         let remote = try await probe(pack.url)

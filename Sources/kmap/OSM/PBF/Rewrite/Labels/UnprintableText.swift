@@ -24,17 +24,21 @@ enum UnprintableText {
     static func drop(from tags: inout [(String, String)], keepingJoiners: Bool) -> Bool {
         var isChanged = false
         for i in tags.indices where isLabel(tags[i].0) && isIn(tags[i].1) {
-            // A letter with a mark becomes 1 scalar where Unicode has it.
-            let composed = tags[i].1.precomposedStringWithCanonicalMapping.unicodeScalars
-            let kept = composed.filter { !isUnprintable($0) || (keepingJoiners && isArabicMark($0)) }
-            let words = text(withoutLooseJoiners: Array(kept)).split(separator: " ", omittingEmptySubsequences: true)
-            let text = words.joined(separator: " ")
+            let text = printable(tags[i].1, keepingJoiners: keepingJoiners)
             // By the bytes: a string equals its composed form.
             guard !text.utf8.elementsEqual(tags[i].1.utf8) else { continue }
             tags[i].1 = text
             isChanged = true
         }
         return isChanged
+    }
+
+    /// The text without them. The spaces beside them go too.
+    static func printable(_ text: String, keepingJoiners: Bool) -> String {
+        // A letter with a mark becomes 1 scalar where Unicode has it.
+        let composed = text.precomposedStringWithCanonicalMapping.unicodeScalars
+        let kept = composed.filter { !isUnprintable($0) || (keepingJoiners && isArabicMark($0)) }
+        return self.text(withoutLooseJoiners: Array(kept)).split(separator: " ").joined(separator: " ")
     }
 
     private static func isLabel(_ key: String) -> Bool {

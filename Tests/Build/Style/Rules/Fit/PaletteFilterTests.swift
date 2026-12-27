@@ -92,6 +92,19 @@ final class PaletteFilterTests: RuleTestCase {
         )
     }
 
+    /// mkgmap gives the name to a copy: a hotel would be "Wi-Fi", a school "fence".
+    func testALayerThatNamesACopyGoesWhole() throws {
+        let shop = "shop=* [0x2c04 resolution 24]"
+        for layer in [
+            "internet_access=wlan {name 'Wi-Fi ${name}'} [0x2f12 resolution 24 continue]",
+            "barrier=fence &\n    area=yes {add name='${barrier}'}\n    [0x2f12 resolution 24 continue]"
+        ] {
+            let (text, quieted, _) = try filtered(layer + "\n" + shop, in: "points")
+            XCTAssertEqual(text, shop)
+            XCTAssertEqual(quieted, 1)
+        }
+    }
+
     func testWhatThePaletteDoesNotDecideStays() throws {
         for (file, rule) in [
             ("points", "kmap:repair=* [0x660b resolution 22]"),

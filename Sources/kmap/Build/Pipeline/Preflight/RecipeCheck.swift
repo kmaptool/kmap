@@ -12,7 +12,6 @@ struct RecipeCheck {
         guard BuildRecipe.isProductName(recipe.productName) else {
             throw BuildError.badProductName
         }
-        let unknown = recipe.unknownElevationSources
-        guard unknown.isEmpty else { throw BuildError.unknownElevationSource(unknown.joined(separator: ", ")) }
+        if let error = recipe.elevationSourceError { throw error }
     }
 }

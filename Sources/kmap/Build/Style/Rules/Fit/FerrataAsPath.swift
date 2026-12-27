@@ -12,7 +12,7 @@ struct FerrataAsPath {
             var out: [String] = []
             var changed = false
             for line in text.components(separatedBy: "\n") {
-                guard line.hasPrefix("highway=via_ferrata"), !line.contains(RuleReassignment.mark),
+                guard line.hasPrefix("highway=via_ferrata"), !RuleReassignment.isChosen(line),
                     let code = RuleText.code(of: line), ours.contains(code),
                     let road = out.last, road.contains(FerrataRules.ownTwin),
                     !(RuleText.code(of: road).map(twinned.contains) ?? false)

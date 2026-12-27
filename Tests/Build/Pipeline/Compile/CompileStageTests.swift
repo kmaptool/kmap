@@ -10,7 +10,7 @@ final class CompileStageTests: XCTestCase {
         Paths.ensure(stale.deletingLastPathComponent())
         try FileTools.write(Data("old".utf8), to: stale)
 
-        let (tileDir, argsFile) = try CompileStage(context: build, relief: Relief(build.recipe)).writeTileArgs(tiles)
+        let (tileDir, argsFile) = try CompileStage(context: build, relief: Relief(build)).writeTileArgs(tiles)
 
         XCTAssertEqual(argsFile.deletingLastPathComponent().standardizedFileURL, tileDir.standardizedFileURL)
         XCTAssertFalse(FileTools.exists(stale))

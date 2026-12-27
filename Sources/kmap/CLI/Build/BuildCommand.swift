@@ -9,12 +9,13 @@ struct BuildCommand: CLICommand {
         if let out = flags.value("out") { settings.outputDirectory = out }
         if let work = flags.value("work") { settings.workDirectory = work }
     }
+    var readsSettings: Bool { true }
 
     func run() async -> Int32 {
         let flags = CLIFlags(arguments, valued: BuildOptionNames.valued)
         if let refusal = BuildArguments.refusal(of: flags, in: arguments) { return CLIOutput.refuse(refusal) }
 
-        let store = CLISettings.store()
+        let store = SettingsStore()
         store.overrideForRun { Self.apply(flags, to: &$0) }
         var asked = BuildOptions(flags)
         let profile = flags.value("profile")
@@ -35,6 +36,7 @@ struct BuildCommand: CLICommand {
         do {
             try await index.load()
         } catch {
+            if Task.isCancelled { return CLIOutput.cancelled() }
             return CLIOutput.failure(ErrorWords.of(error))
         }
         let regions: [Region]

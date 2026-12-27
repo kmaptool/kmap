@@ -8,7 +8,7 @@ final class PackNewsCheckTests: XCTestCase {
 
     private func pack(_ id: ToolID) throws -> DataPack {
         let file = try scratchFolder().appendingPathComponent("\(id.rawValue).zip")
-        try FileTools.write(Data(count: 2_000_000), to: file)
+        try FileTools.write(ZipFixture.whole(bytes: 2_000_000), to: file)
         return DataPack(id: id, url: file, file: file, what: id.rawValue, withoutIt: "")
     }
 

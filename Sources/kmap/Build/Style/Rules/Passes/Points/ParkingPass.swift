@@ -15,8 +15,7 @@ struct ParkingPass: RulePass {
         let layby = words("parking.layby")
 
         func named(_ condition: String, _ base: String, _ note: String) -> String {
-            "\(condition) & name=* { name '${name} (\(note))' }\n"
-                + "\(condition) & name!=* { name '\(base) (\(note))' }"
+            LabelNote(note: note, alone: "\(base) (\(note))").rules(for: condition)
         }
 
         let rules = """

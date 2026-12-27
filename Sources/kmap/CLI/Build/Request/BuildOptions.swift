@@ -1,6 +1,6 @@
 import Foundation
 
-/// The options `kmap build` and `kmap profiles` share. A reader answers nil where its flag is
+/// The options `kmap build` and `kmap profiles` share. A reader returns nil where its flag is
 /// absent or refused.
 struct BuildOptions {
     static let heapGB = 1...512
@@ -83,10 +83,10 @@ struct BuildOptions {
     mutating func sources() -> String? {
         guard let raw = given("sources") else { return nil }
         if let refusal = DEMSourceFlag.refusal(of: raw) {
-            refused.append(refusal + " — " + DEMSources.knownIDsSaid)
+            refused.append(refusal + " — " + DEMSourceList.knownIDs)
             return nil
         }
-        return CopernicusDEM.canonicalSourceList(raw)
+        return DEMSourceList(raw).text
     }
 
     mutating func repairRadius() -> Double? {

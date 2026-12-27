@@ -21,6 +21,17 @@ final class RecipeSummaryTests: XCTestCase {
         XCTAssertTrue(texts(build).contains { $0.hasPrefix("house numbers left out") })
     }
 
+    func testCustomPOIsInAPageWithoutATableAreSaidToBeLeftOut() {
+        for (page, isSaid) in [(CodePage.arabic, true), (CodePage.cyrillic, false)] {
+            let build = PipelineFixture.context {
+                $0.customPOIs = true
+                $0.codePage = page
+            }
+            RecipeSummary(context: build).run()
+            XCTAssertEqual(texts(build).contains { $0.hasPrefix("no custom POIs") }, isSaid, "\(page)")
+        }
+    }
+
     private func texts(_ build: BuildContext) -> [String] {
         build.log.snapshot().map(\.text)
     }

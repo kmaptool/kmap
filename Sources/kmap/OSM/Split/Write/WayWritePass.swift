@@ -75,7 +75,7 @@ struct WayWritePass: OSMSink {
     private func target(of id: Int64, refs: ArraySlice<Int64>) -> WayTarget? {
         if plannedWays.mayContain(id), let set = plan.wayTiles[id] { return .set(set) }
         for ref in refs {
-            guard let value = nodes.table.value(for: ref), value != AreaNames.outside else { continue }
+            guard let value = nodes.table.value(for: ref), !AreaNames.isOutside(value) else { continue }
             return (AreaNames.isSingle(value) ? value : nodes.names.areas(value).first).map { .one($0) }
         }
         return nil

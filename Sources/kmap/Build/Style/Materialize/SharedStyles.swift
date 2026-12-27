@@ -49,7 +49,7 @@ struct SharedStyles {
     /// Temporary folders go after a day, as another kmap can be filling them.
     func removeAbandoned(now: Date = Date()) {
         let entries =
-            (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+            (try? FileTools.entries(of: directory)) ?? []
         locked {
             for entry in entries {
                 guard let original = StyleFolders.original(ofSwappedOut: entry) else { continue }
