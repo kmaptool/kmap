@@ -2,11 +2,10 @@ import Foundation
 
 /// Finds the tiles that a way crosses or encloses without a node in them.
 struct CrossedTiles {
-    /// The other tiles for the ways in a set of tiles.
     private struct Others {
-        /// Those that the box round the set meets: a way in it may cross them.
+        /// Those that the box round the set meets, as a way in it may cross them.
         var met: [Int] = []
-        /// Whether one is in the box as a whole: a ring may enclose it.
+        /// Whether one is wholly in the box, as a ring may enclose it.
         var isAnyInside = false
     }
 
@@ -19,7 +18,7 @@ struct CrossedTiles {
     init(areas: [TileArea], shapeOverlap: Int32, sets: TileSets) {
         self.areas = areas
         shapeAreas = areas.map { $0.grown(by: shapeOverlap) }
-        others = Lanes.map(sets.count, lanes: Machine.workers) { [shapeAreas] set in
+        others = Lanes.map(sets.count, lanes: Workers.besideIO) { [shapeAreas] set in
             let tiles = sets[Int32(set)].map(Int.init)
             guard let first = tiles.first else { return Others() }
             // On the side of the first tile, so that a way across 180 deg has a narrow box too.
@@ -35,7 +34,7 @@ struct CrossedTiles {
         }
     }
 
-    /// The nodes whose places decide. None for a way that crosses no more tiles.
+    /// The nodes to locate. Empty for a way that crosses no more tiles.
     /// - Parameter set: the number of the tiles of the way.
     func nodes(of span: WaySpan, in set: Int32, refs: [Int64]) -> [Int64] {
         if mayEnclose(span, set) { return refs }
@@ -43,7 +42,7 @@ struct CrossedTiles {
         return span.jumps.flatMap { [$0.from, $0.to] }
     }
 
-    /// Those that are not among the tiles of the way yet.
+    /// Without the tiles that the way has already.
     func tiles(of span: WaySpan, in set: Int32, refs: [Int64], coords: RingCoords) -> Set<UInt16> {
         let segments = span.jumps.compactMap { jump in
             coords[jump.from].flatMap { from in coords[jump.to].map { (from, Self.point($0, near: from.lon)) } }
@@ -63,7 +62,7 @@ struct CrossedTiles {
         return crossed
     }
 
-    /// A ring is in the box round its tiles, and so is what it encloses.
+    /// A ring and all it encloses are in the box round its tiles.
     private func mayEnclose(_ span: WaySpan, _ set: Int32) -> Bool {
         span.isWideRing && (span.leavesTheMap || others[Int(set)].isAnyInside)
     }

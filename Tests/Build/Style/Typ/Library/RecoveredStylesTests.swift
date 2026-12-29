@@ -14,14 +14,14 @@ final class RecoveredStylesTests: XCTestCase {
 
     private func map(_ family: Int) throws -> URL {
         var body = ImgFixture.typBody(family: family, product: 1, extra: 0x20)
-        // The length of a header that decodes.
+        // The length of a valid header.
         body[0] = 0x5B
         let map = folder.appendingPathComponent("map-\(family).img")
         try FileTools.move(ImgFixture.container([("M", "TYP", body)], into: folder), to: map)
         return map
     }
 
-    private func take(_ map: URL) throws -> URL { try TypLibrary.take(at: map, into: styles.library).url }
+    private func take(_ map: URL) throws -> URL { try TypImport.take(at: map, into: styles.library).url }
 
     private func names() -> [String] { TypLibrary.contents(in: styles.library).map(\.lastPathComponent) }
 
@@ -41,7 +41,7 @@ final class RecoveredStylesTests: XCTestCase {
 
     func testAnEditedStyleIsKeptAndTheRecoveredOneIsNew() throws {
         let map = try map(6324), typ = try take(map)
-        TypLibrary.recordImport(from: map, to: typ, note: "", in: styles.library)
+        TypImportLog.record(from: map, to: typ, note: "", in: styles.library)
         for start in ["as imported", "as recovered"] {
             if start == "as recovered" { _ = try styles.save(recovered, to: typ) }
             let before = try text(typ)
@@ -52,15 +52,15 @@ final class RecoveredStylesTests: XCTestCase {
             XCTAssertNotEqual(new, typ, start)
             XCTAssertEqual(try text(typ), before + "; mine\n", start)
             XCTAssertEqual(try text(new), recovered, start)
-            XCTAssertNotNil(TypLibrary.original(of: new, library: styles.library), start)
-            XCTAssertEqual(TypLibrary.importedSource(of: new, library: styles.library)?.path, map.path, start)
+            XCTAssertNotNil(TypKeptFiles.original(of: new, library: styles.library), start)
+            XCTAssertEqual(TypImportLog.source(of: new, library: styles.library)?.path, map.path, start)
             try FileTools.write(before, to: typ)
             XCTAssertFalse(styles.isEdited(typ), "the edit is undone")
         }
         XCTAssertEqual(names().count, 3)
     }
 
-    /// The next recovery of the map goes over its own result, not beside it.
+    /// The next recovery of the map replaces its own result.
     func testAMapFindsItsStyleWithoutEditsFirst() throws {
         let map = try map(6324), typ = try take(map)
         _ = try take(self.map(6325))
@@ -75,8 +75,8 @@ final class RecoveredStylesTests: XCTestCase {
     }
 
     func testAListOfAnOlderKmapGoesOnlyWithItsStyle() throws {
-        let typ = try take(map(6324)), sheets = TypLibrary.sheetsDirectory(in: styles.library)
-        Paths.ensure(sheets)
+        let typ = try take(map(6324)), sheets = TypKeptFiles.sheetsDirectory(in: styles.library)
+        Folders.ensure(sheets)
         let sheet = sheets.appendingPathComponent(typ.lastPathComponent), before = try text(typ)
         try FileTools.write("sheet", to: sheet)
         try append("; mine\n", to: typ)

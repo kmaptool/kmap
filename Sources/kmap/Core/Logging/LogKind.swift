@@ -1,13 +1,9 @@
-import Foundation
-
-/// What a message is, which is what a renderer marks it with.
+/// The kind of mark on the screen.
 enum LogKind: String, Sendable {
-    /// An ordinary line.
     case plain
-    /// A piece of work starting.
     case step
-    /// A piece of work that finished as it should.
+    /// The successful end of a piece of work.
     case ok
-    /// A line as another program wrote it, passed through unchanged.
+    /// A line of another program.
     case output
 }

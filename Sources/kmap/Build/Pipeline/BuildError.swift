@@ -26,7 +26,7 @@ enum BuildError: Error, LocalizedError {
     case familyIDOutOfRange(Int)
     case badProductName
 
-    static var noJava: BuildError { .missingTool("Java", hint: t("install with: %@", Platform.installHint(.java))) }
+    static var noJava: BuildError { .missingTool("Java", hint: t("install with: %@", InstallHint.text(for: .java))) }
     static var noMkgmap: BuildError { .missingTool("mkgmap", hint: t("install it from the Toolchain screen")) }
 
     var errorDescription: String? {
@@ -79,8 +79,8 @@ enum BuildError: Error, LocalizedError {
         case .badProductName:
             return t(
                 "invalid map name: up to %d characters, Latin letters, digits, spaces and %@",
-                BuildRecipe.productNameLimit,
-                BuildRecipe.spacedSigns
+                ProductName.limit,
+                ProductName.spacedSigns
             )
         case .unknownCodePage(let page):
             return t("code page %d is not supported by mkgmap — choose another for the map or profile", page)

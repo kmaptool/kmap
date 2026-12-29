@@ -1,9 +1,9 @@
 import Foundation
 
-/// Witnesses from the zoomed-out levels, for what never reaches the detailed one: their corners go
-/// onto a ~76 m lattice and meet the ground's ways there. 2 meanings standing is none.
+/// Witnesses from the zoomed-out levels, for codes absent from the detailed one: corners on a ~76 m
+/// lattice meet the ways of the ground. 2 possible meanings give none.
 enum CoarseMatcher {
-    /// The least corners a candidate must hold, and the fraction of them on a large element.
+    /// The least corners a candidate must have, and their fraction on a large element.
     static let fewestShared = 6
     static let cornerShare = 3
 
@@ -14,8 +14,8 @@ enum CoarseMatcher {
         await match(dump, index: index, answered: answered, into: &evidence)
     }
 
-    /// Over several extracts in turn: `answered` marks what an earlier one witnessed. Lattices are
-    /// built once and read by every core; each core's witnesses are merged in core order.
+    /// Over several extracts in turn: `answered` marks what an earlier one witnessed. The witnesses
+    /// of the cores are merged in core order.
     static func match(
         _ dump: ElementDump,
         index: GroundIndex,
@@ -31,8 +31,7 @@ enum CoarseMatcher {
         let points = Dictionary(uniqueKeysWithValues: shifts.map { ($0, NodeLattice(index, shift: $0)) })
         let cores = RecoverPace.cores
         let span = (dump.count + cores - 1) / cores
-        // Each core's part goes to its own slot, not back through the group: see
-        // `ExtractLocator.newestAnswering`.
+        // Each core has its own slot, see `ExtractWave`.
         let parts = Locked([Evidence?](repeating: nil, count: cores))
         // Each core marks only its own span: nothing is shared.
         nonisolated(unsafe) let answered = answered
@@ -78,8 +77,8 @@ enum CoarseMatcher {
     ) -> Bool {
         let element = dump.elements[at]
         if element.kind == .point {
-            // A point sits on its level's lattice: the nodes in its cell name it when they mean 1
-            // thing.
+            // A point is on the lattice of its level: the nodes in its cell name it where they mean
+            // 1 thing.
             guard let resolution = dump.resolution(at),
                 let cell = dump.chain(at).first
             else { return false }
@@ -112,15 +111,15 @@ enum CoarseMatcher {
         }
         let held = scratch.held
         let wanted = max(fewestShared, corners.count / cornerShare)
-        // A fill covers ground, so everything under it must agree. A zoomed-out line brushes past
-        // dozens of ways, so the way sharing most of its length wins by a clear margin.
+        // Everything under a fill must agree. A zoomed-out line touches dozens of ways, so the way
+        // with most of its length wins, by a clear margin.
         var winner: Int32 = -1
         if element.kind == .area {
-            // Sorted: which agreeing way is recorded decides an id in the ledger, and dictionary
-            // order differs per run.
+            // Sorted, as the way recorded decides an id in the ledger, and the order of a
+            // dictionary differs per run.
             let ranked = held.sorted { ($0.value, $0.key) > ($1.value, $1.key) }
                 .filter { $0.value >= wanted && isInner(corners, of: index.ways[Int($0.key)]) }
-            // Holes last: a fill cut around a lake traces the lake's ring too.
+            // Holes last: a fill cut around a lake has the ring of the lake too.
             if let one = unanimous(ranked, in: index) {
                 winner = one
             } else if let one = unanimous(

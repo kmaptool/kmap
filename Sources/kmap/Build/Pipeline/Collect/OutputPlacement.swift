@@ -6,7 +6,7 @@ struct OutputPlacement: BuildStep {
 
     let context: BuildContext
     var unfinished = UnfinishedFiles.shared
-    var isSameDisk: @Sendable (URL, URL) -> Bool = { FileTools.sameVolume($0, $1) }
+    var isSameDisk: @Sendable (URL, URL) -> Bool = { Volume.same($0, $1) }
 
     /// All or none, or a receiver shows parts of 2 maps.
     func place(_ outputs: [(source: URL, destination: URL)]) throws -> [BuildOutput] {
@@ -18,7 +18,7 @@ struct OutputPlacement: BuildStep {
                 guard unfinished.forget(item.partial) else { throw CancellationError() }
             }
             // A BaseCamp folder held open stays whole.
-            try FileTools.replace(zip(outputs, staged).map { ($0.destination, $1.partial) })
+            try FileReplacement.replace(zip(outputs, staged).map { ($0.destination, $1.partial) })
         } catch {
             for item in staged { unstage(item) }
             throw error
@@ -26,8 +26,8 @@ struct OutputPlacement: BuildStep {
         for item in staged where !item.moved { FileTools.removeIfPresent(item.source) }
         return outputs.map { output in
             let destination = output.destination
-            let size = FileTools.treeSize(of: destination)
-            log.ok("→ \(Paths.display(destination))  \(Fmt.bytes(size))")
+            let size = Folders.size(of: destination)
+            log.ok("→ \(PathText.display(destination))  \(Fmt.bytes(size))")
             return BuildOutput(name: destination.lastPathComponent, url: destination, size: size)
         }
     }
@@ -40,11 +40,11 @@ struct OutputPlacement: BuildStep {
             // Never a copy: 2 mounts of 1 disk look like 1 volume.
             if (try? FileTools.rename(source, to: moved)) != nil { return (source, moved, true) }
         }
-        let partial = FileTools.copy(of: destination)
+        let partial = SideNames.copy(of: destination)
         // To another disk it takes a while, and is of no use unfinished.
         guard unfinished.add(partial) else { throw CancellationError() }
         do {
-            try FileTools.copy(source, to: partial, shouldStop: control.stopAsked)
+            try StoppableCopy.copy(source, to: partial, shouldStop: control.stopAsked)
         } catch {
             unstage((source, partial, false))
             throw error
@@ -59,7 +59,7 @@ struct OutputPlacement: BuildStep {
             return
         }
         if (try? FileTools.move(item.partial, to: item.source)) == nil, FileTools.exists(item.partial) {
-            log.warn("the new map stays in \(Paths.display(item.partial))")
+            log.warn("the new map stays in \(PathText.display(item.partial))")
         }
     }
 }

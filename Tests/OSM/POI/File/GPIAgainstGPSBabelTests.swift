@@ -2,8 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// The file of kmap against that of gpsbabel, byte for byte. Skipped where gpsbabel is not
-/// installed.
+/// Byte for byte against gpsbabel. Skipped where it is not installed.
 final class GPIAgainstGPSBabelTests: XCTestCase {
     private var work: URL!
 
@@ -20,7 +19,7 @@ final class GPIAgainstGPSBabelTests: XCTestCase {
 
     private var gpsbabel: String? {
         ["/opt/homebrew/bin/gpsbabel", "/usr/local/bin/gpsbabel", "/usr/bin/gpsbabel"]
-            .first { FileTools.isExecutable($0) } ?? Platform.which("gpsbabel")
+            .first { FileTools.isExecutable($0) } ?? ProgramSearch.which("gpsbabel")
     }
 
     private struct Waypoint {
@@ -28,8 +27,8 @@ final class GPIAgainstGPSBabelTests: XCTestCase {
     }
 
     /// The file of gpsbabel for the same points.
-    /// - Parameter codePage: the page of the text. gpsbabel gets the bytes as Latin-1, which leaves
-    /// them as they are, and the page is put into the result.
+    /// - Parameter codePage: the page of the text. gpsbabel gets the bytes as Latin-1, which keeps
+    ///   them, and the page is put into the result.
     private func babelled(
         _ points: [Waypoint],
         category: String,
@@ -39,7 +38,7 @@ final class GPIAgainstGPSBabelTests: XCTestCase {
         gpx += "<gpx version=\"1.1\" creator=\"kmap\""
         gpx += " xmlns=\"http://www.topografix.com/GPX/1/1\">\n"
         func encoded(_ text: String) -> String {
-            CodePage.latin1(CodePage.encode(text, codePage: codePage, lossy: true) ?? [])
+            CodePageDecoder.latin1(CodePageEncoder.encode(text, codePage: codePage, lossy: true) ?? [])
         }
         for point in points {
             gpx += String(format: " <wpt lat=\"%.6f\" lon=\"%.6f\">", point.lat, point.lon)
@@ -81,7 +80,7 @@ final class GPIAgainstGPSBabelTests: XCTestCase {
         // The time in the header differs from run to run.
         let stamp = when[16..<20].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
         func encoded(_ text: String) -> [UInt8] {
-            CodePage.encode(text, codePage: codePage, lossy: true) ?? []
+            CodePageEncoder.encode(text, codePage: codePage, lossy: true) ?? []
         }
         return GPIFile(
             points: points.map {
@@ -170,9 +169,9 @@ final class GPIAgainstGPSBabelTests: XCTestCase {
     }
 
     func testEnoughPointsToBeCutIntoGroups() throws {
-        // Past 128 points the file has a tree of boxes, by which a device skips a whole box. The
-        // tree must be that of gpsbabel.
-        // The coordinates have as many digits as the text format of the fixture.
+        // Past 128 points the file has a tree of boxes, by which a device skips a whole box. It
+        // must equal that of gpsbabel. The coordinates have as many digits as the text format of
+        // the fixture.
         var seed: UInt64 = 0x5eed
         func next() -> Double {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
@@ -217,7 +216,7 @@ final class GPIAgainstGPSBabelTests: XCTestCase {
     }
 
     func testALetterTheCodePageHasNoRoomForBecomesAQuestionMarkInBoth() throws {
-        // A letter that the page lacks does not cost the whole point.
+        // A letter missing in the page does not drop the whole point.
         try check(
             [Waypoint(lat: 45, lon: 34, name: "Grüße 東京", note: "mixed scripts")],
             codePage: 1251

@@ -21,10 +21,10 @@ final class TileRegionTests: XCTestCase {
         // A notch where Andorra is.
         var spain = region("spain", box(36, 43.8, -9.3, 3.3))
         spain.rings = [
-            [
+            RegionRing([
                 (lon: -9.3, lat: 36), (lon: 3.3, lat: 36), (lon: 3.3, lat: 42.4), (lon: 1.4, lat: 42.4),
                 (lon: 1.4, lat: 42.7), (lon: 3.3, lat: 42.7), (lon: 3.3, lat: 43.8), (lon: -9.3, lat: 43.8)
-            ]
+            ])
         ]
         XCTAssertFalse(spain.holds(lat: 42.55, lon: 1.6))
         XCTAssertTrue(spain.holds(lat: 40, lon: -3))

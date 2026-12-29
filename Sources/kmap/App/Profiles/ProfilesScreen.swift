@@ -40,7 +40,7 @@ final class ProfilesScreen: Screen {
     }
 
     func tick(_ ctx: AppContext) {
-        profiles = ctx.settings.profiles
+        profiles = ProfileStore(ctx.settings).all
         if styles == nil { styles = ctx.styles.availableStyles() }
     }
 
@@ -78,7 +78,7 @@ final class ProfilesScreen: Screen {
         case "c":
             guard let profile = visible[safe: list.selected] else { return }
             naming = .copy(profile)
-            name.text = ctx.settings.uniqueProfileName(profile.name)
+            name.text = ProfileStore(ctx.settings).uniqueName(profile.name)
             notice.clear()
         case "r":
             guard let profile = visible[safe: list.selected] else { return }
@@ -94,8 +94,10 @@ final class ProfilesScreen: Screen {
             confirming = profile
         case "m":
             guard let profile = visible[safe: list.selected] else { return }
-            ctx.settings.useProfile(profile.id)
-            notice.say(t("the build screen opens on %@", profile.name))
+            switch ProfileStore(ctx.settings).use(profile.id) {
+            case .success: notice.say(t("the build screen opens on %@", profile.name))
+            case .failure(let error): notice.sayUnsaved(error)
+            }
         default: break
         }
     }
@@ -117,46 +119,40 @@ final class ProfilesScreen: Screen {
                 // From the defaults and the default style, not from the highlighted profile.
                 var choices = BuildChoices()
                 choices.styleID = ctx.settings.settings.defaultStyleID
-                let made = ctx.settings.addProfile(named: wanted, choices: choices)
-                profiles = ctx.settings.profiles
+                let made = ProfileStore(ctx.settings).add(named: wanted, choices: choices)
+                profiles = ProfileStore(ctx.settings).all
                 select(made.id)
-                guard !saidUnsaved(ctx) else { return .none }
+                guard !notice.sayUnsaved(ctx.settings) else { return .none }
                 return .push(edit(made, ctx))
             case .copy(let source):
-                let made = ctx.settings.addProfile(
+                let made = ProfileStore(ctx.settings).add(
                     named: wanted.isEmpty ? source.name : wanted,
                     choices: source.choices
                 )
-                profiles = ctx.settings.profiles
+                profiles = ProfileStore(ctx.settings).all
                 select(made.id)
-                if !saidUnsaved(ctx) { notice.say(t("copied to %@", made.name)) }
+                if !notice.sayUnsaved(ctx.settings) { notice.say(t("copied to %@", made.name)) }
             case .rename(let id):
                 guard !wanted.isEmpty else { return .none }
-                ctx.settings.renameProfile(id, to: wanted)
-                profiles = ctx.settings.profiles
+                ProfileStore(ctx.settings).rename(id, to: wanted)
+                profiles = ProfileStore(ctx.settings).all
                 select(id)
-                if !saidUnsaved(ctx), let now = ctx.settings.profile(id) { notice.say(t("renamed to %@", now.name)) }
+                if !notice.sayUnsaved(ctx.settings), let now = ProfileStore(ctx.settings).profile(id) {
+                    notice.say(t("renamed to %@", now.name))
+                }
             case .none: break
             }
         }
         return .none
     }
 
-    /// Says in red where the settings file refused the change: this run holds it, the next will
-    /// not.
-    private func saidUnsaved(_ ctx: AppContext) -> Bool {
-        guard let failure = ctx.settings.saveFailure else { return false }
-        notice.say(t("could not save the settings: %@", failure.localizedDescription), error: true)
-        return true
-    }
-
     private func handleConfirm(_ key: KeyEvent, profile: BuildProfile, ctx: AppContext) -> Route {
         switch YesNo.answer(key) {
         case .yes:
             confirming = nil
-            let wasCurrent = ctx.settings.currentProfile.id == profile.id
-            guard ctx.settings.deleteProfile(profile.id) else {
-                profiles = ctx.settings.profiles
+            let wasCurrent = ProfileStore(ctx.settings).current.id == profile.id
+            guard ProfileStore(ctx.settings).delete(profile.id) else {
+                profiles = ProfileStore(ctx.settings).all
                 list.jump(to: min(list.selected, filtered.count - 1), count: filtered.count)
                 notice.say(
                     profiles.contains(where: { $0.id == profile.id })
@@ -166,15 +162,19 @@ final class ProfilesScreen: Screen {
                 )
                 return .none
             }
-            profiles = ctx.settings.profiles
+            profiles = ProfileStore(ctx.settings).all
             list.jump(to: min(list.selected, filtered.count - 1), count: filtered.count)
-            if saidUnsaved(ctx) { return .none }
+            if notice.sayUnsaved(ctx.settings) { return .none }
             guard wasCurrent else {
                 notice.say(t("deleted %@", profile.name))
                 return .none
             }
             notice.say(
-                t("deleted %@ — the build screen now opens on %@", profile.name, ctx.settings.currentProfile.name)
+                t(
+                    "deleted %@ — the build screen now opens on %@",
+                    profile.name,
+                    ProfileStore(ctx.settings).current.name
+                )
             )
         case .no: confirming = nil
         case .quit: return .quit

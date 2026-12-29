@@ -20,7 +20,7 @@ final class RecipeForm {
     private(set) var styleChoices: [MapStyle] = []
     /// Also where no style has it.
     private(set) var wantedStyleID: String?
-    /// Refreshed as the form draws; `value(for:)` has no context to ask with.
+    /// Refreshed at each drawing, as `value(for:)` has no context.
     var madePlanCount = 0
     var message: String?
     var editing: Field?
@@ -90,7 +90,8 @@ final class RecipeForm {
 
     var isModified: Bool {
         guard let profile = currentProfile else { return false }
-        return !recipe.matches(
+        return !RecipeChoices.match(
+            recipe,
             profile.choices,
             regionCodePage: regionCodePage,
             askedStyleID: wantedStyleID ?? recipe.style.id
@@ -115,11 +116,12 @@ final class RecipeForm {
         currentProfileID = profile.id
         wantedStyleID = profile.choices.styleID
         refreshStyles(ctx)
-        recipe.apply(
+        RecipeChoices.apply(
             profile.choices,
+            to: &recipe,
             style: StyleCatalog.find(profile.choices.styleID, in: styleChoices),
             regionCodePage: regionCodePage,
-            plans: ctx.settings.zoomPlans
+            plans: ZoomPlanStore(ctx.settings).all
         )
         message = nil
     }
@@ -175,14 +177,14 @@ final class RecipeForm {
         case .ctrl("o"):
             if let chosen = FilePicker.choose(
                 .directory,
-                startingAt: Paths.expand(draft),
+                startingAt: PathText.expand(draft),
                 prompt: t("Output folder")
             ) {
                 draft = chosen.nativePath
             }
         case .enter, .esc:
             if key == .enter, !draft.trimmingCharacters(in: .whitespaces).isEmpty {
-                recipe.outputDirectory = Paths.expand(draft)
+                recipe.outputDirectory = PathText.expand(draft)
             }
             editing = nil
         case .backspace: if !draft.isEmpty { draft.removeLast() }
@@ -193,19 +195,19 @@ final class RecipeForm {
         return .none
     }
 
-    /// A character the name cannot hold is not taken, and the message says why.
+    /// A character that the name cannot have is refused with the reason.
     private func handleProductName(_ key: KeyEvent) -> RecipeFormOutcome {
         func take(_ text: String) {
             for c in text {
-                guard BuildRecipe.isProductNameCharacter(c) else {
+                guard ProductName.allows(c) else {
                     message = t(
                         "allowed in a map name: Latin letters, digits, spaces and %@",
-                        BuildRecipe.spacedSigns
+                        ProductName.spacedSigns
                     )
                     continue
                 }
-                guard draft.count < BuildRecipe.productNameLimit else {
-                    message = t("a map name is at most %d characters long", BuildRecipe.productNameLimit)
+                guard draft.count < ProductName.limit else {
+                    message = t("a map name is at most %d characters long", ProductName.limit)
                     return
                 }
                 draft.append(c)
@@ -213,8 +215,8 @@ final class RecipeForm {
         }
         switch key {
         case .enter:
-            let name = BuildRecipe.storedProductName(draft)
-            if BuildRecipe.isProductName(name) {
+            let name = ProductName.stored(draft)
+            if ProductName.isValid(name) {
                 recipe.productName = name
                 message = nil
             } else {
@@ -256,7 +258,6 @@ final class RecipeForm {
         return .none
     }
 
-    /// Starts the build, or opens the row's screen or list.
     private func open(_ field: Field, _ ctx: AppContext) -> RecipeFormOutcome {
         switch field {
         case .build, .save:
@@ -267,7 +268,7 @@ final class RecipeForm {
             return .none
         case .productName:
             editing = .productName
-            draft = recipe.shownProductName
+            draft = recipe.names.product
             message = nil
             return .none
         case .hide:
@@ -320,10 +321,10 @@ final class RecipeForm {
             wantedStyleID = recipe.style.id
             return .none
         case .familyID:
-            let range = BuildRecipe.familyIDRange
+            let range = FamilyID.range
             var next = recipe.familyID + delta
             // Stepped over, not onto: a reserved id is mkgmap's own default.
-            if BuildRecipe.reservedFamilyIDs.contains(next) { next += delta > 0 ? 1 : -1 }
+            if FamilyID.reserved.contains(next) { next += delta > 0 ? 1 : -1 }
             recipe.familyID = max(range.lowerBound, min(range.upperBound, next))
             return .none
         case .hide, .output, .productName, .build, .save:

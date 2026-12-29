@@ -48,7 +48,7 @@ struct RecoveryRemainder {
             let key = Evidence.key(code.kind, code.type)
             if outcomes[key] != nil { continue }
             out.codes += 1
-            // As on the ground: a code a build draws already has nothing to learn.
+            // As on the ground: a code that a build draws already is not counted.
             if !StyleRecovery.isGenerated(code.kind, code.type), !rules.alreadyEmits(code.type, kind: code.kind) {
                 out.never += 1
                 out.seen[slot] = RemainderSighting()

@@ -11,7 +11,7 @@ final class RegionFetchTests: WholeBuildTestCase {
         XCTAssertTrue(fetched)
         XCTAssertEqual(try Data(contentsOf: cachedExtract), bytes)
         XCTAssertEqual(CacheStamp.read(besides: cachedExtract)?.md5, MD5.hex(of: bytes))
-        XCTAssertEqual(CacheStamp.read(besides: cachedExtract)?.lastModified, LoopbackServer.Reply.modified)
+        XCTAssertEqual(CacheStamp.read(besides: cachedExtract)?.lastModified, LoopbackReply.modified)
         let before = server.fetches.value
         _ = try await fetch()
         XCTAssertEqual(server.fetches.value, before)
@@ -52,15 +52,15 @@ final class RegionFetchTests: WholeBuildTestCase {
     }
 
     func testADamagedCopyIsFetchedAgain() async throws {
-        Paths.ensure(cachedExtract.deletingLastPathComponent())
+        Folders.ensure(cachedExtract.deletingLastPathComponent())
         try FileTools.write(Data(repeating: 0, count: 4096), to: cachedExtract)
         _ = try await fetch()
         XCTAssertEqual(try Data(contentsOf: cachedExtract), bytes)
     }
 
     func testAWaitForTheCacheThatIsCancelledFetchesNothing() async throws {
-        Paths.ensure(Paths.locks)
-        var clear = HeldLock(trying: CacheClearing.inUseLock(elevation: false))
+        Folders.ensure(Paths.locks)
+        var clear = HeldLock(trying: CacheUseLock.file(elevation: false))
         XCTAssertEqual(clear?.isHeld, true)
         let region = recipe().region
         let waiting = Task {

@@ -4,9 +4,9 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Kinds of errors by what another try may bring.
+/// Kinds of network errors by the use of another try.
 enum NetworkFault {
-    /// Errors of the address, of the certificate or of this computer. Another try has the same.
+    /// Errors of the address, the certificate or this computer, the same at every try.
     private static let lasting: Set<URLError.Code> = [
         .cancelled, .badURL, .unsupportedURL, .userCancelledAuthentication, .userAuthenticationRequired,
         .appTransportSecurityRequiresSecureConnection, .fileDoesNotExist, .fileIsDirectory,
@@ -20,14 +20,15 @@ enum NetworkFault {
         .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .timedOut
     ]
 
-    /// A passing status, or any error of the network but the lasting ones. So a redirect loop: of
-    /// the proxies of a mirror, 1 may loop and the next serve the file.
+    /// A passing status, or any error of the network except the lasting ones. Also a redirect loop,
+    /// as 1 proxy of a mirror may loop and the next serve the file.
     static func isPassing(_ error: Error) -> Bool {
-        if case DownloadError.badStatus(let code) = error { return DownloadError.isPassing(status: code) }
+        if case DownloadError.badStatus(let code, _) = error { return DownloadError.isPassing(status: code) }
         return isOfNetwork(error) && !isOfNetwork(error, oneOf: lasting)
     }
 
-    /// Whether the address refuses, is silent, cannot be reached, or has the same for each try.
+    /// Whether the address refuses, is silent, cannot be reached, or fails the same way at each
+    /// try.
     static func isOfAddress(_ error: Error) -> Bool {
         if case DownloadError.badStatus = error { return true }
         return isOfNetwork(error, oneOf: nowhere.union(lasting))

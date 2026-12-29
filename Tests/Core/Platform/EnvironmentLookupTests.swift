@@ -2,18 +2,16 @@ import XCTest
 
 @testable import kmap
 
-/// Reading an environment variable on a machine that may not agree about its name.
 final class EnvironmentLookupTests: XCTestCase {
     func testWindowsSpellsItPathAndMeansTheSameVariable() {
-        // Windows writes the name as `Path`, and a case-sensitive lookup for `PATH`
-        // would answer nil.
+        // The name is `Path` on Windows.
         let environment = ["Path": #"C:\Windows"#, "ProgramW6432": "x"]
         XCTAssertEqual(environment.variable("PATH", on: .windows), #"C:\Windows"#)
         XCTAssertEqual(environment.variable("path", on: .windows), #"C:\Windows"#)
     }
 
     func testTheUnixesAreExactBecauseThereTheCaseIsRealMeaning() {
-        // `Path` and `PATH` are two different variables on Linux.
+        // On Linux `Path` and `PATH` are 2 variables.
         let environment = ["Path": "/opt/bin"]
         XCTAssertNil(environment.variable("PATH", on: .linux))
         XCTAssertNil(environment.variable("PATH", on: .macOS))
@@ -32,7 +30,7 @@ final class EnvironmentLookupTests: XCTestCase {
     }
 
     func testTheProgramSearchReadsAPathSpelledTheWindowsWay() {
-        let found = Platform.which(
+        let found = ProgramSearch.which(
             "java",
             environment: ["Path": #"C:\jdk\bin"#],
             on: .windows,
@@ -42,13 +40,13 @@ final class EnvironmentLookupTests: XCTestCase {
     }
 
     func testTheOtherWindowsVariablesAreReadTheSameWay() {
-        // Every Windows variable is read case-insensitively, not only `Path`.
+        // On Windows no variable depends on case.
         XCTAssertTrue(
-            Platform.searchPath(["systemroot": #"D:\Windows"#], on: .windows)
+            ProgramSearch.directories(["systemroot": #"D:\Windows"#], on: .windows)
                 .contains(#"D:\Windows\System32"#)
         )
         XCTAssertEqual(
-            Platform.executableSuffixes(["pathext": ".EXE"], on: .windows),
+            ProgramSearch.suffixes(["pathext": ".EXE"], on: .windows),
             ["", ".exe"]
         )
         XCTAssertTrue(

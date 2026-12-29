@@ -30,7 +30,7 @@ struct BuildCommand: CLICommand {
             return CLIOutput.refuse(asked.refused)
         }
 
-        if let memory = request.memoryGB { Machine.told(memory) }
+        if let memory = request.memoryGB { MachineMemory.set(gigabytes: memory) }
         // After the flags: the index may have to be downloaded.
         let index = RegionIndex()
         do {

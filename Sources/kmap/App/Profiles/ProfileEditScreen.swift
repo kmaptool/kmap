@@ -1,7 +1,6 @@
 import Foundation
 
-/// Edits one profile on the build form, in `.profile` mode: without the rows that belong
-/// to a map rather than to a set of choices.
+/// Edits a profile on the build form, without the rows that belong to a map.
 final class ProfileEditScreen: Screen {
     var page: Page { Page(t("profile"), subject: profile.name, keys: keys) }
 
@@ -22,7 +21,13 @@ final class ProfileEditScreen: Screen {
             outputDirectory: store.settings.outputURL
         )
         // Code page 0: no region to suggest one; resolved at build time.
-        recipe.apply(profile.choices, style: nil, regionCodePage: 0, plans: store.zoomPlans)
+        RecipeChoices.apply(
+            profile.choices,
+            to: &recipe,
+            style: nil,
+            regionCodePage: 0,
+            plans: ZoomPlanStore(store).all
+        )
         self.form = RecipeForm(
             mode: .profile,
             recipe: recipe,
@@ -40,8 +45,7 @@ final class ProfileEditScreen: Screen {
         // Only the very next key may be the same one again.
         let refused = refusedKey
         refusedKey = nil
-        // Leaving saves, ^C as Esc. A refused save stays; the same key again leaves
-        // without saving. ^C acts in every state, Esc only with nothing open.
+        // Leaving saves, ^C as Esc. After a refused save the same key again leaves without saving.
         switch key {
         case .ctrl("c"): return save(ctx) || refused == key ? .quit : refuseLeaving(key)
         case .esc where !form.isPicking && !form.isEditingText:
@@ -65,11 +69,11 @@ final class ProfileEditScreen: Screen {
         return .none
     }
 
-    /// False when the file could not be written: the screen stays, saying why.
+    /// False when the file could not be written: the screen stays.
     private func save(_ ctx: AppContext) -> Bool {
-        profile.choices = form.recipe.choices
+        profile.choices = RecipeChoices.of(form.recipe)
         profile.choices.styleID = form.savedStyleID
-        if case .failure(let error) = ctx.settings.saveProfile(profile) {
+        if case .failure(let error) = ProfileStore(ctx.settings).save(profile) {
             form.message = t("could not save the settings: %@", error.localizedDescription)
             return false
         }

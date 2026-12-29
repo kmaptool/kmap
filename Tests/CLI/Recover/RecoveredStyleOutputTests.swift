@@ -25,7 +25,7 @@ final class RecoveredStyleOutputTests: XCTestCase {
         XCTAssertNil(code)
         XCTAssertTrue(printed.out.contains("style -> "))
         let written = try Data(contentsOf: out)
-        XCTAssertEqual(written, TypSource.bytesOfWritten(report.style, codePage: 1251))
+        XCTAssertEqual(written, TypEncoder.bytes(of: report.style, codePage: 1251))
     }
 
     func testTheSheetIsWrittenWhereAsked() throws {

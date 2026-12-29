@@ -37,7 +37,7 @@ struct HGTLanding: Sendable {
         let grid = draft.grid
         if grid.isWhole(destination) { return }
         if seams.join(&draft.tile, of: cell, lines: draft.margin.east) { try making.write(draft.tile) }
-        try FileTools.refuseFolder(at: destination)
+        try FileReplacement.refuseFolder(at: destination)
         FileTools.removeIfPresent(destination)
         // Where locks do not work, another kmap may have moved in the same tile meanwhile.
         do {

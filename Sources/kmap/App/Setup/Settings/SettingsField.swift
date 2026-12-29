@@ -1,6 +1,5 @@
 import Foundation
 
-/// The rows of the settings screen.
 enum SettingsField: Int, CaseIterable {
     case uiLanguage
     case output, work, connections, toolchainUpdates, heap, maxNodes, keepWork
@@ -32,7 +31,7 @@ enum SettingsField: Int, CaseIterable {
     }
 
     /// What a file dialog of this row looks for.
-    var wants: FilePicker.Wanted? {
+    var wants: FilePickerWanted? {
         switch self {
         case .output, .work: return .directory
         case .mkgmapJar: return .file(extensions: ["jar"])

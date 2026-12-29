@@ -11,10 +11,10 @@ enum SheetRuleText {
         _ line: DefaultRuleLine,
         ranked: [CodeClaim]
     ) -> [String]? {
-        if line.leadingGroup() == nil, line.wildcardHead() != nil {
+        if RuleNarrowing.leadingGroup(of: line.text) == nil, RuleNarrowing.wildcardHead(of: line.text) != nil {
             return splitFamilyRule(line, ranked: ranked)
         }
-        guard let (pairs, span) = line.leadingGroup() else { return nil }
+        guard let (pairs, span) = RuleNarrowing.leadingGroup(of: line.text) else { return nil }
         var owner: [String: Int] = [:]
         for pair in pairs {
             var bestType: Int?
@@ -127,7 +127,7 @@ enum SheetRuleText {
     /// area of one that a rule for lines ends.
     static func hidden(_ rule: [String], of line: DefaultRuleLine, _ kind: ElementKind) -> [String] {
         let endsLines = kind == .line && !line.goesOn
-        return nowhere(DefaultRuleLine.narrowed(rule, by: endsLines ? [RuleCondition.openWaysOnly] : []))
+        return nowhere(RuleNarrowing.narrowed(rule, by: endsLines ? [RuleCondition.openWaysOnly] : []))
     }
 
     /// The rule that leaves its objects to the rules below too.

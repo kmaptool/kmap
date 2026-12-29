@@ -1,4 +1,4 @@
-/// The raw values are the names of the command line and of the settings file.
+/// The raw values are the names in the command line and in the settings file.
 enum ToolID: String, CaseIterable, Sendable {
     case mkgmap
     case patch = "mkgmap-patch"
@@ -7,7 +7,7 @@ enum ToolID: String, CaseIterable, Sendable {
     case java
     case unzip
 
-    /// The patch is compiled with a JDK against mkgmap, and mkgmap comes as a zip.
+    /// The patch needs a JDK and mkgmap, and mkgmap comes as a zip.
     var prerequisites: [ToolID] {
         switch self {
         case .patch: return [.java, .mkgmap]
@@ -16,7 +16,7 @@ enum ToolID: String, CaseIterable, Sendable {
         }
     }
 
-    var package: PackageManager.Need? {
+    var package: PackageNeed? {
         switch self {
         case .java: return .java
         case .unzip: return .unzip
@@ -24,7 +24,7 @@ enum ToolID: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whether 2 installs may get the same thing into the same place.
+    /// Whether 2 installs may write the same tool.
     func overlaps(_ other: ToolID) -> Bool {
         prerequisites.contains(other) || other.prerequisites.contains(self)
     }

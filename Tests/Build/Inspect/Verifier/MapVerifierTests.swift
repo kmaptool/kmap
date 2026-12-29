@@ -2,10 +2,9 @@ import XCTest
 
 @testable import kmap
 
-/// Checking a finished map. The failures covered are those that install cleanly and then do
-/// not work: a tile missing the subfile that draws it, no routing graph, or a TYP numbered
-/// for another family.
-final class VerifyCommandTests: XCTestCase {
+/// Faults of a map that installs without an error: a tile without a subfile, no routing graph, a
+/// TYP of another family.
+final class MapVerifierTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
     override func setUpWithError() throws {
@@ -23,7 +22,7 @@ final class VerifyCommandTests: XCTestCase {
     private func map(
         _ files: [(name: String, ext: String, body: [UInt8])],
         signature: Bool = true
-    ) throws -> MapVerifier.Report {
+    ) throws -> MapReport {
         MapVerifier.verify(
             try ImgFixture.container(
                 files,
@@ -33,22 +32,22 @@ final class VerifyCommandTests: XCTestCase {
         )
     }
 
-    private func detail(_ report: MapVerifier.Report, _ label: String) -> String? {
+    private func detail(_ report: MapReport, _ label: String) -> String? {
         report.findings.first { $0.label == label }?.detail
     }
 
-    private func level(_ report: MapVerifier.Report, _ label: String) -> MapVerifier.Finding.Level? {
+    private func level(_ report: MapReport, _ label: String) -> MapFindingLevel? {
         report.findings.first { $0.label == label }?.level
     }
 
-    /// A complete map: one routable tile carrying elevation, a search index, and a TYP
-    /// numbered for the same family as the tile.
+    /// 1 routable tile with elevation, a search index and a TYP of the same family.
     private func wholeMap() -> [(name: String, ext: String, body: [UInt8])] {
         [
             ("63240001", "TRE", body()), ("63240001", "RGN", body()),
             ("63240001", "LBL", body()), ("63240001", "NET", body()),
             ("63240001", "NOD", body()), ("63240001", "DEM", body()),
             ("00006324", "MDR", body()), ("00006324", "SRT", body()),
+            ("MAKEGMAP", "MPS", ImgFixture.listBody(family: 6324, product: 1)),
             ("MAPSTYLE", "TYP", ImgFixture.typBody(family: 6324, product: 1))
         ]
     }
@@ -79,7 +78,7 @@ final class VerifyCommandTests: XCTestCase {
         let report = try map(wholeMap(), signature: false)
         XCTAssertTrue(report.failed)
         XCTAssertEqual(level(report, "container"), .fail)
-        // No further check is reported for a file that cannot be opened.
+        // Nothing more is reported of a file that does not open.
         XCTAssertNil(level(report, "tiles"))
     }
 
@@ -90,7 +89,6 @@ final class VerifyCommandTests: XCTestCase {
     }
 
     func testATileMissingWhatDrawsItFails() throws {
-        // A tile needs TRE, RGN and LBL together to appear at all.
         let report = try map([
             ("63240001", "TRE", body()), ("63240001", "RGN", body()),
             ("63240001", "LBL", body()),
@@ -106,7 +104,7 @@ final class VerifyCommandTests: XCTestCase {
     }
 
     func testAStyleNumberedForAnotherFamilyIsAFailureNotAWarning() throws {
-        // A device ignores a TYP numbered for another family and draws its own colours.
+        // A device ignores a TYP of another family.
         var files = wholeMap()
         files[files.count - 1] = (
             "MAPSTYLE", "TYP",
@@ -116,15 +114,32 @@ final class VerifyCommandTests: XCTestCase {
         XCTAssertTrue(report.failed)
         XCTAssertEqual(level(report, "TYP"), .fail)
         XCTAssertTrue(
-            detail(report, "TYP")?.contains("ignore the TYP") ?? false,
+            detail(report, "TYP")?.contains("does not apply the TYP") ?? false,
             detail(report, "TYP") ?? ""
         )
     }
 
+    /// As on many third-party maps.
+    func testATileMayBeNumberedAsItsMakerLikes() throws {
+        var files = wholeMap()
+        files = files.map { ($0.name.replacingOccurrences(of: "6324", with: "7616"), $0.ext, $0.body) }
+        XCTAssertEqual(level(try map(files), "TYP"), .ok)
+    }
+
     // MARK: Things worth saying but not fatal
 
+    func testAFamilyThatCannotBeComparedIsAWarning() throws {
+        let files = wholeMap().filter { $0.ext != "MPS" }
+        XCTAssertEqual(level(try map(files), "TYP"), .ok, "the tiles are numbered by the family")
+        let others = files.map { ($0.name.replacingOccurrences(of: "6324", with: "7616"), $0.ext, $0.body) }
+        XCTAssertEqual(level(try map(others), "TYP"), .warn)
+        // The family is all of the number but its last 4 digits.
+        let shorter = ("MAPSTYLE", "TYP", ImgFixture.typBody(family: 632, product: 1))
+        XCTAssertEqual(level(try map(files.filter { $0.ext != "TYP" } + [shorter]), "TYP"), .warn)
+    }
+
     func testAMapThatCannotNavigateIsAWarning() throws {
-        // A display-only map is valid, so the missing routing graph warns rather than fails.
+        // A map without routing is valid.
         let report = try map([
             ("63240001", "TRE", body()), ("63240001", "RGN", body()),
             ("63240001", "LBL", body()), ("00006324", "MDR", body()),
@@ -145,8 +160,7 @@ final class VerifyCommandTests: XCTestCase {
     }
 
     func testAnIndexWithoutItsSortTableIsAWarning() throws {
-        // The SRT carries the sort order the index is searched under; without it the
-        // device misfiles non-Latin names.
+        // The SRT has the sort order of the index. Without it names not in Latin are not found.
         var files = wholeMap()
         files.removeAll { $0.ext == "SRT" }
         let report = try map(files)
@@ -155,7 +169,7 @@ final class VerifyCommandTests: XCTestCase {
     }
 
     func testAMapWithNoStyleIsAWarningRatherThanAFailure() throws {
-        // A device falls back to its own colours.
+        // A device draws its own colours then.
         var files = wholeMap()
         files.removeAll { $0.ext == "TYP" }
         let report = try map(files)

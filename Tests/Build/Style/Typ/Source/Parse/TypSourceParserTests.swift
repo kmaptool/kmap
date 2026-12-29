@@ -2,11 +2,23 @@ import XCTest
 
 @testable import kmap
 
-/// Reading a whole TYP source. Parsing is half a round trip, so the file must reassemble
-/// byte for byte.
 final class TypSourceParserTests: XCTestCase {
-    /// Reassembly must be byte-identical: an edit replaces named lines inside a section's
-    /// range, so any perturbation in parsing would rewrite unrelated lines.
+    private let unclosed = """
+        [_polygon]
+        Type=0x01
+        Xpm="4 1 1 1"
+        "a c #FF0000"
+        "aaaa"
+
+        ; --- water ---
+        [_polygon]
+        Type=0x02
+        Xpm="0 0 1 0"
+        "a c #0000FF"
+        [end]
+        """
+
+    /// Byte for byte, as an edit replaces lines by their numbers.
     func testARealisticTypComesBackOutExactlyAsItWentIn() {
         let original = TypFixture.source
         XCTAssertEqual(TypSource.parse(original).text, original)
@@ -29,7 +41,7 @@ final class TypSourceParserTests: XCTestCase {
         XCTAssertEqual(source.codePage, 1252)
     }
 
-    /// A section's comments, above it and inside it, belong to that section.
+    /// The comments above a section and inside it are part of it.
     func testTheCommentsAboveASectionBelongToIt() throws {
         let source = TypSource.parse(
             """
@@ -63,24 +75,22 @@ final class TypSourceParserTests: XCTestCase {
             "a styled polygon absent from [_drawOrder] is never drawn"
         )
 
-        // Language 0x00 is the fallback where the device's own language has no entry.
+        // Language 0x00 is for devices in another language.
         let unlabelled = source.sections.filter { $0.englishLabel == nil }
         XCTAssertEqual(unlabelled.map(\.hex), [], "sections with no English fallback label")
     }
 
-    /// Checks the TYP library rather than a fixture, since the repository ships no TYP.
-    /// Skipped where the library is empty.
+    /// The TYP library of this machine, as the repository has no TYP. Skipped when empty.
     func testEveryTypSourceInTheLibraryParsesAndComesBackUnchanged() throws {
         let sources = TypLibrary.contents().filter { $0.pathExtension.lowercased() == "txt" }
         try XCTSkipIf(sources.isEmpty, "no TYP source in this machine's library")
 
         for url in sources {
-            let original = try String(contentsOf: url, encoding: .utf8)
+            let original = try XCTUnwrap(TypText.read(url)).text
             let source = TypSource.parse(original)
             XCTAssertEqual(source.text, original, url.lastPathComponent)
             XCTAssertNotNil(source.familyID, url.lastPathComponent)
-            // Draw-order completeness is not asserted: it is a property of the file's author,
-            // and imported styles routinely omit entries.
+            // The draw order may be incomplete, as in many imported styles.
             for section in source.sections {
                 guard let picture = section.picture else { continue }
                 XCTAssertEqual(
@@ -97,8 +107,7 @@ final class TypSourceParserTests: XCTestCase {
         }
     }
 
-    /// A source saved with CRLF parses the same. `CharacterSet.whitespaces` is Zs plus tab
-    /// and excludes the carriage return, so an unstripped one hides every `[end]`.
+    /// `CharacterSet.whitespaces` has no carriage return, so each `[end]` would be missed.
     func testASourceSavedWithWindowsLineEndingsParsesTheSame() {
         let unix = """
             ;kmap
@@ -125,21 +134,20 @@ final class TypSourceParserTests: XCTestCase {
     }
 
     func testTheHeaderNumbersSurviveWindowsLineEndingsToo() {
-        // A trailing carriage return makes the value unparseable as a number, leaving the
-        // family id nil.
+        // With the carriage return the family id is not a number.
         let source = TypSource.parse("[_id]\r\nFID=1540\r\nProductCode=25\r\nCodePage=1251\r\n[end]\r\n")
         XCTAssertEqual(source.familyID, 1540)
         XCTAssertEqual(source.productID, 25)
         XCTAssertEqual(source.codePage, 1251)
     }
 
-    /// A point's `Type=0x2f` is 0x2f00 to mkgmap, as `Type=0x2f` with `SubType=0x00` is.
+    /// `Type=0x2f` of a point is 0x2f00, as with `SubType=0x00`.
     func testAPointWithAShortTypeIsItsCodeWithSubtypeNothing() {
         let source = TypSource.parse("[_point]\nType=0x2f\n[end]\n[_point]\nType=0x2a\nSubType=0x01\n[end]")
         XCTAssertEqual(source.sections.map(\.code), [0x2f00, 0x2a01])
     }
 
-    /// A point's type and subtype as mkgmap reads them: the later line wins.
+    /// The last line is taken.
     func testAPointsSubtypeIsReadInTheOrderTheLinesComeIn() {
         func code(_ body: String) -> [Int] {
             TypSource.parse("[_point]\n\(body)\n[end]").sections.map(\.code)
@@ -151,7 +159,7 @@ final class TypSourceParserTests: XCTestCase {
         XCTAssertEqual(code("Type=0x11605"), [0x11605])
     }
 
-    /// Numbers a damaged file can hold, read without a trap.
+    /// Numbers of a damaged file.
     func testWildNumbersDoNotTrap() {
         let text = """
             [_point]
@@ -163,5 +171,41 @@ final class TypSourceParserTests: XCTestCase {
             """
         let source = TypSource.parse(text)
         XCTAssertNotNil(source.section(.point, 0x2f00))
+    }
+
+    func testTheCommentAboveTheNextHeaderIsThatSectionsAndOutlivesTheOneBefore() throws {
+        let source = TypSource.parse(unclosed)
+        XCTAssertEqual(source.section(.polygon, 0x02)?.comments, ["; --- water ---"])
+        let after = try TypSectionEdit.removeSection(in: source, kind: .polygon, code: 0x01)
+        XCTAssertTrue(after.contains("; --- water ---"), after)
+        XCTAssertNotNil(TypSource.parse(after).section(.polygon, 0x02))
+    }
+
+    func testACommentsBlockRunsToItsEndWhateverItQuotes() {
+        let text = """
+            [_comments]
+            an old note quoting
+            [_polygon]
+            Type=0x05
+            [end]
+            [_polygon]
+            Type=0x06
+            [end]
+            """
+        let source = TypSource.parse(text)
+        XCTAssertNil(source.section(.polygon, 0x05), "quoted inside the comments, as mkgmap skips it")
+        XCTAssertNotNil(source.section(.polygon, 0x06))
+    }
+
+    /// In `[_comments]` the line `-[end]` is a comment.
+    func testCommentsEndOnlyAtTheirOwnEnd() {
+        let source = TypSource.parse("[_comments]\ntext\n-[end]\n[_point]\nType=0x01\n[end]\n[end]")
+        XCTAssertNil(source.section(.point, 0x100))
+    }
+
+    /// mkgmap skips a symbol before a header: `#[_line]` opens a section.
+    func testASymbolBeforeAHeaderOpensTheSection() {
+        let source = TypSource.parse("#[_line]\nType=0x02\nXpm=\"0 0 1 0\"\n\"1 c #FF0000\"\n[end]")
+        XCTAssertNotNil(source.section(.line, 0x02))
     }
 }

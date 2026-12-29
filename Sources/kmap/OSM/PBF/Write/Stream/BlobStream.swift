@@ -4,8 +4,9 @@ import Foundation
 final class BlobStream {
     private static let leastPending = 8
 
-    /// The batches in memory, of all the streams.
+    /// The limit of batches in memory, for all the streams.
     private static let room = DispatchSemaphore(value: max(leastPending, Machine.cores))
+
     private static let compressors = DispatchQueue(
         label: "kmap.pbf.compress",
         qos: .userInitiated,
@@ -15,7 +16,7 @@ final class BlobStream {
     private(set) var landed = false
 
     private let url: URL
-    /// An unfinished file is not to pass for whole.
+    /// An unfinished file must not pass for a whole one.
     private let partial: URL
     private let file: BlobFile
     private let unfinished: UnfinishedFiles
@@ -25,7 +26,7 @@ final class BlobStream {
     private var isFinished = false
 
     init(to url: URL, unfinished: UnfinishedFiles = .shared) throws {
-        try FileTools.refuseFolder(at: url)
+        try FileReplacement.refuseFolder(at: url)
         self.url = url
         partial = Self.aside(url, "partial")
         file = try BlobFile(partial)
@@ -64,7 +65,7 @@ final class BlobStream {
         }
     }
 
-    /// Throws the first failure of a write too.
+    /// Also throws the first failure of a write.
     func finish() throws {
         guard !isFinished else { return }
         isFinished = true
@@ -73,7 +74,7 @@ final class BlobStream {
         if let failure { throw failure }
         try file.close()
         guard unfinished.forget(partial) else { throw CancellationError() }
-        try FileTools.replace(url, with: partial) { Self.aside($0, "old") }
+        try FileReplacement.replace(url, with: partial) { Self.aside($0, "old") }
         landed = true
     }
 

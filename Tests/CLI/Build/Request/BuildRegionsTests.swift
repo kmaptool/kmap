@@ -38,13 +38,4 @@ final class BuildRegionsTests: XCTestCase {
         XCTAssertEqual(try refusal("germany+mars"), "region not found: mars — see `kmap regions mars`")
         XCTAssertEqual(try refusal("empty"), "Empty has no downloadable extract — pick a sub-region")
     }
-
-    func testACountryIsTheAncestorUnderAContinent() throws {
-        let index = try index()
-        let regions = try BuildRegions.buildable("schwaben+austria+europe", in: index)
-        XCTAssertEqual(
-            BuildRegions.countries(of: regions, in: index),
-            ["schwaben": "germany", "austria": "austria", "europe": "europe"]
-        )
-    }
 }

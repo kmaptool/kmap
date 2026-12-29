@@ -1,4 +1,4 @@
-# The conventional Garmin type vocabulary, kind|hex|ru|en — what receivers and the
+# The conventional Garmin type vocabulary, kind|hex|ru|en - what receivers and the
 # classic maps expect a code to stand for. Shown for codes the rules do not name:
 # a free slot is picked with its convention in view, not blind. From the public
 # cGPSmapper/MapTk references; a TYP may repurpose any of them.

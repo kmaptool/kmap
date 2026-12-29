@@ -2,22 +2,22 @@ import Foundation
 
 /// `unzip` for a zip, except on Windows, which has bsdtar. `tar` for a tarball.
 struct Archive: Equatable {
-    /// Else unzip waits at the terminal for the one of an encrypted entry.
+    /// Without it unzip prompts at the terminal on an encrypted entry.
     private static let noPassword = ["-P", ""]
     private static let known = Locked<Archive??>(nil)
+
+    let tool: ArchiveTool
+    let path: String
 
     /// For a zip. Kept until `forget()`, as kmap can install unzip.
     static var current: Archive? { remembered { found() } }
 
     static var isAvailable: Bool { current != nil }
 
-    let tool: ArchiveTool
-    let path: String
-
     static func found(
         _ format: ArchiveFormat = .zip,
         on platform: Platform = Platform.current,
-        which: (String) -> String? = { Platform.which($0) }
+        which: (String) -> String? = { ProgramSearch.which($0) }
     ) -> Archive? {
         let tool: ArchiveTool = format == .zip && !platform.usesWindowsPaths ? .unzip : .tar
         return which(tool == .unzip ? "unzip" : "tar").map { Archive(tool: tool, path: $0) }
@@ -40,7 +40,7 @@ struct Archive: Equatable {
         if format == .tarGzip { return t("tar not found — it is needed to unpack the downloaded JDK") }
         switch platform {
         case .windows: return t("Windows 10 version 1803 and later include tar — this one has none")
-        case .macOS, .linux, .wsl: return t("install with: %@", Platform.installHint(.unzip))
+        case .macOS, .linux, .wsl: return t("install with: %@", InstallHint.text(for: .unzip))
         }
     }
 
@@ -52,10 +52,10 @@ struct Archive: Equatable {
         }
     }
 
-    /// 1 from unzip is a warning, with everything unpacked.
+    /// An exit code of 1 from unzip is a warning, with everything unpacked.
     func hasUnpacked(_ exitCode: Int32) -> Bool { exitCode == 0 || (tool == .unzip && exitCode == 1) }
 
-    /// By the code of unzip. tar has no such code.
+    /// By the exit code of unzip. tar has none for it.
     func isDiskFull(_ exitCode: Int32) -> Bool { tool == .unzip && exitCode == 50 }
 
     func listing(of archive: URL) -> (executable: String, arguments: [String]) {
@@ -65,7 +65,6 @@ struct Archive: Equatable {
         }
     }
 
-    /// Prints the entry.
     func read(_ entry: String, from archive: URL) -> (executable: String, arguments: [String]) {
         switch tool {
         case .unzip: return (path, Self.noPassword + ["-p", archive.nativePath, entry])

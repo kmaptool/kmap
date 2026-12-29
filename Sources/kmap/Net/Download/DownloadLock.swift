@@ -1,28 +1,27 @@
 import Foundation
 
-/// The lock of a download, over all the kmap processes.
+/// The lock of a download between kmap processes.
 enum DownloadLock {
     static let prefix = "download-"
 
-    /// The file the lock on `destination`'s download is held on. Named with its folder
-    /// too: 2 sources keep tiles of 1 name, each in its own.
+    /// The lock file for the download of `destination`. The name includes the folder, as 2 sources
+    /// have tiles of the same names.
     static func file(for destination: URL) -> URL {
         // The same for a folder and for a link to it.
         let folder = FileTools.resolvingLinks(destination.deletingLastPathComponent()).lastPathComponent
         return Paths.locks.appendingPathComponent(
-            "\(prefix)\(FileTools.slugify(folder))-\(FileTools.slugify(destination.lastPathComponent)).lock"
+            "\(prefix)\(Slug.of(folder))-\(Slug.of(destination.lastPathComponent)).lock"
         )
     }
 
-    /// The lock on `destination`'s download, waited for while another kmap holds it: both
-    /// would write into the same part files.
+    /// Waits while another kmap holds the lock, as both would write into the same part files.
     /// - Parameter isCancelled: checked while waiting.
     static func hold(
         for destination: URL,
         log: Log,
         isCancelled: () -> Bool
     ) async throws -> HeldLock {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let lockFile = file(for: destination)
         var told = false
         while true {

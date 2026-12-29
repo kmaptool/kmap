@@ -2,26 +2,25 @@ import XCTest
 
 @testable import kmap
 
-/// The rights question gates the import: ⏎ on a candidate copies nothing, and the copy is
-/// made only after the confirming answer. `@MainActor` because the screens are, and every
-/// test is `async` because Linux's generated test list cannot name a synchronous
-/// main-actor method.
+/// The rights question before an import: Enter on a candidate copies nothing, and the copy is made
+/// only after the confirmation.
+/// `@MainActor` because of the screens, and every test is `async` because the generated test list
+/// on Linux cannot name a synchronous main-actor method.
 @MainActor
 final class ImportConsentTests: XCTestCase {
     private var ctx: AppContext!
-    /// Real files: a missing one is refused before any question.
+    /// Real files, as a missing one is refused before any question.
     private var lone = "", other = "", small = ""
 
     override func setUp() {
-        // On Linux `setUp` is nonisolated, so the isolation has to be stated to reach
-        // this class's own properties.
+        // On Linux `setUp` is nonisolated.
         MainActor.assumeIsolated {
             super.setUp()
             ctx = AppContext()
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
                 "consent-\(UUID().uuidString.prefix(8))"
             )
-            Paths.ensure(folder)
+            Folders.ensure(folder)
             addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
             for name in ["lone.txt", "another.txt", "a.txt"] {
                 try? FileTools.write(TypFixture.source, to: folder.appendingPathComponent(name))
@@ -41,9 +40,9 @@ final class ImportConsentTests: XCTestCase {
         return s.compose()
     }
 
-    /// The screen in path mode with `path` typed in, which depends on nothing plugged into
-    /// this machine. A lone TYP is asked about itself first; `pastTheFirstQuestion` answers
-    /// that one, leaving the rights question on screen.
+    /// The screen in path mode with `path` typed in, independent of the drives of this machine. A
+    /// lone TYP has a question of its own first, which `pastTheFirstQuestion` confirms, leaving the
+    /// rights question.
     private func screenAsking(
         _ path: String,
         pastTheFirstQuestion: Bool = true
@@ -93,7 +92,7 @@ final class ImportConsentTests: XCTestCase {
             drawn.contains("lone.txt"),
             "and name the file it is about"
         )
-        // Not the import's own error, which is what would be on screen had it gone ahead.
+        // The error of an import that went ahead.
         XCTAssertFalse(drawn.contains("no such file"))
     }
 
@@ -113,16 +112,16 @@ final class ImportConsentTests: XCTestCase {
     }
 
     func testEnterOnItsOwnCancelsRatherThanImporting() async {
-        // The cursor starts on the cancelling answer.
+        // The cursor starts on cancel.
         let screen = screenAsking(lone)
         _ = screen.handle(.enter, ctx: ctx)
         XCTAssertTrue(frame(screen).contains(t("nothing was imported")))
     }
 
     func testConfirmingRunsTheImport() async {
-        // Into the test run's own library, emptied of it after.
+        // The library of the test run, emptied after.
         let before = Set(TypLibrary.contents())
-        defer { for url in Set(TypLibrary.contents()).subtracting(before) { try? TypLibrary.delete(url) } }
+        defer { for url in Set(TypLibrary.contents()).subtracting(before) { try? TypEntry.delete(url) } }
         let screen = screenAsking(lone)
         _ = screen.handle(.right, ctx: ctx)
         _ = screen.handle(.enter, ctx: ctx)
@@ -132,7 +131,6 @@ final class ImportConsentTests: XCTestCase {
         XCTAssertFalse(Set(TypLibrary.contents()).subtracting(before).isEmpty, "the import ran")
     }
 
-    /// A path that is not there is said so at once, before any question about it.
     func testAMissingFileIsSaidBeforeAnyQuestion() async {
         let screen = screenAsking("/tmp/does-not-exist-\(UUID().uuidString).typ", pastTheFirstQuestion: false)
         let drawn = frame(screen)
@@ -141,10 +139,10 @@ final class ImportConsentTests: XCTestCase {
         XCTAssertTrue(drawn.contains("no such file"))
     }
 
-    /// A file reached through a link is there.
+    /// A link to a file counts as the file.
     func testAFileBehindALinkIsAskedAbout() async throws {
         let link = URL(fileURLWithPath: lone).deletingLastPathComponent().appendingPathComponent("linked.txt")
-        // Windows makes links only with a privilege a test run may not have.
+        // On Windows a link needs a privilege that a test run may lack.
         guard (try? FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: lone)) != nil else {
             throw XCTSkip("no symbolic links here")
         }
@@ -173,7 +171,7 @@ final class ImportConsentTests: XCTestCase {
     }
 
     func testItIsAskedAgainForTheNextFile() async {
-        // One answer covers one file.
+        // An answer is for 1 file.
         let screen = screenAsking(lone)
         _ = screen.handle(.esc, ctx: ctx)
         for _ in 0..<300 { _ = screen.handle(.backspace, ctx: ctx) }
@@ -188,12 +186,11 @@ final class ImportConsentTests: XCTestCase {
 
     // MARK: A file already held
 
-    /// A file the library already holds is refused without a rights question, and the
-    /// refusal names the entry it is already in.
+    /// A file already in the library is refused without a rights question, with the name of its
+    /// entry.
     func testAFileAlreadyHeldIsRefusedRatherThanCopiedAgain() async throws {
-        // Both folders: an original is not a style, but the import list compares
-        // against it.
-        let originals = TypLibrary.originalsDirectory()
+        // Both folders, as the import list also compares with the originals.
+        let originals = TypKeptFiles.originalsDirectory()
         let before = Set(
             (TypLibrary.contents() + TypLibrary.contents(in: originals))
                 .map(\.lastPathComponent)
@@ -205,7 +202,7 @@ final class ImportConsentTests: XCTestCase {
             }
         }
 
-        // A binary taken into the library the ordinary way, so it has an original beside it.
+        // A binary imported as usual, so it has an original beside it.
         var bytes = [UInt8](repeating: 0, count: 0x60)
         bytes[0] = 0x5B
         for (i, b) in Array("GARMIN TYP".utf8).enumerated() { bytes[2 + i] = b }
@@ -215,7 +212,7 @@ final class ImportConsentTests: XCTestCase {
             .appendingPathComponent("zz-consent-\(UUID().uuidString.prefix(6)).typ")
         try FileTools.write(Data(bytes), to: source)
         addTeardownBlock { try? FileManager.default.removeItem(at: source) }
-        let taken = try TypLibrary.take(at: source)
+        let taken = try TypImport.take(at: source)
 
         let held = Set(TypLibrary.contents())
         let screen = screenAsking(source.path)

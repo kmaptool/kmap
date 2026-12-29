@@ -16,7 +16,7 @@ struct Tif2hgtCommand: CLICommand {
         if let refusal = OverwriteCheck.refusal(
             "tif2hgt",
             writing: [URL(fileURLWithPath: out)],
-            reading: FileTools.contents(of: root, extension: "tif")
+            reading: FolderListing.contents(of: root, extension: "tif")
         ) {
             return CLIOutput.refuse(refusal)
         }

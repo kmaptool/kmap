@@ -13,7 +13,7 @@ struct ToolchainView {
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
         var y = s.paragraph(
-            t("A map needs Java and mkgmap. Everything kmap installs lives under %@.", Paths.display(Paths.root)),
+            t("A map needs Java and mkgmap. Everything kmap installs lives under %@.", PathText.display(Paths.root)),
             x: rect.x,
             y: rect.y,
             width: rect.w,

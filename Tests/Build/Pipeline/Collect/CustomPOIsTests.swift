@@ -5,7 +5,7 @@ import XCTest
 final class CustomPOIsTests: XCTestCase {
     private let region = "test/poi-\(UUID().uuidString.prefix(8))"
 
-    /// Or a receiver shows them as `?`.
+    /// Otherwise a receiver shows them as `?`.
     func testTheLabelsAreInTheCodePageOfTheMap() throws {
         try extract()
         for (page, name) in [(CodePage.cyrillic, Data([0xD0, 0xEE, 0xE4])), (CodePage.utf8, Data("\u{420}".utf8))] {
@@ -19,7 +19,7 @@ final class CustomPOIsTests: XCTestCase {
     func testWithNoExtractThereIsNoFile() throws {
         let out = try scratchFolder(), build = try build(CodePage.utf8)
         CustomPOIs(context: build).write(to: out)
-        XCTAssertEqual(FileTools.contents(of: out), [])
+        XCTAssertEqual(FolderListing.contents(of: out), [])
         XCTAssertEqual(build.log.snapshot().map(\.text), ["no custom POIs for Poi: the extract is not in the cache"])
     }
 
@@ -63,7 +63,7 @@ final class CustomPOIsTests: XCTestCase {
         try extract()
         let out = try scratchFolder(), build = try build(CodePage.utf8) { $0.hidden = ["natural-spring"] }
         CustomPOIs(context: build).write(to: out)
-        XCTAssertEqual(FileTools.contents(of: out), [])
+        XCTAssertEqual(FolderListing.contents(of: out), [])
     }
 
     func testAStopLeavesNoFile() throws {
@@ -71,7 +71,7 @@ final class CustomPOIsTests: XCTestCase {
         let out = try scratchFolder(), build = try build(CodePage.utf8)
         build.control.cancel()
         CustomPOIs(context: build).write(to: out)
-        XCTAssertEqual(FileTools.contents(of: out), [])
+        XCTAssertEqual(FolderListing.contents(of: out), [])
         XCTAssertTrue(build.log.snapshot().contains { $0.text.contains("the build was stopped") })
     }
 
@@ -85,7 +85,7 @@ final class CustomPOIsTests: XCTestCase {
 
     private func extract(_ names: [(String, String)] = []) throws {
         let url = Paths.cachedExtract(forRegion: region)
-        Paths.ensure(url.deletingLastPathComponent())
+        Folders.ensure(url.deletingLastPathComponent())
         let writer = try PBFWriter(to: url)
         writer.header()
         writer.nodes([
@@ -118,6 +118,6 @@ final class CustomPOIsTests: XCTestCase {
         }
         CustomPOIs(context: build).write(to: out)
         XCTAssertTrue(build.log.snapshot().contains { $0.text.hasPrefix("no custom POIs for Other") })
-        XCTAssertEqual(FileTools.contents(of: out).count, 1)
+        XCTAssertEqual(FolderListing.contents(of: out).count, 1)
     }
 }

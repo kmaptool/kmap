@@ -29,7 +29,7 @@ final class GzipTests: XCTestCase {
         var file = GzipFixture.file(text)
         file.replaceSubrange((file.count - 4)..., with: [255, 255, 255, 255])
         XCTAssertThrowsError(try Gzip.contents(of: file)) {
-            guard case Deflate.Failure.corrupt = $0 else { return XCTFail("it was inflated: \($0)") }
+            guard case DeflateFailure.corrupt = $0 else { return XCTFail("it was inflated: \($0)") }
         }
     }
 

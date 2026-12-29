@@ -7,9 +7,6 @@ import FoundationNetworking
 
 /// The live state of a download. `lock` guards all of it, for any thread.
 final class DownloadProgress: @unchecked Sendable {
-    /// Between the parts of a progress line.
-    static let separator = "  ·  "
-
     private let lock = NSLock()
 
     private var _total: Int64 = 0
@@ -88,16 +85,6 @@ final class DownloadProgress: @unchecked Sendable {
     }
 
     func setStage(_ s: String) { lock.withLock { _stage = s } }
-
-    /// The size, the speed and the time left, for a stage. The time is given by the caller: that of
-    /// this file, or of a whole stage.
-    func line(secondsLeft: Double?) -> String {
-        var parts = ["\(Fmt.bytes(received)) / \(Fmt.bytes(total))", Fmt.rate(rate)]
-        if let secondsLeft, secondsLeft.isFinite {
-            parts.append(t("%@ left", Fmt.duration(secondsLeft)))
-        }
-        return parts.joined(separator: Self.separator)
-    }
 }
 
 private extension NSLock {

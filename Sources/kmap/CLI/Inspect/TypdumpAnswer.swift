@@ -4,7 +4,7 @@ struct TypdumpAnswer {
     let name: String
     let typ: TypBinary
 
-    /// Returns 1 where none of the types is there.
+    /// Returns 1 where none of the types is present.
     /// - Parameter types: empty for all.
     func give(_ kinds: [MapElementKind], only types: Set<Int>, drawOrder: Bool) -> Int32 {
         CLILog.line(name)
@@ -56,7 +56,7 @@ struct TypdumpAnswer {
         return isFound ? 0 : CLIExit.failed
     }
 
-    private func line(of element: TypBinary.Element) -> String {
+    private func line(of element: TypElement) -> String {
         var parts: [String] = [String(format: "0x%05x", element.code)]
         let colours = element.colours.map { $0 ?? "—" }
         if !colours.isEmpty { parts.append(colours.joined(separator: " ")) }
@@ -69,7 +69,7 @@ struct TypdumpAnswer {
         return parts.joined(separator: "  ") + label
     }
 
-    private func asData(_ element: TypBinary.Element) -> JSONValue {
+    private func asData(_ element: TypElement) -> JSONValue {
         [
             "code": .int(element.code),
             "hex": .string(String(format: "0x%05x", element.code)),

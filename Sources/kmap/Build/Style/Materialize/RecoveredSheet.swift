@@ -13,6 +13,6 @@ struct RecoveredSheet {
 
     var fingerprint: String {
         let drawn = pictures.map { "\($0.key.rawValue)=\($0.value.sorted())" }.sorted().joined(separator: ";")
-        return "\(TypLibrary.fingerprint(Data((text + "\n" + drawn).utf8)))"
+        return "\(FNV1a.hash(Data((text + "\n" + drawn).utf8)))"
     }
 }

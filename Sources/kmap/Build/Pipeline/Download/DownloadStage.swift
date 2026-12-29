@@ -30,7 +30,7 @@ struct DownloadStage: BuildStep {
                 region: region,
                 source: source,
                 destination: cached[index].url,
-                label: regions.count > 1 ? "\(index + 1)/\(regions.count)" + DownloadProgress.separator : "",
+                label: regions.count > 1 ? "\(index + 1)/\(regions.count)" + DownloadLine.separator : "",
                 part: { slices.fraction(region: index, at: $0) },
                 bytesAfter: toFetch[(index + 1)...].reduce(0) { $0 + Double($1) }
             )
@@ -57,9 +57,9 @@ struct DownloadStage: BuildStep {
         // The answer names the file, which need not be the `-latest` one.
         if answer.source == nil, answer.refused == nil {
             board.set(.download, .running, t("checking for a newer extract"))
-            job.adopt(await ExtractProbe.ask(job.source, server: control.servers), log: log)
+            job.adopt(await ExtractProbe.ask(job.source, server: control.servers), server: control.servers, log: log)
         } else {
-            job.adopt(answer, log: log)
+            job.adopt(answer, server: control.servers, log: log)
         }
         if try await ExtractReuse(context: context, progress: progress).isServed(&job) {
             return ExtractOutcome(worked: job.verified, unreached: job.remote == nil)

@@ -17,7 +17,7 @@ final class PatchedJarTests: XCTestCase {
 
     func testTheMarkerIsWhatSaysAJarCarriesThePatch() throws {
         try XCTSkipUnless(
-            Archive.isAvailable && Platform.which("zip") != nil,
+            Archive.isAvailable && ProgramSearch.which("zip") != nil,
             "this reads a jar with the machine's zip and unzip"
         )
         let plain = directory.appendingPathComponent(MkgmapPatch.jarName)
@@ -31,7 +31,7 @@ final class PatchedJarTests: XCTestCase {
 
     func testTheMarkerSaysWhichJavaThePatchIsCompiledFor() throws {
         try XCTSkipUnless(
-            Archive.isAvailable && Platform.which("zip") != nil,
+            Archive.isAvailable && ProgramSearch.which("zip") != nil,
             "this reads a jar with the machine's zip and unzip"
         )
         let jar = directory.appendingPathComponent("released.jar")
@@ -46,7 +46,7 @@ final class PatchedJarTests: XCTestCase {
 
     func testAnOlderPatchReadsAsOutdatedNotAsPatched() throws {
         try XCTSkipUnless(
-            Archive.isAvailable && Platform.which("zip") != nil,
+            Archive.isAvailable && ProgramSearch.which("zip") != nil,
             "this reads a jar with the machine's zip and unzip"
         )
         let old = directory.appendingPathComponent("old-patch.jar")
@@ -72,7 +72,7 @@ final class PatchedJarTests: XCTestCase {
     }
 
     private func makeZip(at url: URL, holding files: [String: String]) throws {
-        let zipBinary = try XCTUnwrap(Platform.which("zip"), "no zip on this machine")
+        let zipBinary = try XCTUnwrap(ProgramSearch.which("zip"), "no zip on this machine")
         let staging = directory.appendingPathComponent("staging-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         for (name, body) in files {
@@ -94,7 +94,7 @@ final class PatchedJarTests: XCTestCase {
     }
 
     func testAJarBuiltAgainIsReadAgain() throws {
-        try XCTSkipUnless(Archive.isAvailable && Platform.which("zip") != nil, "no zip on this machine")
+        try XCTSkipUnless(Archive.isAvailable && ProgramSearch.which("zip") != nil, "no zip on this machine")
         let jar = directory.appendingPathComponent("again.jar")
         try makeZip(at: jar, holding: [PatchMarker.name: "patch-version: 1\n"])
         XCTAssertEqual(PatchedJar.state(of: jar).version, 1)

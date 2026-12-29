@@ -13,7 +13,7 @@ enum PathResolution {
         let head = nearestPresent(url)
         let tail = Array(url.standardizedFileURL.pathComponents.dropFirst(head.pathComponents.count))
         #if os(Windows)
-        if let final = Win32File.finalPath(of: head.nativePath) {
+        if let final = Win32Path.final(of: head.nativePath) {
             let trimmed = final.hasSuffix("\\") ? String(final.dropLast()) : final
             return ([trimmed] + tail).joined(separator: "\\")
         }

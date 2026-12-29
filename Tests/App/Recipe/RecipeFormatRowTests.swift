@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// The Format row on the build form: what it offers, and what it switches off.
+/// The Format row on the build form.
 @MainActor
 final class RecipeFormatRowTests: XCTestCase {
     private var ctx: AppContext!
@@ -57,6 +57,6 @@ final class RecipeFormatRowTests: XCTestCase {
     func testTheChoiceTravelsIntoTheProfile() async {
         let form = form()
         _ = form.choice(for: .format, ctx)?.choose(2)
-        XCTAssertEqual(form.recipe.choices.format, "both")
+        XCTAssertEqual(RecipeChoices.of(form.recipe).format, "both")
     }
 }

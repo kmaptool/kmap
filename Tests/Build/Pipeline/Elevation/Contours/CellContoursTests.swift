@@ -10,7 +10,7 @@ final class CellContoursTests: ReliefTestCase {
         let build = context(), folder = try scratchFolder()
         let file = try await tracer(build, into: folder).trace(cell, index: 7)
         XCTAssertEqual(file?.lastPathComponent, "contour0007.osm.pbf")
-        XCTAssertEqual(FileTools.contents(of: folder).map(\.lastPathComponent), ["contour0007.osm.pbf"])
+        XCTAssertEqual(FolderListing.contents(of: folder).map(\.lastPathComponent), ["contour0007.osm.pbf"])
         var tile = TileContentsReader()
         try PBFReader(url: folder.appendingPathComponent("contour0007.osm.pbf")).read(into: &tile)
         let first = ContourOutput.wayIDBase + 7 * ContourOutput.wayIDSlice
@@ -40,8 +40,8 @@ final class CellContoursTests: ReliefTestCase {
         XCTAssertEqual(tile.tile.lons.values.min() ?? 0, 34.6, accuracy: 1e-3)
     }
 
-    /// A ring of more points than a way has, over water in 1 place. The pieces at its beginning are
-    /// 1 line.
+    /// A ring of more points than a way may have, over water in 1 place. The pieces at its
+    /// beginning are 1 line.
     func testALongRingCutOnceIs1LineInWays() async throws {
         try plant("COP3", "N44E034", side: 1201) { row, column in
             let isTop = (row - 600) * (row - 600) + (column - 600) * (column - 600) < 160_000
@@ -68,25 +68,25 @@ final class CellContoursTests: ReliefTestCase {
         let started = Date()
         _ = try await tracer(build, into: folder).trace(cell, index: 1)
         let enough = 2 * Date().timeIntervalSince(started)
-        FileTools.contents(of: folder).forEach(FileTools.removeIfPresent)
+        FolderListing.contents(of: folder).forEach(FileTools.removeIfPresent)
         let tracer = tracer(build, into: folder, memory: memory), cell = cell
         let tracing = await memory.holding(1) {
             let tracing = Task { try await tracer.trace(cell, index: 0) }
             Thread.sleep(forTimeInterval: enough)
-            XCTAssertEqual(FileTools.contents(of: folder), [])
+            XCTAssertEqual(FolderListing.contents(of: folder), [])
             return tracing
         }
         _ = try await tracing.value
-        XCTAssertEqual(FileTools.contents(of: folder).count, 1)
+        XCTAssertEqual(FolderListing.contents(of: folder).count, 1)
     }
 
     func testATileThatDoesNotReadCostsOnlyItsCell() async throws {
-        // Of no source of kmap: its size is not known.
+        // A source unknown to kmap, so its size is unknown too.
         try plant("OWN1", ["N44E034"])
         let build = context(), folder = try scratchFolder()
         _ = try await tracer(build, into: folder).trace(cell, index: 0)
         XCTAssertTrue(build.log.snapshot().contains { $0.severity == .warn && $0.text.hasPrefix("contour0000: ") })
-        XCTAssertEqual(FileTools.contents(of: folder), [])
+        XCTAssertEqual(FolderListing.contents(of: folder), [])
     }
 
     func testACellWithNoElevationIsPassedOver() async throws {
@@ -138,7 +138,7 @@ final class CellContoursTests: ReliefTestCase {
         )
     }
 
-    /// Rises 100 m to the north, uneven so no contour is a straight line.
+    /// Rises 100 m to the north, unevenly, so that no contour is a straight line.
     private func slope() throws {
         try plant("COP1", "N44E034", side: 21) { row, column in Int16(100 - row * 5 + column % 3) }
     }
@@ -153,6 +153,6 @@ final class CellContoursTests: ReliefTestCase {
         } catch {
             XCTAssertTrue(error is CancellationError, "\(error)")
         }
-        XCTAssertEqual(FileTools.contents(of: folder, extension: "pbf"), [])
+        XCTAssertEqual(FolderListing.contents(of: folder, extension: "pbf"), [])
     }
 }

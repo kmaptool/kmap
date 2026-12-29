@@ -31,14 +31,14 @@ final class StartingChoicesTests: XCTestCase {
     func testNoFlagMeansNoProfileAtAll() {
         // "b" is the one the interface opens on.
         XCTAssertEqual(StartingChoices.of(profile: nil, in: store), StartingChoices.bare)
-        XCTAssertEqual(store.currentProfile.id, "b")
+        XCTAssertEqual(ProfileStore(store).current.id, "b")
     }
 
     func testABareCommandLineAddsNothing() {
         XCTAssertEqual(StartingChoices.bare.styleID, "plain")
         XCTAssertFalse(StartingChoices.bare.contours)
         XCTAssertFalse(StartingChoices.bare.demLayer)
-        // Idle without the DEM.
+        // No effect without the DEM.
         XCTAssertTrue(StartingChoices.bare.fixSummits)
         XCTAssertFalse(StartingChoices.bare.routable)
         XCTAssertFalse(StartingChoices.bare.searchIndex)
@@ -47,7 +47,7 @@ final class StartingChoicesTests: XCTestCase {
         XCTAssertFalse(StartingChoices.bare.generateSea)
         XCTAssertFalse(StartingChoices.bare.customPOIs)
         XCTAssertFalse(StartingChoices.bare.healRoadEnds)
-        XCTAssertEqual(StartingChoices.bare.descriptions, BuildRecipe.DescriptionCarrier.off.rawValue)
+        XCTAssertEqual(StartingChoices.bare.descriptions, DescriptionCarrier.off.rawValue)
         XCTAssertTrue(StartingChoices.bare.hiddenFeatures.isEmpty)
     }
 
@@ -85,9 +85,9 @@ final class StartingChoicesTests: XCTestCase {
         _ = StartingChoices.of(profile: "nothing called this", in: store)
 
         XCTAssertEqual(store.settings.profiles, before)
-        XCTAssertEqual(store.currentProfile.id, "b")
+        XCTAssertEqual(ProfileStore(store).current.id, "b")
         let reread = SettingsStore()
         XCTAssertEqual(reread.settings.profiles, before)
-        XCTAssertEqual(reread.currentProfile.id, "b")
+        XCTAssertEqual(ProfileStore(reread).current.id, "b")
     }
 }

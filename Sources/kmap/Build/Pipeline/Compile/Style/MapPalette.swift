@@ -6,7 +6,7 @@ enum MapPalette {
     static func source(at url: URL?) -> TypSource? {
         guard let url else { return nil }
         if url.pathExtension.lowercased() == "txt" { return TypSource.read(url) }
-        guard let binary = try? TypBinary.read(url) else { return nil }
+        guard let binary = try? TypBinaryReader.read(url) else { return nil }
         return TypSource.parse(TypDecompiler.source(binary))
     }
 }

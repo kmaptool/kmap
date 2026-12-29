@@ -71,7 +71,7 @@ struct DataPackStage: BuildStep {
                 let p = downloader.progress
                 board.detail(
                     .dataUpdate,
-                    "\(what) · " + p.line(secondsLeft: p.eta),
+                    "\(what) · " + DownloadLine.text(p, secondsLeft: p.eta),
                     fraction: p.fraction
                 )
                 try? await Task.sleep(nanoseconds: StageBoard.progressTick)

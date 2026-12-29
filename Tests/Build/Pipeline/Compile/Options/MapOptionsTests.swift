@@ -6,7 +6,7 @@ final class MapOptionsTests: MapOptionsTestCase {
     func testTheIndexReadsTheBoundariesWhereTheyAreInstalled() throws {
         XCTAssertEqual(index(context { $0.searchIndex = false }), [])
         XCTAssertFalse(FileTools.exists(Paths.boundsData))
-        Paths.ensure(Paths.tools)
+        Folders.ensure(Paths.tools)
         defer { FileTools.removeIfPresent(Paths.boundsData) }
         let whole = ZipFixture.whole(bytes: 1_100_000)
         for (pack, isRead) in [(whole, true), (whole.prefix(1_050_000), false)] {

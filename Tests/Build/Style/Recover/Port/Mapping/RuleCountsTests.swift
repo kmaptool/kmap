@@ -8,7 +8,7 @@ final class RuleCountsTests: PortTestCase {
         _ objects: [([String: String], GroundCount)]
     ) throws -> (DefaultRuleBook, RuleCounts) {
         let folder = try folder(points: rules + "\n")
-        return (DefaultRuleBook.load(from: folder), RuleCounts.of(objects, .point, in: folder))
+        return (DefaultRuleBookReader.book(from: folder), RuleCounts.of(objects, .point, in: folder))
     }
 
     func testRulesOfOneNumberAreCountedApart() throws {
@@ -84,7 +84,7 @@ final class RuleCountsTests: PortTestCase {
                 .line,
                 in: folder
             )
-            let line = try XCTUnwrap(DefaultRuleBook.load(from: folder).allLines(forKind: "lines").first)
+            let line = try XCTUnwrap(DefaultRuleBookReader.book(from: folder).allLines(forKind: "lines").first)
             XCTAssertEqual(counts.leavesOutSquares(of: line), isLeftOut, "\(footway) \(pier)")
             XCTAssertNotNil(counts.of(line, .line))
         }
@@ -95,7 +95,7 @@ final class RuleCountsTests: PortTestCase {
         for (streets, told) in [(GroundCount.of(24, absent: 26), [24, 26]), (.of(1), [6, 200])] {
             let folder = try folder(lines: rule + "\n")
             let counts = RuleCounts.of([(tags, streets)], squares: [(tags, .of(5, absent: 200))], .line, in: folder)
-            let line = try XCTUnwrap(DefaultRuleBook.load(from: folder).allLines(forKind: "lines").first)
+            let line = try XCTUnwrap(DefaultRuleBookReader.book(from: folder).allLines(forKind: "lines").first)
             let count = try XCTUnwrap(counts.of(line, .line)?["highway=pedestrian"])
             XCTAssertEqual([count.present.count, count.absent.count], told)
         }

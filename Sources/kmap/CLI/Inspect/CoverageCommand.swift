@@ -21,11 +21,11 @@ struct CoverageCommand: CLICommand {
         }
         let url = URL(fileURLWithPath: path)
         guard FileTools.exists(url) else { return CLIOutput.failure("file not found: \(path)") }
-        // Its tiles would pass for those of a smaller map.
+        // The tiles would pass for those of a smaller map.
         guard !ImgContainer.isImg(url) || ImgContainer.isWhole(url, headers: false) else {
             return CLIOutput.failure("\(url.lastPathComponent) is cut short — its last files end past the end of it")
         }
-        guard let report = MapCoverage.check(MapCoverage.tiles(in: url), step: step) else {
+        guard let report = MapCoverage.check(MapTiles.of(url), step: step) else {
             return CLIOutput.failure(t("no map tiles found"))
         }
         return CoverageAnswer(report: report, map: url, step: step).give(listingTiles: !flags.has("quiet"))

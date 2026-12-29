@@ -12,7 +12,7 @@ struct RegionFetch {
     /// Checked and stamped as a build does.
     /// - Returns: false where the wait for the cache was cancelled.
     func fetch(_ regions: [Region], starting: (Region) async -> Void = { _ in }) async throws -> Bool {
-        guard let inUse = await CacheClearing.holdingOff(elevation: false) else { return false }
+        guard let inUse = await CacheUseLock.holdingOff(elevation: false) else { return false }
         defer { withExtendedLifetime(inUse) {} }
         for region in regions {
             guard let latest = region.pbfURL else { continue }
@@ -22,7 +22,7 @@ struct RegionFetch {
             defer { withExtendedLifetime(lock) {} }
             if CachedExtracts.holds(region) { continue }
             // The `-latest` alias may be broken.
-            let found = try? await ExtractLocator.locate(latest)
+            let found = try? await ExtractLocator.locate(latest, noting: downloader.server)
             let checksumURL = found.map { $0.md5 } ?? region.md5URL
             let landing = ExtractLanding(
                 source: found?.url ?? latest,

@@ -1,18 +1,12 @@
 import Foundation
 
-/// How long the rest of a job of many small parts will take, from how fast parts have
-/// finished lately. The rate is taken over a trailing window rather than since the start,
-/// so parts landing in batches are divided by the time between batches. Nothing is
-/// reported until the window holds a real sample.
+/// The time left of a job of many small parts, by the rate over the last window. Parts may come in
+/// batches, so the window is longer than the time between 2 of them.
 struct Pace {
-    /// How far back the rate is measured. Long enough to span the gap between two batches
-    /// landing, short enough to follow a link that has genuinely changed speed.
     let window: TimeInterval
-
-    /// Nothing is said until the sample covers at least this long.
+    /// No rate before the samples cover this time.
     let settlesAfter: TimeInterval
-
-    /// And until at least this many parts have finished inside the window.
+    /// No rate before this many parts in the window.
     let minimumParts: Int
 
     private var samples: [(at: Date, done: Int)] = []
@@ -23,19 +17,16 @@ struct Pace {
         self.minimumParts = minimumParts
     }
 
-    /// Records how many parts are finished. Called as often as the display refreshes;
-    /// samples older than the window fall off the front.
     mutating func note(done: Int, at now: Date = Date()) {
         samples.append((now, done))
         let cutoff = now.addingTimeInterval(-window)
-        // One sample older than the cutoff is kept: it is the far end of the window, and
-        // dropping it would measure from the first sample *inside* it and shorten the span.
+        // The last one before the window stays: the window begins at it.
         if let last = samples.lastIndex(where: { $0.at < cutoff }), last > 0 {
             samples.removeFirst(last)
         }
     }
 
-    /// Parts a second, over the window, or nil while the sample is too thin to say.
+    /// Parts per second. Nil for too few samples.
     func rate(at now: Date = Date()) -> Double? {
         guard let first = samples.first, let last = samples.last else { return nil }
         let span = last.at.timeIntervalSince(first.at)
@@ -45,7 +36,7 @@ struct Pace {
         return rate > 0 ? rate : nil
     }
 
-    /// Seconds still to come, or nil while nothing honest can be said.
+    /// Nil where there is no rate yet.
     func secondsLeft(_ remaining: Int, at now: Date = Date()) -> Double? {
         guard remaining > 0, let rate = rate(at: now) else { return nil }
         let seconds = Double(remaining) / rate

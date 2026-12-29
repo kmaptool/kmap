@@ -149,4 +149,14 @@ final class BBoxTests: XCTestCase {
         XCTAssertEqual(past.shared(with: past).count, 2)
         XCTAssertEqual(past.shared(with: BBox(minLon: 0, minLat: 0, maxLon: 1, maxLat: 1)), [])
     }
+
+    func testADamagedOrEmptyBoxMovesNoOtherEdgeOfAUnion() {
+        let box = BBox(minLon: 1, minLat: 42, maxLon: 2, maxLat: 43)
+        XCTAssertEqual(box.union(.empty), box)
+        XCTAssertEqual(BBox.empty.union(box), box)
+        XCTAssertEqual(
+            box.union(BBox(minLon: 1.5, minLat: 42.4, maxLon: 3, maxLat: -1)),
+            BBox(minLon: 1, minLat: 42, maxLon: 3, maxLat: 43)
+        )
+    }
 }

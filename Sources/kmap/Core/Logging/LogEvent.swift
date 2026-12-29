@@ -1,18 +1,14 @@
 import Foundation
 
-/// One thing worth reporting.
-///
-/// `fields` carries the same facts as `text` in a form a program can read: a reader that
-/// wants the tile count should not have to parse the sentence that mentions it.
 struct LogEvent: Sendable {
     var text: String
     var severity: LogSeverity = .info
     var kind: LogKind = .plain
-    /// The build stage it came from, where there is one.
+    /// Of a build.
     var stage: String?
+    /// The data of the text for a program.
     var fields: [String: JSONValue] = [:]
     var at: Date = Date()
-    /// Position in the stream, counted from 1, so a reader can tell it missed one.
-    /// Set by ``Log`` as the event goes out.
+    /// From 1, set by `Log`. A gap is an event that was not sent to this reader.
     var seq: Int = 0
 }

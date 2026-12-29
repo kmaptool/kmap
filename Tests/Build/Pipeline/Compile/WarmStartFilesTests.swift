@@ -16,12 +16,12 @@ final class WarmStartFilesTests: WarmStartTestCase {
     }
 
     func testLeftoversAreTheOtherCachesAndRecordingsGoneStale() throws {
-        Paths.ensure(caches)
+        Folders.ensure(caches)
         let keep = caches.appendingPathComponent("warm-1111.aot")
         for name in ["warm-1111.aot", "warm-2222.aot", "warm-2222-ab12.aotconf", "warm-3333-cd34.new", "notes.txt"] {
             try FileTools.write(Data(), to: caches.appendingPathComponent(name))
         }
-        // They may be another build's.
+        // They may be of another build.
         XCTAssertEqual(WarmStartFiles.leftovers(keeping: keep, in: caches), [])
         let later = Date().addingTimeInterval(WarmStartFiles.staleAfter + 60)
         let found = WarmStartFiles.leftovers(keeping: keep, in: caches, now: later).map(\.lastPathComponent).sorted()
@@ -31,7 +31,7 @@ final class WarmStartFilesTests: WarmStartTestCase {
     func testAReplacedJarTakesItsOwnCachesWithItAndNoOthers() throws {
         let runtime = java(#"openjdk version "25.0.1""#)
         let other = folder.appendingPathComponent("elsewhere/mkgmap.jar")
-        Paths.ensure(other.deletingLastPathComponent())
+        Folders.ensure(other.deletingLastPathComponent())
         try FileTools.write(Data("other".utf8), to: other)
         let plan = JavaWarmStart.plan(java: runtime, jar: jar, heapGB: 8, recording: true, in: caches)
         WarmStartFiles.prepare(for: plan)
@@ -40,12 +40,12 @@ final class WarmStartFilesTests: WarmStartTestCase {
         for file in [mine, WarmStartFiles.pending(for: mine), theirs] { try FileTools.write(Data(), to: file) }
         try FileTools.write(Data(), to: caches.appendingPathComponent("warm.txt"))
         WarmStartFiles.forgetAll(for: jar, in: caches)
-        let left = FileTools.contents(of: caches).map(\.lastPathComponent).sorted()
+        let left = FolderListing.contents(of: caches).map(\.lastPathComponent).sorted()
         XCTAssertEqual(left, [theirs.lastPathComponent, "warm.txt"].sorted())
     }
 
     func testTheCachesStayInKmapsFolderWhereverTheJarIs() {
-        // A jar may sit where kmap cannot write.
+        // The folder of a jar may be read-only.
         let runtime = java(#"openjdk version "25.0.1""#)
         let shared = URL(fileURLWithPath: "/usr/share/mkgmap/mkgmap.jar")
         let plan = JavaWarmStart.plan(java: runtime, jar: shared, heapGB: 8, recording: true)
@@ -70,7 +70,7 @@ final class WarmStartFilesTests: WarmStartTestCase {
         let name = WarmStartFiles.cacheFile(java: plain, jar: jar, heapGB: 8, in: caches)
         XCTAssertNotEqual(name, WarmStartFiles.cacheFile(java: rescued, jar: jar, heapGB: 8, in: caches))
         let copy = folder.appendingPathComponent("copy/mkgmap-patched.jar")
-        Paths.ensure(copy.deletingLastPathComponent())
+        Folders.ensure(copy.deletingLastPathComponent())
         try FileManager.default.copyItem(at: jar, to: copy)
         try FileManager.default.setAttributes(
             [.modificationDate: try XCTUnwrap(FileTools.modified(of: jar))],
@@ -80,7 +80,7 @@ final class WarmStartFilesTests: WarmStartTestCase {
     }
 
     func testAJVMRebuiltUnderTheSameNameAndVersionGetsACacheOfItsOwn() throws {
-        // The file it leads to is what changes.
+        // The change is in the target of the link.
         let binary = folder.appendingPathComponent("java-25.0.1")
         try FileTools.write(Data("jvm".utf8), to: binary)
         let link = folder.appendingPathComponent("java")
@@ -104,8 +104,8 @@ final class WarmStartFilesTests: WarmStartTestCase {
     }
 
     func testARecordingGoesStaleSoonerThanACache() throws {
-        // A JVM writes its recording only as it exits.
-        Paths.ensure(caches)
+        // A JVM writes its recording only on exit.
+        Folders.ensure(caches)
         for name in ["warm-a-1111.aotconf", "warm-a-1111.new", "warm-b.aot", "warm-b.refused"] {
             try FileTools.write(Data(), to: caches.appendingPathComponent(name))
         }
@@ -146,7 +146,7 @@ final class WarmStartFilesTests: WarmStartTestCase {
     func testReadingACacheCountsAsUsingIt() throws {
         let runtime = java(#"openjdk version "25.0.1""#)
         let cache = WarmStartFiles.cacheFile(java: runtime, jar: jar, heapGB: 8, in: caches)
-        Paths.ensure(caches)
+        Folders.ensure(caches)
         try FileTools.write(Data("cache".utf8), to: cache)
         let old = Date().addingTimeInterval(-2 * WarmStartFiles.staleAfter)
         try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: cache.path)

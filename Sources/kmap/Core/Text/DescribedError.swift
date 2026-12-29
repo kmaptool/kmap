@@ -1,7 +1,7 @@
 import Foundation
 
-/// An error that describes itself says the same through `localizedDescription`, which reads
-/// `LocalizedError` alone. An explicit `errorDescription` still wins.
+/// Makes the description of an error its `localizedDescription` too, unless it has an
+/// `errorDescription`.
 extension LocalizedError where Self: CustomStringConvertible {
     var errorDescription: String? { description }
 }

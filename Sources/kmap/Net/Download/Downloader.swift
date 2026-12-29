@@ -4,19 +4,19 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Downloads a file over several connections, resuming whatever a previous run left in
-/// `.partN` files. The ranges go through a `RangeSession`; the files are `PartFiles`.
+/// Downloads a file over several connections and resumes the `.partN` files of an earlier run. The
+/// ranges go through a `RangeSession`, the files are `PartFiles`.
 final class Downloader: Sendable {
-    /// Where the settings give no number.
+    /// The default number.
     static let connections = 4
 
     let progress = DownloadProgress()
 
     private let log: Log
 
-    private let server: ServerRecord
+    let server: ServerRecord
 
-    /// After so many failures in a row.
+    /// Takes seconds.
     private let pause: @Sendable (Int) async throws -> Void
 
     private let session: RangeSession
@@ -26,7 +26,7 @@ final class Downloader: Sendable {
     init(
         log: Log,
         server: ServerRecord = ServerRecord(),
-        pause: @escaping @Sendable (Int) async throws -> Void = Retry.backOff
+        pause: @escaping @Sendable (Int) async throws -> Void = Retry.wait
     ) {
         self.log = log
         self.server = server
@@ -39,8 +39,8 @@ final class Downloader: Sendable {
 
     func cancel() { session.cancel() }
 
-    /// Resumes the `.partN` files of a previous run. With `lockHeld` the caller has
-    /// `holdingDownload(of:)` already: a 2nd hold would wait on itself.
+    /// Resumes the `.partN` files of an earlier run. With `lockHeld` the caller already has
+    /// `holdingDownload(of:)`, and a 2nd hold would wait for itself.
     /// - Returns: what the server reported of the file.
     @discardableResult
     func download(
@@ -72,7 +72,7 @@ final class Downloader: Sendable {
     }
 
     /// Bytes `start..<start + count` of a copy of the file, resuming a part file. The server must
-    /// serve ranges. `locking` is false where nobody else writes `destination`.
+    /// support ranges. `locking` is false where nothing else writes `destination`.
     func download(
         url: URL,
         from start: Int64,
@@ -81,12 +81,12 @@ final class Downloader: Sendable {
         to destination: URL,
         locking: Bool = true
     ) async throws {
-        // A range a damaged index names: its end would overflow.
+        // In a damaged index the end of a range may overflow.
         guard start >= 0, count > 0, start <= Int64.max - count else {
             throw DownloadError.io("\(url.lastPathComponent): no such range as \(count) bytes from \(start)")
         }
-        try Paths.make(destination.deletingLastPathComponent())
-        // 2 kmaps would append to 1 part: one waits, and finds it done.
+        try Folders.make(destination.deletingLastPathComponent())
+        // 2 kmaps would append to 1 part, so one waits and then finds it done.
         let lock = locking ? try await holdingDownload(of: destination) : nil
         defer { withExtendedLifetime(lock) {} }
         if FileTools.size(of: destination) == count { return }
@@ -101,8 +101,7 @@ final class Downloader: Sendable {
         progress.begin(total: count, partTotals: [count], alreadyOnDisk: part.written)
         progress.seedPart(0, bytes: part.written)
         progress.setStage("downloading")
-        // Picked up again inside for as long as answers bring bytes. A stopped run may have left
-        // all.
+        // Resumed inside while answers bring bytes. A stopped run may have left the whole part.
         if part.written < part.length {
             do {
                 try await parts.fetch(part, from: url, first: url, ranges: .promised)
@@ -121,16 +120,15 @@ final class Downloader: Sendable {
         try FileTools.move(part.url, to: destination)
     }
 
-    /// The download, started over where the server's copy was replaced while it ran. Servers behind
-    /// 1 name may date 1 file differently: after the 2nd time it comes in 1 answer, which is of 1
-    /// copy.
+    /// Started over where the copy on the server was replaced meanwhile. Servers behind 1 name may
+    /// date 1 file differently, so after the 2nd time it is requested in 1 answer.
     private func restartingIfChanged(url: URL, to destination: URL, connections: Int) async throws -> RemoteInfo {
         let name = destination.lastPathComponent
         for warning in ["restarting", "restarting on 1 connection"] {
             do {
                 return try await download(url: url, to: destination, connections: connections, ranges: nil)
             } catch DownloadError.changedMeanwhile {
-                // Its parts are of the copy before; the next probe sizes the new one.
+                // The parts are of the old copy. The next probe gives the size of the new one.
                 log.warn("\(name) changed on the server during the download — \(warning)")
                 try PartFiles(destination: destination).discard()
             }
@@ -149,16 +147,16 @@ final class Downloader: Sendable {
         var info = try await probe(url)
         if let ranges { info.ranges = ranges }
 
-        // A part of no bytes is never fetched, and its file never made.
+        // An empty part is never fetched, and its file never made.
         let partCount =
             info.ranges != .none ? max(1, min(connections, PartFiles.maxParts, Int(min(info.size, Int64(Int.max))))) : 1
         if info.ranges == .none && connections > 1 {
             log.warn("server will not serve byte ranges — falling back to a single connection")
         }
 
-        try Paths.make(destination.deletingLastPathComponent())
+        try Folders.make(destination.deletingLastPathComponent())
         let files = PartFiles(destination: destination)
-        // Without ranges nothing can be picked up: the server sends the file from the top.
+        // Without ranges nothing can be resumed: the server sends the file from the start.
         if info.ranges == .none { try files.discard() }
 
         let copy = RemoteCopy(size: info.size)
@@ -179,7 +177,8 @@ final class Downloader: Sendable {
                 )
             )
         }
-        // Nor are the bytes of such a download resumed later: they may be of a page in its place.
+        // The bytes of such a download are not resumed later, as they may be of a page in its
+        // place.
         if info.ranges != .none {
             try files.keepLayout(size: info.size, count: partCount, lastModified: info.lastModified)
         }
@@ -195,7 +194,7 @@ final class Downloader: Sendable {
         }
         progress.setStage("downloading")
 
-        // Every part runs concurrently; the first failure cancels the rest.
+        // The parts run concurrently. The first failure cancels the rest.
         let first = info.finalURL
         let ranges = info.ranges
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -215,8 +214,8 @@ final class Downloader: Sendable {
         return info
     }
 
-    /// As patient as the download itself with an outage, which may begin between 2 files of a
-    /// source. A server that answers with a failure is not away, and is asked a few times.
+    /// As patient with an outage as the download itself, as one may begin between 2 files of a
+    /// source. A server that returns errors is tried only a few times.
     private func probe(_ url: URL) async throws -> RemoteInfo {
         var patience = RetryPatience(
             with: server,
@@ -235,7 +234,7 @@ final class Downloader: Sendable {
                 if patience.failures == 1, server.hasAnswered(url) {
                     log.warn("\(url.lastPathComponent): \(ErrorWords.of(error)) — repeating the request")
                 }
-                try await pause(patience.failures)
+                try await pause(patience.pause)
             }
         }
     }

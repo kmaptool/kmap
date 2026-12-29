@@ -1,7 +1,5 @@
 import Foundation
 
-/// Drawing the region tree: the breadcrumb or search, the list, and beside it the
-/// selected region or the basket of marked ones.
 extension RegionPickerScreen {
     private static let leastWidthForDetail = 92
     private static let detailWidth = 38
@@ -227,7 +225,7 @@ extension RegionPickerScreen {
         if cached.exists {
             line(t("cached"), Fmt.bytes(cached.size), tone: theme.ok)
         }
-        let codePage = BuildRecipe.suggestedCodePage(for: region)
+        let codePage = RegionCodePage.suggested(for: region, in: ctx.index)
         if codePage != CodePage.westernEuropean {
             line(t("code page"), t("%d suggested", codePage), tone: theme.warn)
         }

@@ -3,7 +3,7 @@ import XCTest
 @testable import kmap
 
 final class ShippedPaletteTests: XCTestCase {
-    /// By Package.swift, not by counting folders.
+    /// By Package.swift, not by the number of folders.
     private var repository: URL {
         var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         while directory.path != "/",
@@ -149,7 +149,7 @@ final class ShippedPaletteTests: XCTestCase {
         }
     }
 
-    /// There is no room for a border either side.
+    /// There is no room for a border on each side.
     func testANarrowCasedLineIsDrawnInItsCasingAlone() throws {
         let palette = try StylePalette.read(
             "line 0x0e 1 #ffffff #ababab  Path\nline 0x10 2 #ededed #bbbbbb  Living street\nline 0x06 3 #ffffff #bbbbbb  Minor road"
@@ -250,7 +250,7 @@ final class ShippedPaletteTests: XCTestCase {
         XCTAssertFalse(text.contains("#77cc77"), "the flat twin is gone")
     }
 
-    /// It is no number to mkgmap, which would refuse the TYP.
+    /// It is no number in mkgmap, which would refuse the TYP.
     func testAGraphicsSectionWithANoteAfterItsTypeReplacesNothing() throws {
         let palette = try StylePalette.read("poly 0x50 3 #77cc77 Forest")
         let graphics = "[_polygon]\nType=0x50 ; forest\nXpm=\"0 0 1 0\"\n\"a c #123456\"\n[end]\n"
@@ -259,8 +259,8 @@ final class ShippedPaletteTests: XCTestCase {
         XCTAssertTrue(text.contains("#77cc77"))
     }
 
-    /// Nobody would see the colour. The background is the exception: the receiver paints it under
-    /// everything.
+    /// The colour would never be visible. The background is the exception, as the receiver paints
+    /// it under everything.
     func testEveryColourAShippedPaletteCarriesLandsOnARuleOfOurs() throws {
         let rules = try index()
         for shipped in ShippedPalette.all {
@@ -286,7 +286,7 @@ final class ShippedPaletteTests: XCTestCase {
         }
     }
 
-    /// The build adds red dashes of its own, and would move the link off a number in use.
+    /// The build adds its own red dashes, and would move the link off a used number.
     func testNoShippedPalettePaintsOverTheRepairLink() throws {
         for shipped in ShippedPalette.all {
             let palette = try StylePalette.read(
@@ -326,8 +326,8 @@ final class ShippedPaletteTests: XCTestCase {
         }
     }
 
-    /// But the path of 3 looks is 2 px, as 1 was too faint on a device, and the black track of
-    /// OpenTopoMap 1 px.
+    /// Except the path of 3 looks, 2 px as 1 was too faint on a device, and the black track of
+    /// OpenTopoMap, 1 px.
     func testTheTranscribedLooksDrawTheReferenceLineWidths() throws {
         let widths: [Int: Int] = [
             0x07: 3, 0x0a: 2, 0x11: 2, 0x16: 1, 0x18: 1, 0x1f: 2, 0x27: 6,
@@ -342,7 +342,7 @@ final class ShippedPaletteTests: XCTestCase {
                 let section = try XCTUnwrap(typ.sections.first { $0.kind == .line && $0.code == code })
                 let lines = section.lines.map { typ.lines[$0] }
                 func value(_ key: String) -> Int? {
-                    lines.first { TypSource.sets(key, $0) }.flatMap { TypSource.entry(of: $0) }.flatMap {
+                    lines.first { TypSyntax.sets(key, $0) }.flatMap { TypSyntax.entry(of: $0) }.flatMap {
                         Int($0.value)
                     }
                 }
@@ -359,14 +359,14 @@ final class ShippedPaletteTests: XCTestCase {
         XCTAssertTrue(residential.patternIsBlank)
     }
 
-    /// A town hall is typed by its amenity, an area the originals leave clear.
+    /// A town hall is typed by its amenity, an area that is clear in the originals.
     func testABuildingAnotherRuleClaimsIsDrawnAsTheBuildingInEveryLook() throws {
         for shipped in ShippedPalette.all {
             let typ = TypSource.parse(try shipped.typText())
             func drawing(_ code: Int) throws -> [String] {
                 let section = try XCTUnwrap(typ.sections.first { $0.kind == .polygon && $0.code == code }, shipped.id)
                 return section.lines.map { typ.lines[$0] }.filter {
-                    !TypSource.sets("Type", $0) && !TypSource.sets("String", $0) && !$0.hasPrefix(";")
+                    !TypSyntax.sets("Type", $0) && !TypSyntax.sets("String", $0) && !$0.hasPrefix(";")
                 }
             }
             XCTAssertEqual(try drawing(ClaimedBuildingPass.code), try drawing(0x13), shipped.id)
@@ -376,7 +376,7 @@ final class ShippedPaletteTests: XCTestCase {
         }
     }
 
-    /// A clear line may have a label: OpenTopoMap names a valley it does not draw.
+    /// A clear line may have a label, as a valley in OpenTopoMap.
     func testEveryClearSectionSaysWhetherItIsLabelled() throws {
         for shipped in ShippedPalette.all {
             let typ = TypSource.parse(try shipped.typText())
@@ -390,7 +390,7 @@ final class ShippedPaletteTests: XCTestCase {
         }
     }
 
-    /// The device has an icon of its own for a number, as a temple for every attraction.
+    /// The device has its own icon for a number, as a temple for every attraction.
     func testEveryNamedPointHasASectionInEveryLook() throws {
         let marks = Set(MapMark.all.filter { $0.tag == KmapTag.repair }.map { TypeNames.key($0.kind, $0.code) })
         let named = TypeNames.all.keys.filter {
@@ -457,7 +457,7 @@ final class ShippedPaletteTests: XCTestCase {
         XCTAssertEqual(try carto.typText(), first, "the real one is made again")
     }
 
-    /// On 1 level it is chance which of 2 equal outlines is on top.
+    /// On 1 level the order of 2 equal outlines is random.
     func testEveryFloorSitsUnderItsPatterns() throws {
         let floors: [(floor: Int, over: [Int])] = [(0x59, [0x50, 0x57, 0x58]), (0x5b, [0x4f])]
         for shipped in ShippedPalette.all {
@@ -479,8 +479,8 @@ final class ShippedPaletteTests: XCTestCase {
 
     /// A build lays the woods over the tints of settlements.
     func testWhatALookDrawsOverItsWoodsStaysOverThemInABuild() throws {
-        let woods = Set(TypAugment.woods)
-        let moved = woods.union(TypAugment.groundTints).union(TypAugment.openCovers)
+        let woods = Set(GroundLayers.woods)
+        let moved = woods.union(GroundLayers.tints).union(GroundLayers.openCovers)
         for shipped in ShippedPalette.all {
             let text = try shipped.typText()
             let before = Dictionary(
@@ -488,11 +488,11 @@ final class ShippedPaletteTests: XCTestCase {
                 uniquingKeysWith: { a, _ in a }
             )
             var lines = text.components(separatedBy: "\n")
-            _ = TypEdit.layWoodsOverTints(
+            _ = DrawOrderLayers.layWoodsOverTints(
                 &lines,
-                tints: TypAugment.groundTints,
-                woods: TypAugment.woods,
-                covers: TypAugment.openCovers
+                tints: GroundLayers.tints,
+                woods: GroundLayers.woods,
+                covers: GroundLayers.openCovers
             )
             let after = Dictionary(
                 TypSource.parse(lines.joined(separator: "\n")).drawOrder.map { ($0.code, $0.level) },
@@ -511,7 +511,7 @@ final class ShippedPaletteTests: XCTestCase {
         }
     }
 
-    /// And small patches the originals draw so: a quarry, greenhouses.
+    /// With the small patches of the originals: a quarry, greenhouses.
     func testWhatTheReferenceDrawsOverWoodsStaysOverThemInABuild() throws {
         let over = [0x54, 0x56, 0x0d, 0x1a, 0x15, 0x1d, 0x29, 0x17, 0x19]
         for shipped in ShippedPalette.all {
@@ -520,17 +520,17 @@ final class ShippedPaletteTests: XCTestCase {
                 TypSource.parse(text).sections.filter { $0.kind == .polygon && !$0.patternIsBlank }.map(\.code)
             )
             var lines = text.components(separatedBy: "\n")
-            _ = TypEdit.layWoodsOverTints(
+            _ = DrawOrderLayers.layWoodsOverTints(
                 &lines,
-                tints: TypAugment.groundTints,
-                woods: TypAugment.woods,
-                covers: TypAugment.openCovers
+                tints: GroundLayers.tints,
+                woods: GroundLayers.woods,
+                covers: GroundLayers.openCovers
             )
             let after = Dictionary(
                 TypSource.parse(lines.joined(separator: "\n")).drawOrder.map { ($0.code, $0.level) },
                 uniquingKeysWith: { a, _ in a }
             )
-            let woods = TypAugment.forest.compactMap { after[$0] }.max() ?? 0
+            let woods = GroundLayers.forest.compactMap { after[$0] }.max() ?? 0
             for code in over where drawn.contains(code) {
                 XCTAssertGreaterThan(after[code] ?? 0, woods, "\(shipped.id) " + String(format: "0x%02x", code))
             }

@@ -22,7 +22,7 @@ final class RoadNumberSheetTests: PortTestCase {
         var report = RecoveryReport()
         report.byRoad = [0: drawn]
         return RoadNumberSheet(
-            rules: DefaultRuleBook.load(from: folder),
+            rules: DefaultRuleBookReader.book(from: folder),
             witnesses: RuleWitnesses(report, ObjectNumbers(directory: folder)),
             undrawn: undrawn,
             ladders: ladders,
@@ -142,7 +142,7 @@ final class RoadNumberSheetTests: PortTestCase {
             let typ = pixels.map { "[_line]\nType=0x\(String($0, radix: 16))\nXpm=\"0 0 1 0\"\n\($1)\n[end]\n" }
             let pedestrian = ["highway": "pedestrian"]
             return RoadNumberSheet(
-                rules: DefaultRuleBook.load(from: folder),
+                rules: DefaultRuleBookReader.book(from: folder),
                 witnesses: RuleWitnesses(),
                 undrawn: UndrawnRules(
                     rules: .of([(pedestrian, streets)], squares: [(pedestrian, squares)], .line, in: folder)
@@ -177,7 +177,7 @@ final class RoadNumberSheetTests: PortTestCase {
         let folder = try folder(lines: street + "\nhighway=service [0x07 road_class=0 road_speed=2 resolution 23]\n")
         let pedestrian = ["highway": "pedestrian"]
         let sheet = RoadNumberSheet(
-            rules: DefaultRuleBook.load(from: folder),
+            rules: DefaultRuleBookReader.book(from: folder),
             witnesses: RuleWitnesses(),
             undrawn: UndrawnRules(
                 rules: .of([(pedestrian, .of(60))], squares: [(pedestrian, .of(absent: 9))], .line, in: folder)

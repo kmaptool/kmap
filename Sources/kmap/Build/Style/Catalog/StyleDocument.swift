@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the editor knows of 1 style. Read-only.
+/// 1 style for the editor. Read-only.
 struct StyleDocument {
     /// The vocabulary every style's list is completed with.
     private static let referenceRules = RuleSetIndex.read(styleDirectory: StyleFolders.base) ?? RuleSetIndex()
@@ -39,8 +39,13 @@ struct StyleDocument {
         )
     }
 
-    /// With every free plain code, so the list shows what can still be assigned. Extended codes
-    /// are thousands and are typed by hand.
+    /// From the current file. A style whose file does not open any more stays as it was.
+    func reloaded() -> StyleDocument {
+        let now = Self.load(style)
+        return now.isReadable ? now : self
+    }
+
+    /// With every free plain code. Extended codes are thousands and are typed by hand.
     func rows(_ kind: MapElementKind, russian: Bool = false) -> [StyleTypeRow] {
         let emitted = rules?.codes(kind) ?? []
         let styled = source?.codes(kind) ?? []

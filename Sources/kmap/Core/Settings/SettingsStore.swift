@@ -1,19 +1,17 @@
 import Foundation
 
-/// The settings of a run. The file is written at the first change, not before.
+/// The settings of a run. The file is not written before the first change.
 final class SettingsStore: Sendable {
     private struct State {
-        /// What the file holds, and what a save writes.
+        /// The content of the file, and of the next save.
         var persisted: Settings
-        /// Changes for this process only, applied over `persisted` in order; see
-        /// `overrideForRun`.
+        /// Of `overrideForRun`, in order.
         var overrides: [(inout Settings) -> Void] = []
-        /// The stored settings with this run's overrides applied. Derived; never
-        /// assigned directly.
+        /// `persisted` with the overrides.
         var settings: Settings
-        /// Why the last save failed; nil once one succeeds.
+        /// Of the last save. Nil after one that succeeds.
         var saveFailure: Error?
-        /// The damaged file in its place, or the copy kept of it once a change is saved.
+        /// The damaged file, or the copy kept of it once a change is saved.
         var damaged: URL?
 
         mutating func refresh() {
@@ -23,34 +21,34 @@ final class SettingsStore: Sendable {
         }
     }
 
-    /// The interface writes it and a build reads it from tasks, so every access is under the lock.
+    /// Under a lock, as the interface writes it and a build reads it from tasks.
     private let state: Locked<State>
 
-    /// Why the settings file cannot be opened. The settings are the default ones, and none is saved.
+    /// The reason why the settings file cannot be opened. The settings are then the defaults, and
+    /// none is saved.
     let unopened: Error?
 
     init() {
         let found = SettingsFile.opened()
         var persisted = found.settings ?? .default
-        Self.addFirstProfileIfNone(to: &persisted)
+        ProfileStore.addFirstIfNone(to: &persisted)
         unopened = found.refusal
         state = Locked(
             State(persisted: persisted, settings: persisted, damaged: found.isDamaged ? Paths.settingsFile : nil)
         )
     }
 
-    /// The stored settings with this run's overrides applied.
+    /// With the overrides of this run.
     var settings: Settings { state.withLock { $0.settings } }
 
-    /// Why the last change could not be written, for a caller that did not keep the result.
+    /// The reason why the last change could not be written.
     var saveFailure: Error? { state.withLock { $0.saveFailure } }
 
-    /// Where the content of a damaged settings file is: what could not be read has its default value.
+    /// The content of a damaged settings file. What could not be read has its default value.
     var damaged: URL? { state.withLock { $0.damaged } }
 
     /// A durable change, saved to the file, and in effect unless an override covers the field. Made
-    /// to the current file under a lock: with the older copy of this run the change of another run
-    /// would be lost.
+    /// to the current file under a lock, or the change of another run would be lost.
     @discardableResult
     func update(_ mutate: (inout Settings) -> Void) -> Result<Void, Error> {
         Paths.bootstrap()
@@ -58,15 +56,14 @@ final class SettingsStore: Sendable {
             let found = SettingsFile.read()
             let changed = state.withLock {
                 if let fresh = found.settings { $0.persisted = fresh }
-                // A file without profiles gets one before the change, which may be to it, and after.
-                Self.addFirstProfileIfNone(to: &$0.persisted)
+                // Before the change, which may be to that profile.
+                ProfileStore.addFirstIfNone(to: &$0.persisted)
                 mutate(&$0.persisted)
-                Self.addFirstProfileIfNone(to: &$0.persisted)
+                ProfileStore.addFirstIfNone(to: &$0.persisted)
                 $0.refresh()
                 return $0.persisted
             }
-            // The failure is for the caller to show: a read-only home or a full disk must not pass
-            // as saved.
+            // The caller shows the failure, as of a read-only home or a full disk.
             do {
                 let copy = try SettingsFile.replace(found, with: changed)
                 state.withLock {
@@ -89,47 +86,5 @@ final class SettingsStore: Sendable {
             $0.overrides.append(mutate)
             $0.refresh()
         }
-    }
-
-    /// The family id of a map, given at the first use and kept.
-    /// - Parameter key: the id of a region, or the joined ids of several.
-    func familyID(for key: String) -> Int {
-        if let known = settings.familyIDs[key], !BuildRecipe.reservedFamilyIDs.contains(known) { return known }
-        // Chosen in the update, from the ids given by all runs so far.
-        var chosen = 0
-        update { settings in
-            if let known = settings.familyIDs[key] {
-                // An id handed out before it was reserved is moved, once.
-                guard BuildRecipe.reservedFamilyIDs.contains(known) else {
-                    chosen = known
-                    return
-                }
-                settings.movedFamilyIDs[key] = known
-            }
-            chosen = Self.nextFreeFamilyID(in: settings)
-            settings.familyIDs[key] = chosen
-        }
-        return chosen
-    }
-
-    /// Its own id, or the next free one, which is not saved. For a form before the build.
-    func previewFamilyID(for key: String) -> Int {
-        let settings = settings
-        if let known = settings.familyIDs[key], !BuildRecipe.reservedFamilyIDs.contains(known) { return known }
-        return Self.nextFreeFamilyID(in: settings)
-    }
-
-    /// From 6300, clear of Garmin's own product ids. Past the end the search goes on from the start
-    /// of the range, so that 2 maps do not get 1 id.
-    static func nextFreeFamilyID(in settings: Settings) -> Int {
-        let taken = Set(settings.familyIDs.values).union(BuildRecipe.reservedFamilyIDs)
-        let range = BuildRecipe.familyIDRange
-        let order = Array(6300...range.upperBound) + Array(range.lowerBound..<6300)
-        return order.first { !taken.contains($0) } ?? range.lowerBound
-    }
-
-    /// The reserved id that the map had before, if no build has reported the change yet.
-    func movedFamilyID(for key: String) -> Int? {
-        settings.movedFamilyIDs[key]
     }
 }

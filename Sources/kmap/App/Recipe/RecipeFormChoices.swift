@@ -60,7 +60,8 @@ extension RecipeForm {
                 listable: recipe.needsElevationData
             ) { self.recipe.demSources = $0 }
         case .zoomPlan:
-            return among(ctx.settings.zoomPlans, current: recipe.zoomPlan, label: RecipeForm.planLabel) { plan in
+            return among(ZoomPlanStore(ctx.settings).all, current: recipe.zoomPlan, label: RecipeForm.planLabel) {
+                plan in
                 // Its numbers are rungs of its own ladder.
                 self.recipe.zoomPlan = plan
                 self.recipe.levels = LevelsProfile.all.first { $0.id == plan.levelsID } ?? .smooth
@@ -79,11 +80,11 @@ extension RecipeForm {
                 self.recipe.codePage = $0
             }
         case .descriptions:
-            return among(BuildRecipe.DescriptionCarrier.allCases, current: recipe.descriptions, label: \.label) {
+            return among(DescriptionCarrier.allCases, current: recipe.descriptions, label: \.label) {
                 self.recipe.descriptions = $0
             }
         case .theme:
-            return among(TypEdit.Theme.allCases, current: recipe.theme, label: RecipeForm.themeLabel) {
+            return among(TypTheme.allCases, current: recipe.theme, label: RecipeForm.themeLabel) {
                 self.recipe.theme = $0
             }
         case .format:
@@ -140,7 +141,7 @@ extension RecipeForm {
         return ladder.isEmpty ? plan.shownName : plan.shownName + "  ·  " + ladder
     }
 
-    static func themeLabel(_ theme: TypEdit.Theme) -> String {
+    static func themeLabel(_ theme: TypTheme) -> String {
         switch theme {
         case .all: return t("Day and night")
         case .day: return t("Day only")
@@ -149,7 +150,7 @@ extension RecipeForm {
     }
 
     /// Empty for the file as written.
-    static func themeHint(_ theme: TypEdit.Theme) -> String {
+    static func themeHint(_ theme: TypTheme) -> String {
         switch theme {
         case .all: return ""
         case .day: return t("the day colours at any hour, for a receiver that draws night wrongly")

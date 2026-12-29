@@ -1,7 +1,7 @@
 import Foundation
 
-/// Makes the rules a style is compiled from: mkgmap's own with kmap's passes, the choices of the
-/// build and the sheets.
+/// The rules a style is compiled from: mkgmap's own with kmap's passes, the choices of the build
+/// and the sheets.
 struct StyleMaker {
     let toolchain: Toolchain
     private let shared = SharedStyles()
@@ -50,7 +50,7 @@ struct StyleMaker {
         try shared.snapshot(folder, to: copy, expecting: marker)
     }
 
-    /// As a build with no choices draws them, for `recover`. The caller removes the folder.
+    /// As a build without choices draws them, for `recover`. The caller removes the folder.
     func neutralRules(log: Log, runner: ProcessRunner) async throws -> URL {
         let folder = StyleFolders.staging(for: "neutral")
         do {
@@ -81,10 +81,10 @@ struct StyleMaker {
     /// Nil where the style has none of its own.
     private func sheet(of style: MapStyle) throws -> RecoveredSheet? {
         guard case .importedTYP = style.origin, let folder = style.styleDirectory, StyleFolders.isRecovered(folder),
-            let url = style.typURL.flatMap({ TypLibrary.sheet(of: $0) })
+            let url = style.typURL.flatMap({ TypKeptFiles.sheet(of: $0) })
         else { return nil }
         guard let text = try? String(contentsOf: url, encoding: .utf8) else {
-            throw StyleError.sheetUnreadable(Paths.display(url))
+            throw StyleError.sheetUnreadable(PathText.display(url))
         }
         return RecoveredSheet(text: text, typ: MapPalette.source(of: style))
     }
@@ -104,7 +104,7 @@ struct StyleMaker {
         try RulePasses.apply(RulePasses.choices(choices), to: files, log: log)
         try finish(files, choices: choices, log: log)
         try shared.install(build, as: StyleFolders.base, marker: marker)
-        log.ok("base rule set ready at \(Paths.display(StyleFolders.base))")
+        log.ok("base rule set ready at \(PathText.display(StyleFolders.base))")
     }
 
     /// The sheet goes after the choices, which find whole rules, and before the labels, whose

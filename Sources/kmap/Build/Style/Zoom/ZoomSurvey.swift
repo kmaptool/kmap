@@ -65,30 +65,4 @@ struct ZoomSurvey {
             .flatMap { try? JSONDecoder().decode([String: [String: ZoomSpread]].self, from: $0) }?[levels.id]
         return ZoomSurvey(scanning: directory, levels: levels, recorded: recorded)
     }
-
-    /// 1 string, since a language with cases cannot join parts.
-    func startsAt(rung: Int) -> String {
-        let at = clamp(rung)
-        let scale = ZoomRungs.scale(bits: rungs.bits[at]).map { "  ·  " + $0 } ?? ""
-        return t("from level %d", at) + scale
-    }
-
-    func stopsAt(rung: Int) -> String {
-        let at = clamp(rung)
-        let scale = ZoomRungs.scale(bits: rungs.bits[at]).map { "  ·  " + $0 } ?? ""
-        return t("and stops at level %d", at) + scale
-    }
-
-    /// With its rough scale where there is one.
-    func rungLabel(_ rung: Int) -> String {
-        let at = clamp(rung)
-        guard let scale = ZoomRungs.scale(bits: rungs.bits[at]) else {
-            return t("level %d", at)
-        }
-        return t("level %d", at) + "  ·  " + scale
-    }
-
-    private func clamp(_ rung: Int) -> Int {
-        max(0, min(rungs.bits.count - 1, rung))
-    }
 }

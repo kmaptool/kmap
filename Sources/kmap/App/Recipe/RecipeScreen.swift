@@ -15,23 +15,29 @@ final class RecipeScreen: Screen {
         self.regions = regions
         let region = regions[0]
         let settings = store.settings
-        let profile = store.currentProfile
-        let regionCodePage = BuildRecipe.suggestedCodePage(for: region, in: index)
+        let profile = ProfileStore(store).current
+        let regionCodePage = RegionCodePage.suggested(for: region, in: index)
 
         var recipe = BuildRecipe(
             region: region,
             extraRegions: Array(regions.dropFirst()),
             style: .standIn,
             // Shown, not taken: a form left without building keeps no id.
-            familyID: store.previewFamilyID(for: BuildRecipe.identityKey(regions)),
-            countryOf: RecipeScreen.countries(of: regions, in: index),
+            familyID: FamilyIDs(store).preview(for: FamilyIDs.key(for: regions)),
+            countryOf: index?.countries(of: regions) ?? [:],
             outputDirectory: settings.outputURL,
             workRoot: settings.workURL,
             maxNodesPerTile: settings.maxNodesPerTile,
             heapGB: settings.resolvedHeapGB,
             downloadConnections: settings.downloadConnections
         )
-        recipe.apply(profile.choices, style: nil, regionCodePage: regionCodePage, plans: store.zoomPlans)
+        RecipeChoices.apply(
+            profile.choices,
+            to: &recipe,
+            style: nil,
+            regionCodePage: regionCodePage,
+            plans: ZoomPlanStore(store).all
+        )
 
         form = RecipeForm(
             mode: .build,
@@ -40,11 +46,11 @@ final class RecipeScreen: Screen {
             askedStyleID: profile.choices.styleID,
             hasSeamPatch: hasSeamPatch
         )
-        form.profiles = store.profiles
+        form.profiles = ProfileStore(store).all
         form.currentProfileID = profile.id
     }
 
-    var page: Page { Page(t("new map"), subject: form.recipe.mapName, keys: keys) }
+    var page: Page { Page(t("new map"), subject: form.recipe.names.regions, keys: keys) }
 
     private var keys: [Hint] {
         var hints = form.keys
@@ -69,7 +75,7 @@ final class RecipeScreen: Screen {
         case .route(let route): return left(route)
         case .commit: return left(startBuild(ctx))
         case .profileChosen(let id):
-            ctx.settings.useProfile(id)
+            ProfileStore(ctx.settings).use(id)
             return .none
         }
     }
@@ -77,7 +83,7 @@ final class RecipeScreen: Screen {
     func tick(_ ctx: AppContext) {
         form.tick(ctx)
         // Other screens change them while this one is on the stack.
-        form.profiles = ctx.settings.profiles
+        form.profiles = ProfileStore(ctx.settings).all
         for region in regions { sizes.probe(region) }
         cost.refresh(sources: recipe.needsElevationData ? recipe.demSources : "", regions: regions)
     }
@@ -106,20 +112,6 @@ final class RecipeScreen: Screen {
     private func left(_ route: Route) -> Route {
         if case .push = route { cost.forget() }
         return route
-    }
-
-    /// Region id to country id, for the split by country: the last ancestor below the continent.
-    private static func countries(of regions: [Region], in index: RegionIndex?) -> [String: String] {
-        guard let index else { return [:] }
-        var out: [String: String] = [:]
-        for region in regions {
-            var current = region
-            while let parentID = current.parentID, let parent = index.region(parentID), parent.parentID != nil {
-                current = parent
-            }
-            out[region.id] = current.id
-        }
-        return out
     }
 
     private func startBuild(_ ctx: AppContext) -> Route {

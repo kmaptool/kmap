@@ -87,7 +87,12 @@ extension StyleListScreen {
         switch style.origin {
         case .importedTYP(let url), .customDirectory(let url):
             if after < rect.maxY {
-                s.text(rect.x, after, truncate(Paths.display(url), to: rect.w), Style(fg: theme.faint, bg: theme.appBg))
+                s.text(
+                    rect.x,
+                    after,
+                    truncate(PathText.display(url), to: rect.w),
+                    Style(fg: theme.faint, bg: theme.appBg)
+                )
             }
         case .builtin: break
         }

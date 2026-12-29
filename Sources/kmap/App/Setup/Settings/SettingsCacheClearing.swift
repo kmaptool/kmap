@@ -8,16 +8,16 @@ struct SettingsCacheClearing {
     let screen: SettingsScreen
 
     static func buildOrDownloadRunning(in locks: URL = Paths.locks) -> Bool {
-        FileTools.contents(of: locks).contains { lock in
+        FolderListing.contents(of: locks).contains { lock in
             let name = lock.lastPathComponent
             guard name.hasPrefix(FolderLock.workPrefix) || name.hasPrefix(DownloadLock.prefix) else { return false }
-            return HeldLock(trying: lock) == nil
+            return HeldLock.isTaken(lock)
         }
     }
 
     /// By a build, a download or a recovery, of another kmap too.
     static func isInUse(elevation: Bool) -> Bool {
-        buildOrDownloadRunning() || HeldLock(trying: CacheClearing.inUseLock(elevation: elevation)) == nil
+        buildOrDownloadRunning() || HeldLock(trying: CacheUseLock.file(elevation: elevation)) == nil
     }
 
     nonisolated static func cleared(_ gone: (files: Int, bytes: Int64), elevation: Bool) -> String {
@@ -73,9 +73,9 @@ struct SettingsCacheClearing {
         guard Self.clearing.insert(field).inserted else { return }
         let elevation = field == .clearElevation
         let cache = elevation ? Paths.hgtCache : Paths.pbfCache
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         // Checked again under the lock: a build may have started since the question.
-        guard let inUse = HeldLock(trying: CacheClearing.inUseLock(elevation: elevation)), inUse.isHeld,
+        guard let inUse = HeldLock(trying: CacheUseLock.file(elevation: elevation)), inUse.isHeld,
             !Self.buildOrDownloadRunning()
         else {
             Self.clearing.remove(field)

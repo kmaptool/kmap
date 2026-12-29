@@ -5,7 +5,7 @@ enum PointRescue {
     /// The rescue lattice: about 38 m, a step finer than the polygon one.
     static let shift: UInt64 = 4
 
-    /// mkgmap puts the point of a tagged area at the place of its label, so a shop drawn from its
+    /// mkgmap puts the point of an area at the place of its label, so a shop drawn from its
     /// building has no node there. Taken only where the cell and its 8 neighbours mean 1 thing.
     static func find(
         _ dump: ElementDump,
@@ -23,13 +23,13 @@ enum PointRescue {
         }
         guard !wanted.isEmpty else { return [] }
         progress?.count(0, of: wanted.count)
-        // Rings only: by a bus stop beside a road, roads would become bus stops.
+        // Rings only: with roads, those beside a bus stop would become bus stops.
         let lattice = CoarseLattice(index, shift: shift, ringsOnly: true)
 
         let cores = RecoverPace.cores
         let span = (wanted.count + cores - 1) / cores
         let all = wanted
-        // Each core's part goes to its own slot: see `ExtractLocator.newestAnswering`.
+        // Each core has its own slot, see `ExtractWave`.
         let parts = Locked([[RescuedPoint]?](repeating: nil, count: cores))
         await withTaskGroup(of: Void.self) { group in
             for core in 0..<cores {
@@ -68,11 +68,10 @@ enum PointRescue {
                 }
             }
         }
-        // In core order, which is the points' order.
         return parts.withLock { $0 }.compactMap { $0 }.flatMap { $0 }
     }
 
-    /// Records rescues of points still unmatched; where several extracts gave one, the first.
+    /// For points still unmatched. Of several extracts the first counts.
     static func settle(
         _ rescues: [RescuedPoint],
         matches: UnsafeMutableBufferPointer<UInt8>,

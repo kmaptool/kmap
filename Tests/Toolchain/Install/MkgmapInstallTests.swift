@@ -14,7 +14,7 @@ final class MkgmapInstallTests: InstallTestCase {
     }
 
     func testTheJarComesWithItsLibrariesAndThePatchedOneStays() async throws {
-        Paths.ensure(MkgmapRelease.folder)
+        Folders.ensure(MkgmapRelease.folder)
         try FileTools.write("old", to: MkgmapRelease.jar)
         try FileTools.write("patched", to: MkgmapPatch.jar)
         try FileTools.write("mine", to: MkgmapRelease.folder.appendingPathComponent("mine.txt"))
@@ -26,7 +26,7 @@ final class MkgmapInstallTests: InstallTestCase {
     }
 
     func testAnotherFileIsNotInstalled() async throws {
-        Paths.ensure(MkgmapRelease.folder)
+        Folders.ensure(MkgmapRelease.folder)
         try FileTools.write("old", to: MkgmapRelease.jar)
         let wrong = PinnedDownload(url: try release().url, sha256: "00")
         await expectFailure("mkgmap-r7.zip") { try await MkgmapInstall(context: context(), release: wrong).run() }
@@ -37,7 +37,7 @@ final class MkgmapInstallTests: InstallTestCase {
     /// The next build of the patch needs no network.
     func testTheSourceOfThePatchIsKept() async throws {
         let source = MkgmapRelease.folder.appendingPathComponent("mkgmap-r4924-src.zip")
-        Paths.ensure(MkgmapRelease.folder)
+        Folders.ensure(MkgmapRelease.folder)
         try FileTools.write("source", to: source)
         try FileTools.write("old", to: MkgmapRelease.folder.appendingPathComponent("mkgmap-r4919-src.zip"))
         try FileTools.write("mine", to: MkgmapRelease.folder.appendingPathComponent("mkgmap-r4919-src.zip.txt"))
@@ -52,8 +52,8 @@ final class MkgmapInstallTests: InstallTestCase {
     /// Nothing of it is read or copied.
     func testAPersonsFolderBehindALinkIsUsedAsItIs() async throws {
         let own = folder.appendingPathComponent("own"), locked = own.appendingPathComponent("locked.txt")
-        Paths.ensure(own)
-        Paths.ensure(Paths.tools)
+        Folders.ensure(own)
+        Folders.ensure(Paths.tools)
         try FileTools.write("mine", to: locked)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
         try FileManager.default.createSymbolicLink(at: MkgmapRelease.folder, withDestinationURL: own)

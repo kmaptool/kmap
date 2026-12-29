@@ -1,6 +1,6 @@
 # The words kmap itself writes onto the map: labels for objects OSM leaves unnamed,
 # and the notes appended to named ones. OSM's own translations cover only names that
-# exist — these are the words for everything that has none.
+# exist - these are the words for everything that has none.
 #
 # One entry per line: <key>|<english>|<russian>. The rules quote entries by key
 # through StyleWords; a build labelled in Cyrillic takes the third column.
@@ -102,7 +102,7 @@ climbing.route|Climbing route|Скальный маршрут
 # translation recognises it either way.
 sos.phone|Emergency Phone|Экстренный телефон
 
-# What a repaired road-end crossed — the words on the link and its warning mark.
+# What a repaired road-end crossed - the words on the link and its warning mark.
 repair.obstacle|Obstacle|Преграда
 repair.kerb|Kerb|Бордюр
 repair.retaining_wall|Retaining wall|Подпорная стенка

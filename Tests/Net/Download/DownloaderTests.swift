@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A download without a server.
 final class DownloaderTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -19,7 +18,7 @@ final class DownloaderTests: XCTestCase {
     /// The second run waits, as both would write into the same parts.
     func testADownloadAnotherRunHoldsIsWaitedForUntilCancelled() throws {
         let destination = directory.appendingPathComponent("held.osm.pbf")
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let held = HeldLock(trying: DownloadLock.file(for: destination))
         XCTAssertNotNil(held)
         let downloader = Downloader(log: Log())

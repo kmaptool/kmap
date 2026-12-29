@@ -218,6 +218,7 @@ struct CodeResolver {
 
     /// Whether the sheet can give each code its own alternatives of a rule.
     private func isSplit(_ line: DefaultRuleLine) -> Bool {
-        !line.isRoad && (line.leadingGroup() != nil || line.wildcardHead() != nil)
+        !line.isRoad
+            && (RuleNarrowing.leadingGroup(of: line.text) != nil || RuleNarrowing.wildcardHead(of: line.text) != nil)
     }
 }

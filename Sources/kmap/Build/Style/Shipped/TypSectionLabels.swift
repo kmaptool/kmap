@@ -11,14 +11,14 @@ struct TypSectionLabels {
         return out
     }
 
-    /// Its own labels name what the code meant in its own style.
+    /// The labels of the section have the meaning of the code in its own style.
     func relabelled(_ section: String, _ kind: MapElementKind, _ code: Int, fallback: String? = nil) -> String {
         let named = names[TypeNames.key(kind, code)]
         var lines = TextLines.keepingTrailingBlank(section)
         if named != nil { lines.removeAll { Self.language(of: $0) != nil } }
         let languages = Set(lines.compactMap(Self.language))
-        guard var at = lines.firstIndex(where: { TypSource.sets("Type", $0) }) else { return section }
-        if at + 1 < lines.count, TypSource.sets("SubType", lines[at + 1]) { at += 1 }
+        guard var at = lines.firstIndex(where: { TypSyntax.sets("Type", $0) }) else { return section }
+        if at + 1 < lines.count, TypSyntax.sets("SubType", lines[at + 1]) { at += 1 }
         var added: [String] = []
         if !languages.contains(0), let english = named?.english ?? fallback { added.append("String=0x00,\(english)") }
         if !languages.contains(0x19), let russian = named?.russian { added.append("String=0x19,\(russian)") }
@@ -45,7 +45,7 @@ struct TypSectionLabels {
 
     /// Nil where the line is no label.
     private static func language(of line: String) -> Int? {
-        guard let (key, value) = TypSource.entry(of: line), key.lowercased().hasPrefix("string") else { return nil }
-        return TypSource.label(in: value).language
+        guard let (key, value) = TypSyntax.entry(of: line), key.lowercased().hasPrefix("string") else { return nil }
+        return TypSyntax.label(in: value).language
     }
 }

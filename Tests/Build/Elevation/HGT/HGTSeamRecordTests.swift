@@ -101,6 +101,6 @@ final class HGTSeamRecordTests: XCTestCase {
         let text = try String(contentsOf: file, encoding: .utf8)
         try FileTools.write(text.replacingOccurrences(of: "VERSION=1", with: "VERSION=0"), to: file)
         XCTAssertEqual(Set(unknown(here).keys), [here])
-        XCTAssertTrue(CacheClearing.isOwn(HGTSeamRecord.fileName, in: .source))
+        XCTAssertTrue(CacheNames.isOwn(HGTSeamRecord.fileName, in: .source))
     }
 }

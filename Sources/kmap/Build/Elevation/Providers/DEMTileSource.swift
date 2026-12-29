@@ -26,7 +26,7 @@ extension DEMTileSource {
 
     /// Whether the error means that the source has no such tile. A refusal does not.
     func isAbsent(_ error: Error) -> Bool {
-        if case DownloadError.badStatus(404) = error { return true }
+        if case DownloadError.badStatus(404, _) = error { return true }
         return false
     }
 

@@ -31,7 +31,7 @@ final class ContourTracingTests: ReliefTestCase {
     func testAFileThatCannotBeDeletedIsNotTaken() async throws {
         let first = try await trace()
         XCTAssertEqual(first.count, 2)
-        let written = FileTools.allFiles(under: work).first { $0.lastPathComponent == "contour0003.osm.pbf" }
+        let written = FolderListing.allFiles(under: work).first { $0.lastPathComponent == "contour0003.osm.pbf" }
         let folder = try XCTUnwrap(written).deletingLastPathComponent()
         let left = folder.appendingPathComponent("contour0001.osm.pbf").path
         try FileTools.write("old", to: URL(fileURLWithPath: left))

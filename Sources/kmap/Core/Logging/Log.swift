@@ -1,34 +1,33 @@
 import Foundation
 
-/// Where a run says what it is doing.
+/// The log of 1 run. Each event is numbered and sent to every sink that takes its severity: the
+/// ring of the interface and the log file.
 ///
-/// One log per run, handed down to whatever does the work. It numbers each event, drops
-/// the ones below its floor, and passes the rest to every attached sink: the ring the
-/// interface draws, the file the run leaves behind, the JSON stream a program reads.
-/// Nothing that produces a message needs to know which of those exist.
-///
-/// Shared by every thread of a run. `@unchecked Sendable` stands on `lock`: the outlets,
-/// the floor and the sequence are read and written only under it, and a sink guards
-/// whatever it keeps.
+/// `@unchecked Sendable`: the outlets, the floor and the number are used only under `lock`, and a
+/// sink has a lock of its own.
 final class Log: @unchecked Sendable {
-    /// A sink and the lowest severity it wants. The interface asks for less than the file
-    /// the run leaves behind, which is why the floor belongs here and not on the log.
+    /// A sink and the lowest severity it takes.
     private struct Outlet {
         let sink: LogSink
         var floor: LogSeverity
     }
 
     private let lock = NSLock()
+    /// Held while the sinks besides the ring get events. Never waited for under `lock`, as a disk
+    /// may be slow.
+    private let writing = NSLock()
+    /// The events for these sinks, in the order of their numbers.
+    private var waiting: [LogEvent] = []
+    /// That of the ring is the first.
     private var outlets: [Outlet]
     private var lowest: LogSeverity
     private var sequence = 0
     private let ring: LogRing
 
     /// - Parameters:
-    ///   - limit: how many events the ring keeps for the interface.
-    ///   - mirrorTo: a file to write to. It takes everything, including detail the
-    ///     interface is not showing, since it is what a finished run is read back from.
-    ///   - showing: the lowest severity the interface sees.
+    ///   - limit: of the events in the ring.
+    ///   - mirrorTo: a file for the events of every severity.
+    ///   - showing: the lowest severity in the interface.
     init(limit: Int = 4000, mirrorTo url: URL? = nil, showing: LogSeverity = .info) {
         ring = LogRing(limit: limit)
         outlets = [Outlet(sink: ring, floor: showing)]
@@ -38,8 +37,8 @@ final class Log: @unchecked Sendable {
         lowest = outlets.map(\.floor).min() ?? showing
     }
 
-    /// The lowest severity the interface shows. Lowering it does not bring back what was
-    /// already said: an event below the floor of every outlet is never made.
+    /// The lowest severity in the interface. An event below the floors of all sinks is not kept, so
+    /// a lower value does not bring it back.
     var showing: LogSeverity {
         get { lock.lock(); defer { lock.unlock() }; return outlets[0].floor }
         set {
@@ -50,7 +49,15 @@ final class Log: @unchecked Sendable {
         }
     }
 
-    /// - Parameter showing: the lowest severity this sink wants.
+    /// The number of the last event.
+    var lastSeq: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return sequence
+    }
+
+    var count: Int { ring.count }
+
     func attach(_ sink: LogSink, showing floor: LogSeverity = .debug) {
         lock.lock()
         outlets.append(Outlet(sink: sink, floor: floor))
@@ -58,12 +65,8 @@ final class Log: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Numbers the event and hands it to every sink that wants it. Control sequences are
-    /// stripped and the text is trimmed; an event whose text comes out empty is dropped,
-    /// since a blank line from another program means nothing to anyone.
-    ///
-    /// The number counts what was made, not what each sink saw, so one reader's gap is a
-    /// line another reader was shown and it was not.
+    /// Removes control sequences and drops an event without text, as another program may write
+    /// blank lines.
     func send(_ event: LogEvent) {
         var event = event
         event.text = stripControlSequences(event.text)
@@ -74,106 +77,55 @@ final class Log: @unchecked Sendable {
         guard event.severity >= lowest else { lock.unlock(); return }
         sequence += 1
         event.seq = sequence
-        // The ring takes it under the same lock that numbers it, so the ring holds events
-        // in their numbers' order: a reader going by number would otherwise skip an event
-        // that arrived after a later one. The other sinks take their time outside it.
         if event.severity >= outlets[0].floor { ring.receive(event) }
-        let targets = outlets.dropFirst()
+        guard outlets.count > 1 else { lock.unlock(); return }
+        waiting.append(event)
         lock.unlock()
-
-        for outlet in targets where event.severity >= outlet.floor {
-            outlet.sink.receive(event)
-        }
+        writeWaiting()
     }
 
-    // MARK: What the work says
-
-    /// An ordinary line: what is happening, in the words the user thinks in.
     func append(_ text: String, stage: String? = nil, fields: [String: JSONValue] = [:]) {
-        send(
-            LogEvent(
-                text: text,
-                severity: .info,
-                kind: .plain,
-                stage: stage,
-                fields: fields
-            )
-        )
+        send(LogEvent(text: text, stage: stage, fields: fields))
     }
 
-    /// A piece of work starting.
     func step(_ text: String, stage: String? = nil, fields: [String: JSONValue] = [:]) {
-        send(
-            LogEvent(
-                text: text,
-                severity: .info,
-                kind: .step,
-                stage: stage,
-                fields: fields
-            )
-        )
+        send(LogEvent(text: text, kind: .step, stage: stage, fields: fields))
     }
 
-    /// A piece of work that finished as it should.
     func ok(_ text: String, stage: String? = nil, fields: [String: JSONValue] = [:]) {
-        send(LogEvent(text: text, severity: .info, kind: .ok, stage: stage, fields: fields))
+        send(LogEvent(text: text, kind: .ok, stage: stage, fields: fields))
     }
 
-    /// The run continues, but something about it is not what was asked for.
     func warn(_ text: String, stage: String? = nil, fields: [String: JSONValue] = [:]) {
-        send(
-            LogEvent(
-                text: text,
-                severity: .warn,
-                kind: .plain,
-                stage: stage,
-                fields: fields
-            )
-        )
+        send(LogEvent(text: text, severity: .warn, stage: stage, fields: fields))
     }
 
-    /// The run cannot do what it was asked to do.
     func error(_ text: String, stage: String? = nil, fields: [String: JSONValue] = [:]) {
-        send(
-            LogEvent(
-                text: text,
-                severity: .error,
-                kind: .plain,
-                stage: stage,
-                fields: fields
-            )
-        )
+        send(LogEvent(text: text, severity: .error, stage: stage, fields: fields))
     }
 
-    /// Detail for working out why a run behaved as it did. Off unless asked for.
     func debug(_ text: String, stage: String? = nil, fields: [String: JSONValue] = [:]) {
-        send(
-            LogEvent(
-                text: text,
-                severity: .debug,
-                kind: .plain,
-                stage: stage,
-                fields: fields
-            )
-        )
+        send(LogEvent(text: text, severity: .debug, stage: stage, fields: fields))
     }
 
-    /// A line as another program wrote it. Debug, because a person reading a build wants
-    /// kmap's account of it and not mkgmap's.
+    /// A line of another program.
     func output(_ text: String, stage: String? = nil) {
         send(LogEvent(text: text, severity: .debug, kind: .output, stage: stage))
     }
 
-    // MARK: What the interface reads
-
+    /// Oldest first.
     func snapshot() -> [LogEvent] { ring.snapshot() }
 
-    /// The number the last event was given.
-    var lastSeq: Int {
+    /// An event that another thread took is written when this returns.
+    private func writeWaiting() {
+        writing.lock()
+        defer { writing.unlock() }
         lock.lock()
-        defer { lock.unlock() }
-        return sequence
+        let events = waiting, targets = outlets.dropFirst()
+        waiting = []
+        lock.unlock()
+        for event in events {
+            for outlet in targets where event.severity >= outlet.floor { outlet.sink.receive(event) }
+        }
     }
-
-    var count: Int { ring.count }
 }

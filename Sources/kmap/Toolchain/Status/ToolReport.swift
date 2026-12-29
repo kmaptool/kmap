@@ -53,7 +53,7 @@ struct ToolReport {
             + (Archive.isAvailable ? [] : [archiverRow])
     }
 
-    /// Ready without a compiler, which only the patch needs, and the install is still offered.
+    /// Ready without a compiler, which only the patch needs. The install is still offered.
     private func javaRow(_ java: JavaRuntime?, _ kit: JavaRuntime?) -> ToolStatus {
         let canProvide = kit == nil && installs.canProvide(.java)
         return ToolStatus(
@@ -75,7 +75,7 @@ struct ToolReport {
             name: "mkgmap",
             detail: t("compiles OSM data into Garmin .img"),
             isReady: mkgmap != nil,
-            path: mkgmap.map { Paths.display($0.url) },
+            path: mkgmap.map { PathText.display($0.url) },
             version: mkgmap?.version,
             note: mkgmapNote(mkgmap, java),
             installable: java != nil
@@ -86,7 +86,7 @@ struct ToolReport {
         let configured = toolchain.javaSearch.configured
         let refused = !configured.isEmpty && java?.path != configured
         let refusal = t("java from the settings does not work — not used")
-        // With no other Java, how to get one too.
+        // Without another Java the note also has the way to get one.
         if java == nil { return refused ? refusal + "; " + installs.note(.java) : installs.note(.java) }
         if refused { return refusal }
         return kit == nil ? t("a runtime without javac — only the seam patch needs more") : nil
@@ -105,7 +105,7 @@ struct ToolReport {
             name: name,
             detail: detail,
             isReady: isReady,
-            path: isReady ? Paths.display(pack.file) : nil,
+            path: isReady ? PathText.display(pack.file) : nil,
             version: isReady ? Fmt.bytes(FileTools.size(of: pack.target)) : nil,
             note: isReady ? nil : missingNote,
             installable: true,

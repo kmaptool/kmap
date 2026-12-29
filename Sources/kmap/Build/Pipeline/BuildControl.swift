@@ -50,7 +50,7 @@ final class BuildControl: Sendable {
     /// Rethrows what ends the build whatever could be left out of the map: a stop, or a full disk.
     func rethrowIfFinal(_ error: Error) throws {
         try rethrowIfCancelled(error)
-        if FileTools.isOutOfSpace(error) { throw error }
+        if OutOfSpace.isCause(of: error) { throw error }
     }
 
     /// At once if the stop came first: the 2 can race.

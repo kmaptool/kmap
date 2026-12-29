@@ -26,7 +26,7 @@ final class RemoteFileTests: XCTestCase {
         XCTAssertEqual(asked.value, 3, "what one run read the next one has")
     }
 
-    /// An index is small; a run of pixels is not.
+    /// An index is small, a run of pixels is not.
     func testRangesAreKeptUpToAnAmount() async throws {
         let asked = Counter(), content = Data(count: 40 << 20)
         let server = try LoopbackServer { request in
@@ -42,12 +42,12 @@ final class RemoteFileTests: XCTestCase {
         }
     }
 
-    /// The other ranges are requested as from a server that answers.
+    /// The other ranges are requested as from a working server.
     func testAnAnswerIsOfTheWholeRun() async throws {
         let server = try LoopbackServer { .serving(Data(0..<200), to: $0) }
         defer { server.stop() }
         let file = RemoteFile(server.url("/a"))
-        // The 2nd one reads what the 1st had, as a build after an estimate.
+        // The 2nd reads the ranges of the 1st, as a build after an estimate.
         for record in [ServerRecord(), ServerRecord()] {
             _ = try await reader(file, record).bytes(at: 10, count: 3)
             XCTAssertTrue(record.hasAnswered(server.url("/a")))
@@ -75,7 +75,7 @@ final class RemoteFileTests: XCTestCase {
         XCTAssertEqual(bytes.count, 3)
     }
 
-    /// It may be of the copy before.
+    /// It may be of the old copy.
     func testARangeThatComesAfterItWasForgottenIsNotKept() async throws {
         let asked = Counter(), known = Locked<RemoteFile?>(nil)
         let server = try LoopbackServer { request in
@@ -99,7 +99,7 @@ final class RemoteFileTests: XCTestCase {
         let server = try LoopbackServer { request in
             asked.increment()
             guard asked.value == 1 else { return .init(status: 404, headers: [("Content-Length", "0")]) }
-            var reply = LoopbackServer.Reply.serving(body, to: request)
+            var reply = LoopbackReply.serving(body, to: request)
             reply.cut = 50
             return reply
         }
@@ -131,9 +131,9 @@ final class RemoteFileTests: XCTestCase {
         RemoteFileReader(file: file, server: server, log: Log())
     }
 
-    /// Not those of a kmap beside.
+    /// Without those of another kmap.
     private func temporary(from start: Data) -> [String] {
-        FileTools.contents(of: FileManager.default.temporaryDirectory)
+        FolderListing.contents(of: FileManager.default.temporaryDirectory)
             .filter { $0.lastPathComponent.hasPrefix("kmap-gedtm-") }
             .filter { (try? Data(contentsOf: $0))?.starts(with: start) == true }
             .map(\.lastPathComponent)

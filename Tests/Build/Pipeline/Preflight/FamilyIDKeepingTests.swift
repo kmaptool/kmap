@@ -5,7 +5,7 @@ import XCTest
 final class FamilyIDKeepingTests: XCTestCase {
     func testAnIDGivenByHandIsKeptForTheMap() throws {
         let build = PipelineFixture.context { $0.familyID = 6301 }
-        let key = BuildRecipe.identityKey(build.recipe.regions)
+        let key = FamilyIDs.key(for: build.recipe.regions)
         let before = build.settings.settings.familyIDs[key]
         defer { build.settings.update { $0.familyIDs[key] = before } }
         FamilyIDKeeping(context: build).keep()
@@ -21,7 +21,7 @@ final class FamilyIDKeepingTests: XCTestCase {
     }
 
     func testAMovedIDIsSaidOnce() throws {
-        let reserved = try XCTUnwrap(BuildRecipe.reservedFamilyIDs.first)
+        let reserved = try XCTUnwrap(FamilyID.reserved.first)
         let build = keep(6346) { settings, key in settings.movedFamilyIDs[key] = reserved }
         XCTAssertTrue(warnings(build).first?.contains("remove its old copy") ?? false)
         FamilyIDKeeping(context: build).keep()
@@ -30,15 +30,15 @@ final class FamilyIDKeepingTests: XCTestCase {
 
     /// Stored, the next build would move it again.
     func testAReservedIDServesThisRunOnly() throws {
-        let reserved = try XCTUnwrap(BuildRecipe.reservedFamilyIDs.first)
+        let reserved = try XCTUnwrap(FamilyID.reserved.first)
         let build = keep(reserved) { settings, key in settings.familyIDs[key] = 6347 }
-        XCTAssertEqual(build.settings.settings.familyIDs[BuildRecipe.identityKey(build.recipe.regions)], 6347)
+        XCTAssertEqual(build.settings.settings.familyIDs[FamilyIDs.key(for: build.recipe.regions)], 6347)
         XCTAssertEqual(warnings(build).count, 1)
     }
 
     private func keep(_ id: Int, _ change: (inout Settings, String) -> Void = { _, _ in }) -> BuildContext {
         let build = PipelineFixture.context { $0.familyID = id }
-        let key = BuildRecipe.identityKey(build.recipe.regions), before = build.settings.settings
+        let key = FamilyIDs.key(for: build.recipe.regions), before = build.settings.settings
         addTeardownBlock {
             build.settings.update {
                 $0.familyIDs = before.familyIDs

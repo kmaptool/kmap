@@ -8,7 +8,7 @@ struct VenueNodes: OSMSink {
     var venues: [VenueNode] = []
     private var words = BlockWords<VenueWord>()
 
-    mutating func begin(_ block: OSMBlock) { words = BlockWords(Venue.words, in: block.strings) }
+    mutating func begin(_ block: OSMBlock) { words = BlockWords(VenueReader.words, in: block.strings) }
 
     mutating func node(
         id: Int64,
@@ -20,7 +20,7 @@ struct VenueNodes: OSMSink {
         nodes.node(id: id, lat: latitude, lon: longitude, tags: tags, block: block)
         let first = tags.startIndex
         guard
-            let venue = Venue(
+            let venue = VenueReader.venue(
                 block,
                 words: words,
                 count: tags.count / 2,

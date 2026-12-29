@@ -15,4 +15,9 @@ final class LongitudeCircleTests: XCTestCase {
         XCTAssertEqual(gap.west, -176.3)
         XCTAssertEqual(gap.east, 172.7)
     }
+
+    func testSpansOverTheWholeCircleHaveNoGap() {
+        XCTAssertNil(LongitudeCircle.gapInside([(-180, 0), (0, 361.4)]))
+        XCTAssertNil(LongitudeCircle.gapInside([(1.4, 361.4)]))
+    }
 }

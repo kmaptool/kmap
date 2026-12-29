@@ -8,18 +8,20 @@ struct AbandonedOutputs {
     let folder: URL
 
     func sweep(now: Date = Date()) {
-        for build in FileTools.contents(of: folder)
-        where BuildRecipe.isOutputFolderName(build.lastPathComponent) && FileTools.isDirectoryItself(build) {
-            let copies = ((try? FileTools.entries(of: build)) ?? []).filter { FileTools.isCopy($0.lastPathComponent) }
+        for build in FolderListing.contents(of: folder)
+        where OutputFolder.isName(build.lastPathComponent) && FileTools.isDirectoryItself(build) {
+            let copies = ((try? FolderListing.entries(of: build)) ?? []).filter {
+                SideNames.isCopy($0.lastPathComponent)
+            }
             let abandoned = copies.filter { now.timeIntervalSince(changed($0) ?? now) > Self.abandonedAfter }
             guard !abandoned.isEmpty else { continue }
             for copy in abandoned { FileTools.removeIfPresent(copy) }
-            if FileTools.isEmptyFolder(build) { FileTools.removeIfPresent(build) }
+            if Folders.isEmpty(build) { FileTools.removeIfPresent(build) }
         }
     }
 
     /// The date of the newest file: a folder keeps its own while a file in it grows.
     private func changed(_ copy: URL) -> Date? {
-        ([copy] + FileTools.allFiles(under: copy)).compactMap { FileTools.modified(of: $0) }.max()
+        ([copy] + FolderListing.allFiles(under: copy)).compactMap { FileTools.modified(of: $0) }.max()
     }
 }

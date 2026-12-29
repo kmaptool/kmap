@@ -1,7 +1,7 @@
 import Foundation
 
 final class IconDonorScreen: Screen {
-    /// What a picture on disk is read at when nothing is being replaced.
+    /// The side of an icon read from a picture where none is replaced.
     static let defaultIconSize = 20
     static let pictureExtensions = ["png", "jpg", "jpeg", "svg", "gif", "tif", "tiff", "bmp"]
 
@@ -17,7 +17,7 @@ final class IconDonorScreen: Screen {
     var filter = TypedFilter()
     var message: String?
     var path = ""
-    var loaded: IconImport.Result?
+    var loaded: ImportedIcon?
 
     init(kind: MapElementKind, target: TypSection?, onPick: @escaping (XpmBlock) -> Void) {
         self.kind = kind
@@ -139,7 +139,7 @@ final class IconDonorScreen: Screen {
         return .none
     }
 
-    /// Loading and using a file are separate keystrokes, so the result is seen first.
+    /// Loading and using a file are 2 keystrokes, so that the result is seen first.
     private func handleFile(_ key: KeyEvent) -> Route {
         switch key {
         case .ctrl("o"):
@@ -181,15 +181,14 @@ final class IconDonorScreen: Screen {
     private func load() {
         let trimmed = path.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        // A picture file is read square, which only a point's icon may be: a pattern is
-        // 32 wide and a line at most 31 high, so those come from another style's drawing.
+        // A picture file is read square, as only the icon of a point may be.
         guard kind == .point else {
             loaded = nil
             message = t("a picture file gives a point its icon — lines and areas borrow another style's drawing")
             return
         }
         do {
-            loaded = try IconImport.load(Paths.expand(trimmed), size: wantedSize)
+            loaded = try IconImport.load(PathText.expand(trimmed), size: wantedSize)
             message = nil
         } catch {
             loaded = nil

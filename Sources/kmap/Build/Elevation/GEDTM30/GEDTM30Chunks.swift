@@ -1,7 +1,7 @@
 import Foundation
 
-/// Tiles fetched and not yet converted, as the server gave them. Each is named by its place in the
-/// file, so a newer edition does not take an old one.
+/// Tiles fetched and not yet converted. The name is the place in the file, which differs by
+/// edition.
 struct GEDTM30Chunks {
     private static let suffix = ".deflate"
     /// How long a chunk waits for its build to be run again.
@@ -29,12 +29,12 @@ struct GEDTM30Chunks {
     /// Not while another kmap converts from them.
     /// - Returns: the bytes freed.
     func dropStale() -> Int64 {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         guard let lock = HeldLock(trying: DownloadLock.file(for: directory)), lock.isHeld else { return 0 }
         defer { withExtendedLifetime(lock) {} }
         var freed: Int64 = 0
         let old = Date().addingTimeInterval(-Self.longestWait)
-        for file in FileTools.contents(of: directory) where Self.isName(file.lastPathComponent) {
+        for file in FolderListing.contents(of: directory) where Self.isName(file.lastPathComponent) {
             guard FileTools.isRegularFile(file), let modified = FileTools.modified(of: file), modified < old else {
                 continue
             }

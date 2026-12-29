@@ -47,7 +47,7 @@ struct TifDownload<Source: DEMTileSource>: BuildStep {
         defer { flight.left(downloader) }
         do {
             // Moved in whole: being in the cache is the mark.
-            let assembling = tif.deletingPathExtension().appendingPathExtension(CacheClearing.assembling)
+            let assembling = tif.deletingPathExtension().appendingPathExtension(CacheNames.assembling)
             let lock = try await downloader.holdingDownload(of: assembling)
             defer { withExtendedLifetime(lock) {} }
             if FileTools.exists(tif) || source.has(cell) {
@@ -55,9 +55,9 @@ struct TifDownload<Source: DEMTileSource>: BuildStep {
             }
             // With several tiles in flight the link is busy.
             try await downloader.download(url: url, to: assembling, connections: 2, lockHeld: true)
-            try FileTools.replace(tif, with: assembling)
+            try FileReplacement.replace(tif, with: assembling)
             return .fetched
-        } catch  where DownloadError.isOfTheFile(error) {
+        } catch  where control.servers.isLost(only: url, by: error) {
             if !listed, source.isAbsent(error) { return .absent }
             // Left to the later sources, and requested again next time.
             log.warn(

@@ -1,13 +1,12 @@
 import Foundation
 
-/// Work folders are renamed before they are removed: the rest of a removal cut short is known by its
-/// name, whatever is left in it.
+/// Renamed before removal, so that an unfinished one is known by its name.
 enum WorkRemoval {
     private static let prefix = ".kmap-swept-"
 
     /// - Returns: the bytes freed.
     static func remove(_ folder: URL) -> Int64 {
-        let going = setAside(folder) ?? folder, size = FileTools.sizeFreed(byRemoving: going)
+        let going = setAside(folder) ?? folder, size = Folders.sizeFreed(byRemoving: going)
         return (try? FileTools.remove(going)) == nil ? 0 : size
     }
 

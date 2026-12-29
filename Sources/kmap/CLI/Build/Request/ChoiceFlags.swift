@@ -44,7 +44,7 @@ struct ChoiceFlags {
             asked.word("split", among: BuildOptions.splitModes)
             ?? (asked.flags.has("parts") ? "custom" : choices.splitMode)
         choices.format = asked.word("format", among: BuildOptions.outputFormats) ?? choices.format
-        choices.theme = asked.word("theme", among: TypEdit.Theme.allCases.map(\.rawValue)) ?? choices.theme
+        choices.theme = asked.word("theme", among: TypTheme.allCases.map(\.rawValue)) ?? choices.theme
         choices.styleID = asked.style(in: catalog)?.id ?? choices.styleID
         choices.demSources = asked.sources() ?? choices.demSources
         choices.codePage = asked.codePage() ?? choices.codePage

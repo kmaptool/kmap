@@ -37,6 +37,21 @@ final class ElevationFootprintTests: XCTestCase {
         XCTAssertEqual(together.count, 3, "33, 34 and 35, the 34 once")
     }
 
+    func testTheCountIsThatOfTheCells() {
+        var noise = SplitMix64(state: 7)
+        for round in 0..<50 {
+            let boxes = (0..<round % 6).map { _ -> BBox in
+                let west = Double.random(in: -30...20, using: &noise)
+                let south = Double.random(in: -30...20, using: &noise)
+                let wide = Double.random(in: 0...9, using: &noise), high = Double.random(in: 0...9, using: &noise)
+                return BBox(minLon: west, minLat: south, maxLon: west + wide, maxLat: south + high)
+            }
+            let cells = Set(boxes.flatMap(ElevationFootprint.cells))
+            let count = ElevationFootprint.cellCount(of: boxes + [.empty, .empty])
+            XCTAssertEqual(count, cells.count, "\(boxes)")
+        }
+    }
+
     /// The box around them all may have ground that the region does not.
     func testTheBoxesAreUsedRatherThanTheBoxAroundThem() {
         let split = region(

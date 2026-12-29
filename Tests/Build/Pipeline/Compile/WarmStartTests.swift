@@ -6,7 +6,7 @@ final class WarmStartTests: XCTestCase {
     func testTheWarmStartSweepsStaleCachesAndSaysWhenItRecords() async throws {
         let toolchain = try RealMkgmap.install()
         let launcher = try MkgmapLauncher(toolchain)
-        Paths.ensure(WarmStartFiles.directory)
+        Folders.ensure(WarmStartFiles.directory)
         let stale = WarmStartFiles.directory.appendingPathComponent("warm-stale-test.aot")
         let fresh = WarmStartFiles.directory.appendingPathComponent("warm-fresh-test.aot")
         try FileTools.write(Data("old".utf8), to: stale)
@@ -18,12 +18,12 @@ final class WarmStartTests: XCTestCase {
         try FileDates.setModified(stale, to: Date().addingTimeInterval(-3 * WarmStartFiles.staleAfter))
         let build = PipelineFixture.context(workRoot: try scratchFolder())
 
-        let marks = Set(FileTools.contents(of: WarmStartFiles.directory).filter { $0.pathExtension == "refused" })
+        let marks = Set(FolderListing.contents(of: WarmStartFiles.directory).filter { $0.pathExtension == "refused" })
         let warm = try await WarmStart(context: build, launcher: launcher).plan()
         defer {
             WarmStartFiles.discard(warm)
-            // A refusal this test caused would stop later tests recording.
-            for mark in FileTools.contents(of: WarmStartFiles.directory)
+            // A refusal from this test would stop the recording in later tests.
+            for mark in FolderListing.contents(of: WarmStartFiles.directory)
             where mark.pathExtension == "refused" && !marks.contains(mark) {
                 FileTools.removeIfPresent(mark)
             }
@@ -36,7 +36,7 @@ final class WarmStartTests: XCTestCase {
     }
 
     #if !os(Windows)
-    /// It would fail the compile it records in.
+    /// The recording would fail the compile.
     func testAJavaThatCannotRecordIsNotAskedTo() async throws {
         let (warm, build) = try stoodIn(.probe, "[ -n \"$RECORD\" ] && exit 1")
         let plan = try await warm.plan()

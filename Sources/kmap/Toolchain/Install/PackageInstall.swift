@@ -1,21 +1,21 @@
 import Foundation
 
 struct PackageInstall: InstallStep {
-    /// Or apt asks, with no terminal to answer on.
+    /// Otherwise apt asks questions without a terminal.
     private static let environment = ["DEBIAN_FRONTEND": "noninteractive"]
 
     let context: InstallContext
-    let package: PackageManager.Need
+    let package: PackageNeed
     var manager = PackageManager.detect()
     var privilege: @Sendable (PackageManager) -> Privilege = { Privilege.forInstalling(with: $0) }
-    var which: @Sendable (String) -> String? = { Platform.which($0) }
+    var which: @Sendable (String) -> String? = { ProgramSearch.which($0) }
 
-    /// The command to be confirmed. Nil where none runs as root, or sudo needs a password.
+    /// Shown for confirmation. Nil where none runs as root, or sudo needs a password.
     static func rootCommand(for id: ToolID) -> String? {
         guard let package = id.package, let manager = PackageManager.detect() else { return nil }
         let privilege = Privilege.forInstalling(with: manager)
         guard privilege == .passwordlessSudo else { return nil }
-        return manager.spokenCommand(for: package, privilege: privilege)
+        return PackageCommand.spoken(package, with: manager, privilege: privilege)
     }
 
     func run() async throws {
@@ -25,7 +25,7 @@ struct PackageInstall: InstallStep {
             )
         }
         let privilege = privilege(manager)
-        guard let command = manager.command(for: package, privilege: privilege) else {
+        guard let command = PackageCommand.install(package, with: manager, privilege: privilege) else {
             throw InstallError(
                 t("no %1$@ package listed for %2$@", manager.spokenName, package.spokenName)
             )
@@ -35,7 +35,7 @@ struct PackageInstall: InstallStep {
             throw InstallError(
                 t(
                     "a root password is required and cannot be entered here. Run:  %@",
-                    manager.spokenCommand(for: package, privilege: privilege) ?? ""
+                    PackageCommand.spoken(package, with: manager, privilege: privilege) ?? ""
                 )
             )
         }
@@ -49,9 +49,9 @@ struct PackageInstall: InstallStep {
         log.ok(t("%@ installed", package.spokenName))
     }
 
-    /// A failed refresh is only a warning: 1 dead source fails it.
+    /// A failed refresh is only a warning, as 1 dead source causes it.
     private func refresh(_ manager: PackageManager, _ privilege: Privilege) async throws {
-        guard let command = manager.refreshCommand(privilege: privilege),
+        guard let command = PackageCommand.refresh(manager, privilege: privilege),
             let executable = which(command.executable)
         else { return }
         do {
@@ -62,7 +62,7 @@ struct PackageInstall: InstallStep {
         }
     }
 
-    /// Alone: a stop is not to reach dpkg halfway through a package.
+    /// Not stopped with the task, as dpkg must not end halfway through a package.
     private func run(_ executable: String, _ arguments: [String]) async throws {
         try await runner.run(executable, arguments, environment: Self.environment, alone: true) { log.output($0) }
     }

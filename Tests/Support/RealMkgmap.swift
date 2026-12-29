@@ -10,7 +10,7 @@ enum RealMkgmap {
         let realJar = Paths.defaultRoot().appendingPathComponent("tools/mkgmap/mkgmap.jar")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: realJar.path), "no mkgmap.jar on this machine")
         let jar = Paths.tools.appendingPathComponent("mkgmap/mkgmap.jar")
-        Paths.ensure(jar.deletingLastPathComponent())
+        Folders.ensure(jar.deletingLastPathComponent())
         if !FileManager.default.fileExists(atPath: jar.path) {
             try FileManager.default.copyItem(at: realJar, to: jar)
         }

@@ -4,7 +4,7 @@ import Foundation
 
 /// A TYP source carrying the shapes a real one has: comments above and inside sections, a
 /// semicolon used as a palette key, a transparent slot in a pattern, a two-colour polygon,
-/// a cased line, a bitmap line, a 20×20 icon, labels in two languages and one with no
+/// a cased line, a bitmap line, a 20x20 icon, labels in two languages and one with no
 /// text, and a draw order that accounts for every polygon.
 enum TypFixture {
     /// Section counts in `source`, so a test can assert against them by name.
@@ -154,7 +154,7 @@ enum TypFixture {
         return out
     }()
 
-    /// A 32×32 hatch: four colours, the second and fourth transparent so the ground shows
+    /// A 32x32 hatch: four colours, the second and fourth transparent so the ground shows
     /// through, and the ink on a diagonal.
     private static func pattern32() -> String {
         var out = "\"! c #C0B090\"\n\". c none\"\n\"3 c #807050\"\n\"4 c none\"\n"
@@ -164,7 +164,7 @@ enum TypFixture {
         return out
     }
 
-    /// A 20×20 badge with a 23-colour palette, one key of which is a semicolon.
+    /// A 20x20 badge with a 23-colour palette, one key of which is a semicolon.
     private static func icon20() -> String {
         let keys = Array("abcdefghijklmnopqrstuv;")
         var out = "DayXpm=\"20 20 23 1\"\n"

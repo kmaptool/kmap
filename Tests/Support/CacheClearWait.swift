@@ -10,8 +10,8 @@ enum CacheClearWait {
         file: StaticString = #filePath,
         line: UInt = #line
     ) async throws {
-        Paths.ensure(Paths.locks)
-        var clear = HeldLock(trying: CacheClearing.inUseLock(elevation: elevation))
+        Folders.ensure(Paths.locks)
+        var clear = HeldLock(trying: CacheUseLock.file(elevation: elevation))
         XCTAssertEqual(clear?.isHeld, true, file: file, line: line)
         let isDone = Locked(false)
         let waiting = Task {

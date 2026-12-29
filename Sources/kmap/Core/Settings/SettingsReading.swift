@@ -1,18 +1,29 @@
 import Foundation
 
-/// What is at the place of the settings file.
+/// The result of reading the settings file.
 enum SettingsReading {
     case absent
-    case whole(Settings)
-    /// Something of it does not read: the settings that do, nil where none does, and the content.
-    case damaged(Settings?, Data)
-    /// It may be whole, or behind a link to a disk that is not there now.
+    /// With the content, which may have fields of a newer version.
+    case whole(Settings, Data)
+    /// Some of it does not read: the readable settings with their content, nil where there are none,
+    /// and the whole content.
+    case damaged((settings: Settings, content: Data)?, Data)
+    /// It may be whole, or behind a link to a disk that is absent.
     case unopened(Error)
 
     var settings: Settings? {
         switch self {
-        case .whole(let settings): return settings
-        case .damaged(let settings, _): return settings
+        case .whole(let settings, _): return settings
+        case .damaged(let readable, _): return readable?.settings
+        case .absent, .unopened: return nil
+        }
+    }
+
+    /// Without what does not read.
+    var content: Data? {
+        switch self {
+        case .whole(_, let content): return content
+        case .damaged(let readable, _): return readable?.content
         case .absent, .unopened: return nil
         }
     }

@@ -11,7 +11,7 @@ struct GEDTMFetch: BuildStep {
         let wanted = SourceCells(context: context, relief: relief).left(to: source)
         guard wanted.contains(where: { !source.isDone($0) }) else { return outside(wanted) }
         // To the end: another kmap would clear chunks this one still converts from.
-        try Paths.make(source.chunks.directory)
+        try Folders.make(source.chunks.directory)
         let lock = try await Downloader(log: log).holdingDownload(of: source.chunks.directory)
         defer { withExtendedLifetime(lock) {} }
         let unconverted = wanted.filter { !source.isDone($0) }
@@ -19,7 +19,7 @@ struct GEDTMFetch: BuildStep {
             log.debug("all \(wanted.count) \(source.label) cell(s) already done")
             return outside(wanted)
         }
-        try Paths.make(source.cacheDirectory)
+        try Folders.make(source.cacheDirectory)
         do {
             return try await fetch(unconverted, step) + outside(wanted)
         } catch {
@@ -110,7 +110,7 @@ struct GEDTMFetch: BuildStep {
     ) async throws -> (converted: Int, sea: Int) {
         let converted = Counter()
         let sea = Counter()
-        try await TaskLanes.run(needs.count, atOnce: Machine.workers) { index in
+        try await TaskLanes.run(needs.count, atOnce: Workers.besideIO) { index in
             let cell = needs[index].cell
             let destination = source.cachedTile(cell)
             do {

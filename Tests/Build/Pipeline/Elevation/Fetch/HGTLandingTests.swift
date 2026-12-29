@@ -29,7 +29,7 @@ final class HGTLandingTests: MosaicTestCase {
 
     func testAFolderInThePlaceOfATileStays() throws {
         let inside = folder.appendingPathComponent("N44E034.hgt/mine.txt")
-        Paths.ensure(inside.deletingLastPathComponent())
+        Folders.ensure(inside.deletingLastPathComponent())
         try FileTools.write("mine", to: inside)
         XCTAssertThrowsError(try land(cell(44, 34), try wholeRaster(cell(44, 34), of: 0x43)))
         XCTAssertTrue(FileTools.exists(inside))
@@ -47,7 +47,7 @@ final class HGTLandingTests: MosaicTestCase {
             }
             // Until its tile is made and only the move is left.
             let deadline = Date().addingTimeInterval(30)
-            while FileTools.contents(of: folder, extension: "part").isEmpty, Date() < deadline {
+            while FolderListing.contents(of: folder, extension: "part").isEmpty, Date() < deadline {
                 Thread.sleep(forTimeInterval: 0.005)
             }
             Thread.sleep(forTimeInterval: 0.1)
@@ -58,7 +58,7 @@ final class HGTLandingTests: MosaicTestCase {
         XCTAssertEqual(try Data(contentsOf: file), theirs)
     }
 
-    /// Whichever lands first, and with samples of 1.5 arc-seconds.
+    /// In any order, and with samples of 1.5 arc-seconds.
     func testTheTilesOfTwoBuildsMeet() throws {
         let west = cell(55, 33), east = cell(55, 34)
         for order in [[west, east], [east, west]] {
@@ -74,7 +74,7 @@ final class HGTLandingTests: MosaicTestCase {
             )
             XCTAssertEqual(try HGTFixture.sample(hgt, 3600, 100), 195)
         }
-        XCTAssertEqual(FileTools.contents(of: folder, extension: "part"), [])
+        XCTAssertEqual(FolderListing.contents(of: folder, extension: "part"), [])
     }
 
     // MARK: 3 arc-seconds, in builds of their own
@@ -105,7 +105,7 @@ final class HGTLandingTests: MosaicTestCase {
     }
 
     private func clear() {
-        for tile in FileTools.contents(of: folder, extension: "hgt") { FileTools.removeIfPresent(tile) }
+        for tile in FolderListing.contents(of: folder, extension: "hgt") { FileTools.removeIfPresent(tile) }
     }
 
     func testTheSeaOfANeighbourIsTheEdgeInAnyOrder() throws {
@@ -147,7 +147,6 @@ final class HGTLandingTests: MosaicTestCase {
         XCTAssertEqual(try heights(west, (1200, 1200)) + heights(east, (1200, 0)), [333, 333])
     }
 
-    /// As in 1 build.
     func testAcrossAWideStepTheHeightsAreInLine() throws {
         let west = cell(83, 33), east = cell(83, 34)
         let low = try raster3(west, width: 240, lonStep: 15) { _, _ in 50 }
@@ -208,7 +207,7 @@ final class HGTLandingTests: MosaicTestCase {
                 for groups in [order.map { [$0] }, [Array(order[..<2]), Array(order[2...])]] {
                     let tiles = try landed(groups, rasters)
                     XCTAssertEqual(seamsApart(tiles), 0, "\(north): \(groups)")
-                    // Past its last samples a tile of a build of its own goes by whole metres.
+                    // Past its last samples a tile of a separate build has whole metres.
                     let lines = cells.map(LongitudeSteps.copernicus.linesPastTheSamples).max() ?? 0, side = coarse.side
                     let sampled = (0..<side * side).filter { $0 % side < side - lines }
                     XCTAssertEqual(
@@ -245,7 +244,7 @@ final class HGTLandingTests: MosaicTestCase {
         return tiles
     }
 
-    /// How many common nodes have 2 heights.
+    /// The number of common nodes with 2 heights.
     private func seamsApart(_ tiles: [DegreeCell: [Int]]) -> Int {
         let side = coarse.side, last = side - 1
         var apart = 0

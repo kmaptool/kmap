@@ -1,7 +1,7 @@
 import Foundation
 
-/// A colour a cell can be drawn in: the terminal default, an xterm-256 palette index used
-/// by the theme, or an exact RGB triple used for colours taken from a TYP.
+/// A colour of a cell: the terminal default, an xterm-256 palette index of the theme, or an exact
+/// RGB triple from a TYP.
 struct Color: Equatable {
     enum Kind: Equatable {
         case terminalDefault
@@ -15,25 +15,16 @@ struct Color: Equatable {
     static func xterm(_ i: Int) -> Color { Color(kind: .palette(i)) }
     static func rgb(_ r: UInt8, _ g: UInt8, _ b: UInt8) -> Color { Color(kind: .rgb(r, g, b)) }
 
-    /// Parses `#RRGGBB`, the form colours take in a TYP source. Nil for any other text,
-    /// including the `none` that means transparent.
+    /// Parses `#RRGGBB`. Nil for any other text, also for `none`, which is transparent.
     static func hex(_ text: String) -> Color? {
-        guard let (r, g, b) = channels(of: text) else { return nil }
-        return .rgb(UInt8(r), UInt8(g), UInt8(b))
+        RGB(hex: text).map { .rgb($0.red, $0.green, $0.blue) }
     }
 
-    /// The 3 channels of `#RRGGBB` as integers, or nil for any other text. The alpha
-    /// of `#RRGGBBAA` is not shown.
+    /// The 3 channels of `#RRGGBB`, or nil for any other text. The alpha of `#RRGGBBAA` is dropped.
     static func channels(of hex: String) -> (Int, Int, Int)? {
-        var s = hex.trimmingCharacters(in: .whitespaces)
-        if s.hasPrefix("#") { s.removeFirst() }
-        guard s.count == 6 || s.count == 8, s.allSatisfy({ $0.isASCII && $0.isHexDigit }),
-            let value = Int(s.prefix(6), radix: 16)
-        else { return nil }
-        return ((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF)
+        RGB(hex: hex).map { (Int($0.red), Int($0.green), Int($0.blue)) }
     }
 
-    /// `#RRGGBB` for three channels.
     static func hexText(_ r: Int, _ g: Int, _ b: Int) -> String {
         String(format: "#%02X%02X%02X", r, g, b)
     }
@@ -49,8 +40,8 @@ struct Color: Equatable {
     private static let greyFirst = 8
     private static let greyStep = 10
 
-    /// The nearest xterm-256 entry: the colour cube and the grey ramp are both tried, and
-    /// the closer one wins. -1 for the terminal default.
+    /// The nearest xterm-256 entry, of the colour cube or the grey ramp. -1 for the terminal
+    /// default.
     var paletteApproximation: Int {
         switch kind {
         case .terminalDefault: return -1

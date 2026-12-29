@@ -10,14 +10,13 @@ struct LowSpaceWarning: BuildStep {
         var asked: Set<String> = []
         // Each may be a link to another disk.
         let caches = [Paths.pbfCache, Paths.hgtCache].map(FileTools.resolvingLinks)
-        for folder in ([workDirectory, Paths.root, recipe.destinationDirectory] + caches).map(
+        for folder in ([workDirectory, Paths.root, recipe.outputFolder.url] + caches).map(
             PathResolution.nearestPresent
         ) {
-            if let volume = FileTools.volume(of: folder), !asked.insert(volume).inserted { continue }
-            guard let free = FileTools.freeSpaceBytes(at: folder), free < Self.lowSpace else { continue }
-            log.warn(
-                "only \(Fmt.bytes(free)) free on the volume holding \(Paths.display(folder)) — large regions may not fit"
-            )
+            if let volume = Volume.id(of: folder), !asked.insert(volume).inserted { continue }
+            guard let free = Volume.freeSpace(at: folder), free < Self.lowSpace else { continue }
+            let shown = PathText.display(folder)
+            log.warn("only \(Fmt.bytes(free)) free on the volume holding \(shown) — large regions may not fit")
         }
     }
 }

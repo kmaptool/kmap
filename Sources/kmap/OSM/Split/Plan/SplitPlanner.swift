@@ -108,7 +108,7 @@ final class SplitPlanner {
         clock.took("spread the tiles onto the nodes")
 
         plan.relationTiles = placeRelations(wayTiles: plan.wayTiles)
-        // Every copy is written where the 1 that counts is.
+        // All copies go where the valid one is.
         for (id, tile) in swept.repeated where plan.wayTiles[id] == nil {
             plan.wayTiles[id] = swept.sets.intern([tile])
         }
@@ -144,11 +144,11 @@ final class SplitPlanner {
         return IDSort.unique(of: ways.compactMap { refs[$0] } + crossing)
     }
 
-    /// - Returns: by way, the tiles that it crosses without a node there.
+    /// - Returns: by way, the tiles that it crosses without a node in them.
     private func claimCrossed(for wayTiles: inout [Int64: Int32]) -> [Int64: Set<UInt16>] {
         let spans = Array(swept.spans)
         let sets = spans.map { wayTiles[$0.key] ?? TileSets.empty }
-        let found = Lanes.map(spans.count, lanes: Machine.workers) { at in
+        let found = Lanes.map(spans.count, lanes: Workers.besideIO) { at in
             crossed.tiles(of: spans[at].value, in: sets[at], refs: refs[spans[at].key] ?? [], coords: coords)
         }
         var crossing: [Int64: Set<UInt16>] = [:]

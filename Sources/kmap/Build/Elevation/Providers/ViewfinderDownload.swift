@@ -37,24 +37,24 @@ struct ViewfinderDownload {
         self.log = log
     }
 
-    /// Tries each archive that should have the cell. The other tiles of an archive are kept too,
-    /// and the index is corrected to what the archive had.
+    /// Tries each archive that should have the cell. The other tiles are kept too, and the index is
+    /// corrected.
     /// - Parameter begins: called before each download.
     mutating func fetch(_ cell: DegreeCell, begins: () -> Void) async throws {
         if source.has(cell) { return }
         let archives = index.archives(of: cell)
         guard !archives.isEmpty else { throw ViewfinderTrouble.notCovered(cell) }
         guard let unpacker = Archive.current else { throw ViewfinderTrouble.noUnpacker(Archive.missingNote()) }
-        try Paths.make(source.cacheDirectory)
+        try Folders.make(source.cacheDirectory)
         SweptOnce.sweep(source.cacheDirectory) {
-            ViewfinderStaging.removeAbandoned(among: (try? FileTools.entries(of: $0)) ?? [], in: $0)
+            ViewfinderStaging.removeAbandoned(among: (try? FolderListing.entries(of: $0)) ?? [], in: $0)
         }
         for archive in archives where serverFailure == nil && !had.contains(archive) && troubles[archive] == nil {
             do {
                 try await take(archive, for: cell, unpacker, begins: begins)
             } catch {
                 if error.isStop || Task.isCancelled { throw CancellationError() }
-                if FileTools.isOutOfSpace(error) { throw error }
+                if OutOfSpace.isCause(of: error) { throw error }
                 log("\(archive.lastPathComponent): \(ErrorWords.of(error))")
                 if serverFailure == nil { troubles[archive] = error }
             }

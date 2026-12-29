@@ -84,7 +84,7 @@ final class TileCompileTests: XCTestCase {
         XCTAssertTrue(build.log.snapshot().contains { $0.text == words })
     }
 
-    /// The fetch had no coastline data: N00E000 of the map may be sea, and mkgmap has that data.
+    /// The fetch had no coastline data: N00E000 may be sea, and mkgmap has that data.
     func testLandOfTheMapWithNoElevationIsNamed() async throws {
         for (said, told) in [("N00E000", 1), ("N45E006", 0)] {
             let build = try await compile("echo 'HGTReader: \(said) not found'", unsure: [DegreeCell(lat: 0, lon: 0)])
@@ -142,7 +142,7 @@ final class TileCompileTests: XCTestCase {
             $0.familyID = 6300
             $0.heapGB = 3
         }
-        Paths.ensure(build.recipe.workDirectory)
+        Folders.ensure(build.recipe.workDirectory)
         let tiles = TileSet(
             tiles: ["63000001", "63000002"].map {
                 MapTile(

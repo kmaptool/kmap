@@ -8,14 +8,14 @@ final class WorkFolder: BuildStep {
 
     var isMade: Bool { made.withLock { $0 } }
 
-    /// An earlier folder of this map goes: every stage remakes its files. So do other maps' after
-    /// 3 days. Outside kmap's root only its own work goes, as a user's folder may have the name.
+    /// The earlier folder of this map goes, and other maps' after 3 days. Outside kmap's root only
+    /// its own work goes, as a user's folder may have the name.
     func prepare() throws {
         let ownRoot = KmapsWork.isOwnRoot(recipe.workRoot)
         var freed: Int64 = 0
         if FileTools.exists(workDirectory) {
             guard ownRoot || KmapsWork.isKmaps(workDirectory) else {
-                throw BuildError.workFolderNotKmaps(Paths.display(workDirectory))
+                throw BuildError.workFolderNotKmaps(PathText.display(workDirectory))
             }
             freed += WorkRemoval.remove(workDirectory)
         }
@@ -24,11 +24,11 @@ final class WorkFolder: BuildStep {
         if !settings.settings.keepWorkFiles {
             freed += WorkSweep(root: recipe.workRoot, keeping: workDirectory).run()
         }
-        Paths.ensure(workDirectory)
+        Folders.ensure(workDirectory)
         do {
             try FileTools.write("", to: workDirectory.appendingPathComponent(KmapsWork.marker))
         } catch {
-            throw BuildError.workFolderUnwritable(Paths.display(workDirectory))
+            throw BuildError.workFolderUnwritable(PathText.display(workDirectory))
         }
         made.withLock { $0 = true }
         if freed > 0 { log.append("cleared \(Fmt.bytes(freed)) of work files left by earlier builds") }
@@ -37,7 +37,7 @@ final class WorkFolder: BuildStep {
     func cleanUp() {
         guard !settings.settings.keepWorkFiles else {
             keep()
-            log.append("work files kept in \(Paths.display(workDirectory))")
+            log.append("work files kept in \(PathText.display(workDirectory))")
             return
         }
         let freed = WorkRemoval.remove(workDirectory)
@@ -47,7 +47,7 @@ final class WorkFolder: BuildStep {
     func leave() {
         guard !settings.settings.keepWorkFiles else { return keep() }
         log.append(
-            "the work files stay in \(Paths.display(workDirectory)) (\(Fmt.bytes(FileTools.treeSize(of: workDirectory))))"
+            "the work files stay in \(PathText.display(workDirectory)) (\(Fmt.bytes(Folders.size(of: workDirectory))))"
                 + " until a later build clears them"
         )
     }
@@ -63,7 +63,7 @@ final class WorkFolder: BuildStep {
         guard recipe.slug != recipe.areaSlug, FileTools.exists(unmarked), KmapsWork.isKmaps(unmarked),
             !FileTools.exists(unmarked.appendingPathComponent(KmapsWork.keptMarker))
         else { return 0 }
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let held = HeldLock(trying: FolderLock.url(FolderLock.workPrefix, for: unmarked))
         defer { withExtendedLifetime(held) {} }
         guard held?.isHeld == true else { return 0 }

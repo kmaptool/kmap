@@ -5,11 +5,13 @@ enum DEMDirectories {
     static func ranked(chosen: [String]) -> [URL] {
         // A fetch may be unpacking, its tiles cut short.
         let directories = Set(
-            FileTools.filesThroughLinks(under: Paths.hgtCache, extension: "hgt").map { $0.deletingLastPathComponent() }
-                .filter { !$0.pathComponents.contains(where: ViewfinderStaging.isUnpackFolder) }
+            FolderListing.filesThroughLinks(under: Paths.hgtCache, extension: "hgt").map {
+                $0.deletingLastPathComponent()
+            }
+            .filter { !$0.pathComponents.contains(where: ViewfinderStaging.isUnpackFolder) }
         )
-        // The cache may have sources not chosen for this map. The chosen ones go first, or the DEM
-        // would disagree with the contours.
+        // The cache may have sources not chosen for this map. The chosen ones go first, as for the
+        // contours.
         let unread = uncredited(chosen: chosen).union(DEMSources.unfilledFolders.map { $0.lowercased() })
         let first = DEMSources.all.first { $0.sourceID == chosen.first }, grid = first?.grid ?? .oneArcSecond
         func rank(_ url: URL) -> Int {

@@ -18,6 +18,22 @@ final class BuildLocksTests: XCTestCase {
         second.release()
     }
 
+    /// Another kmap checks whether the folder is in use.
+    func testALookAtALockDoesNotRefuseABuild() async throws {
+        let work = try scratchFolder(), output = try scratchFolder(), build = context(work, output)
+        Folders.ensure(Paths.locks)
+        for (prefix, folder) in [
+            (FolderLock.workPrefix, BuildLocks(build).workDirectory),
+            (FolderLock.outputPrefix, build.recipe.outputFolder.url)
+        ] {
+            let look = Locked(HeldLock(trying: FolderLock.url(prefix, for: folder), shared: true))
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.03) { look.withLock { $0 = nil } }
+            let locks = BuildLocks(build)
+            try await locks.take()
+            locks.release()
+        }
+    }
+
     func testBuildsWithWorkOfTheirOwnMayNotShareTheOutput() async throws {
         let output = try scratchFolder()
         let first = BuildLocks(context(try scratchFolder(), output))
@@ -35,7 +51,7 @@ final class BuildLocksTests: XCTestCase {
     func testACacheIsNotClearedUnderABuild() async throws {
         let locks = BuildLocks(context(try scratchFolder(), try scratchFolder()))
         try await locks.take()
-        let file = CacheClearing.inUseLock(elevation: true)
+        let file = CacheUseLock.file(elevation: true)
         XCTAssertNil(HeldLock(trying: file))
         locks.release()
         XCTAssertNotNil(HeldLock(trying: file))
@@ -44,13 +60,13 @@ final class BuildLocksTests: XCTestCase {
     func testTheExtractsAreNotClearedUnderABuildEither() async throws {
         let locks = BuildLocks(context(try scratchFolder(), try scratchFolder()))
         try await locks.take()
-        XCTAssertNil(HeldLock(trying: CacheClearing.inUseLock(elevation: false)))
+        XCTAssertNil(HeldLock(trying: CacheUseLock.file(elevation: false)))
         XCTAssertNil(HeldLock(trying: ToolSwap.inUseLock))
         locks.release()
     }
 
     func testLocksOfPastDaysAreSwept() async throws {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let old = Paths.locks.appendingPathComponent("output-long-gone.lock")
         try FileTools.write(Data(), to: old)
         try FileDates.setModified(old, to: Date().addingTimeInterval(-5 * 86_400))

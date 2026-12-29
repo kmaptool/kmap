@@ -3,7 +3,7 @@ import XCTest
 @testable import kmap
 
 final class BurnPeaksCommandTests: XCTestCase {
-    /// It writes a copy: over the source the measured heights would be lost.
+    /// The command writes a copy: over the source the measured heights would be lost.
     func testTheTilesAreNotWrittenOverThemselves() throws {
         let folder = try scratchFolder().path
         for out in [folder, folder + "/", folder + "/../" + URL(fileURLWithPath: folder).lastPathComponent] {
@@ -52,7 +52,7 @@ final class BurnPeaksCommandTests: XCTestCase {
 
     func testATileThatDoesNotReadIsAFailure() throws {
         let folder = try scratchFolder(), tiles = folder.appendingPathComponent("hgt")
-        Paths.ensure(tiles)
+        Folders.ensure(tiles)
         try Data(count: 7).write(to: tiles.appendingPathComponent("N44E033.hgt"))
         let pbf = folder.appendingPathComponent("a.pbf"), writer = try PBFWriter(to: pbf)
         writer.header()

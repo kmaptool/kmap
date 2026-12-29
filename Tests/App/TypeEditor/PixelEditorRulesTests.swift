@@ -2,9 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// The pixel editor saves only what mkgmap compiles, and what it saves draws as it was
-/// shown: a pattern's 4 colours, a clear that is never a pair's only colour, a night
-/// that follows the day.
+/// The pixel editor saves only what mkgmap compiles, and the result looks as shown: 4 colours of a
+/// pattern, a clear that is never the only colour of a pair, a night that follows the day.
 @MainActor
 final class PixelEditorRulesTests: XCTestCase {
     private var ctx: AppContext!
@@ -72,7 +71,7 @@ final class PixelEditorRulesTests: XCTestCase {
         try MainActor.assumeIsolated {
             ctx = AppContext()
             let url = try TypLibrary.adopt(source: Self.source, named: "zz-pixel-rules-\(UUID().uuidString.prefix(8))")
-            addTeardownBlock { try? TypLibrary.delete(url) }
+            addTeardownBlock { try? TypEntry.delete(url) }
             style = try XCTUnwrap(StyleCatalog.libraryStyle(at: url))
         }
     }
@@ -96,7 +95,7 @@ final class PixelEditorRulesTests: XCTestCase {
         StyleDocument.load(style).source?.section(kind, code)
     }
 
-    /// A pattern's colours are fixed at 4: a 5th stops mkgmap.
+    /// A pattern has exactly 4 colours: a 5th stops mkgmap.
     func testAPatternTakesNoColourMore() async throws {
         let screen = try editor(.polygon, 0x16)
         screen.addColour("#123456")
@@ -104,7 +103,7 @@ final class PixelEditorRulesTests: XCTestCase {
         XCTAssertEqual(screen.shown.palette.count, 4)
     }
 
-    /// Both halves of a pair clear, or a single colour clear, stops mkgmap.
+    /// A pair with both colours clear, or a single clear colour, stops mkgmap.
     func testAClearMkgmapRefusesIsRefused() async throws {
         let screen = try editor(.polygon, 0x16)
         XCTAssertNil(screen.shown.palette[1].colour, "the day background is clear")
@@ -113,20 +112,20 @@ final class PixelEditorRulesTests: XCTestCase {
         XCTAssertNotNil(screen.shown.palette[0].colour)
     }
 
-    /// A line or polygon is 1 bit a pixel: the night pair is not a paint.
+    /// A line or polygon is 1 bit a pixel, so the night pair is not a paint.
     func testThePatternsNightPairIsNotAPaint() async throws {
         let screen = try editor(.polygon, 0x16)
         XCTAssertFalse(screen.paint(x: 0, y: 0, with: 2))
         XCTAssertTrue(screen.paint(x: 0, y: 0, with: 1))
     }
 
-    /// A pattern started from a cased line keeps its night fill, not its border.
+    /// A pattern made from a cased line keeps its night fill, not its border.
     func testACasedLinesPatternKeepsItsNightFill() async throws {
         let screen = try editor(.line, 0x02)
         XCTAssertEqual(screen.shown.palette.map(\.colour), ["#FFFFFF", nil, "#888888", nil])
     }
 
-    /// The day palette is the night's: a colour is added by day.
+    /// The day palette is that of the night too, so a colour is added by day.
     func testAColourIsAddedByDayOnly() async throws {
         let screen = try editor(.point, 0x2f00)
         screen.toggleNight()
@@ -136,7 +135,7 @@ final class PixelEditorRulesTests: XCTestCase {
         XCTAssertLessThan(screen.selected, screen.shown.palette.count)
     }
 
-    /// Grown, a point's new ground is clear at night too, on screen and once saved.
+    /// The new ground of a larger point is clear at night too, on screen and once saved.
     func testAGrownPointsNewGroundIsClearByNight() async throws {
         let screen = try editor(.point, 0x2f00)
         screen.toggleNight()
@@ -150,7 +149,7 @@ final class PixelEditorRulesTests: XCTestCase {
         XCTAssertNil(day.palette[PixelEditorScreen.indices(of: day)[2][2]].colour)
     }
 
-    /// A pattern taller than the terminal still shows its prompt and its palette.
+    /// A pattern taller than the terminal leaves room for the prompt and the palette.
     func testThePromptAndPaletteShowOnAnOrdinaryTerminal() async throws {
         let screen = try editor(.polygon, 0x16)
         _ = screen.handle(.char("c"), ctx: ctx)
@@ -159,7 +158,7 @@ final class PixelEditorRulesTests: XCTestCase {
         XCTAssertTrue(drawn.contains("#00AA00"), "the palette beside the canvas")
     }
 
-    /// Enter is a paint key: on the leave question it leaves nothing.
+    /// Enter paints, so on the leave question it does nothing.
     func testEnterDoesNotThrowUnsavedWorkAway() async throws {
         let screen = try editor(.polygon, 0x16)
         screen.paint(x: 0, y: 0, with: 1)
@@ -168,7 +167,7 @@ final class PixelEditorRulesTests: XCTestCase {
         if case .pop = screen.handle(.char("y"), ctx: ctx) {} else { XCTFail("y leaves") }
     }
 
-    /// A night drawn apart keeps its own size and key width when painted and saved.
+    /// A separate night drawing keeps its own size and key width.
     func testANightDrawnApartKeepsItsShape() async throws {
         let screen = try editor(.point, 0x2f01)
         screen.toggleNight()
@@ -179,5 +178,25 @@ final class PixelEditorRulesTests: XCTestCase {
         let night = try XCTUnwrap(saved(.point, 0x2f01)?.nightXpm)
         XCTAssertEqual([night.width, night.height, night.charsPerPixel], [3, 3, 2])
         XCTAssertEqual(night.rows, ["aabbaa", "bbaabb", "aabbbb"])
+    }
+
+    func testADamagedSizeIsNotOpened() async throws {
+        let url = try XCTUnwrap(style.typURL)
+        let text = try String(contentsOf: url, encoding: .utf8)
+        for size in ["2 -2", "300000000 1"] {
+            try FileTools.write(text.replacingOccurrences(of: "DayXpm=\"2 2", with: "DayXpm=\"" + size), to: url)
+            XCTAssertNil(PixelEditorScreen(style: style, kind: .point, code: 0x2f01, onSaved: {}))
+        }
+    }
+
+    func testASaveKeepsWhatAnotherProgramHasWritten() async throws {
+        let url = try XCTUnwrap(style.typURL)
+        let screen = try editor(.polygon, 0x16)
+        let text = try String(contentsOf: url, encoding: .utf8)
+        try FileTools.write("; from outside\n" + text, to: url)
+        screen.save()
+        XCTAssertFalse(screen.messageIsError)
+        XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("; from outside\n"))
+        XCTAssertNotNil(saved(.polygon, 0x16)?.picture)
     }
 }

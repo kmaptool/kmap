@@ -17,7 +17,7 @@ final class ProfileNamesTests: XCTestCase {
         let names = ProfileNames(store: store)
         XCTAssertNil(names.refusal(ofNew: "Bike"))
         for name in ["", "--bike", "watch"] { XCTAssertNotNil(names.refusal(ofNew: name), name) }
-        XCTAssertNil(names.refusal(ofNew: "watch", for: store.profile(named: "Watch")), "its own name")
-        XCTAssertNotNil(names.refusal(ofNew: "watch", for: store.profile(named: "Handheld")))
+        XCTAssertNil(names.refusal(ofNew: "watch", for: ProfileStore(store).profile(named: "Watch")), "its own name")
+        XCTAssertNotNil(names.refusal(ofNew: "watch", for: ProfileStore(store).profile(named: "Handheld")))
     }
 }

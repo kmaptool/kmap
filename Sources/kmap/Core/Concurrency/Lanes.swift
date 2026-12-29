@@ -1,22 +1,9 @@
 import Foundation
 
-/// Work spread across the cores, the results in order.
+/// Parallel work on every core, with the results in order.
 enum Lanes {
     static func map<T>(_ count: Int, lanes: Int = Machine.cores, _ item: @Sendable (Int) -> T) -> [T] {
-        guard count > 0 else { return [] }
-        let span = (count + max(1, min(lanes, count)) - 1) / max(1, min(lanes, count))
-        // With the count not a multiple of the span, the last lanes asked for would start past the
-        // end.
-        let lanes = (count + span - 1) / span
-        return [T](unsafeUninitializedCapacity: count) { buffer, initialized in
-            nonisolated(unsafe) let out = buffer
-            DispatchQueue.concurrentPerform(iterations: lanes) { lane in
-                for at in (lane * span)..<min(count, (lane + 1) * span) {
-                    (out.baseAddress! + at).initialize(to: item(at))
-                }
-            }
-            initialized = count
-        }
+        map(count, lanes: lanes, scratch: { () }, { _, at in item(at) })
     }
 
     /// `scratch` is made once per lane.
@@ -27,7 +14,9 @@ enum Lanes {
         _ item: @Sendable (inout Scratch, Int) -> T
     ) -> [T] {
         guard count > 0 else { return [] }
-        let span = (count + max(1, min(lanes, count)) - 1) / max(1, min(lanes, count))
+        let asked = max(1, min(lanes, count))
+        let span = (count + asked - 1) / asked
+        // Fewer than requested where the last ones would start past the end.
         let lanes = (count + span - 1) / span
         return [T](unsafeUninitializedCapacity: count) { buffer, initialized in
             nonisolated(unsafe) let out = buffer
@@ -46,7 +35,7 @@ enum Lanes {
         guard count > 0 else { return }
         withoutActuallyEscaping(body) { body in
             failures.withUnsafeMutableBufferPointer { errors in
-                // `body` is to share nothing between 2 indices.
+                // `body` must share nothing between 2 indices.
                 nonisolated(unsafe) let errors = errors
                 nonisolated(unsafe) let body = body
                 DispatchQueue.concurrentPerform(iterations: count) { i in

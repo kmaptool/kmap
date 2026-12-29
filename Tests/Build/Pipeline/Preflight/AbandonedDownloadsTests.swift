@@ -5,7 +5,7 @@ import XCTest
 final class AbandonedDownloadsTests: XCTestCase {
     func testOldPartsOfDownloadsGoAndFreshOnesStay() throws {
         let build = PipelineFixture.context()
-        Paths.ensure(Paths.pbfCache)
+        Folders.ensure(Paths.pbfCache)
         let old = Paths.pbfCache.appendingPathComponent("old-region.osm.pbf.new.part1")
         let fresh = Paths.pbfCache.appendingPathComponent("new-region.osm.pbf.new.part1")
         try FileTools.write(Data("old".utf8), to: old)
@@ -36,7 +36,7 @@ final class AbandonedDownloadsTests: XCTestCase {
         let parts = (own + theirs).map { PartFiles(destination: $0).part(1) }
         addTeardownBlock { for part in parts { FileTools.removeIfPresent(part) } }
         for part in parts {
-            Paths.ensure(part.deletingLastPathComponent())
+            Folders.ensure(part.deletingLastPathComponent())
             try FileTools.write("x", to: part)
             try FileDates.setModified(part, to: Date().addingTimeInterval(-30 * .day))
         }
@@ -52,7 +52,7 @@ final class AbandonedDownloadsTests: XCTestCase {
         }
         let archive = ViewfinderStaging.archive(in: Paths.hgtCache.appendingPathComponent("VIEW1"))
         for file in files + [archive] {
-            Paths.ensure(file.deletingLastPathComponent())
+            Folders.ensure(file.deletingLastPathComponent())
             try FileTools.write("x", to: file)
             try FileDates.setModified(file, to: Date().addingTimeInterval(-.day))
         }
@@ -67,10 +67,10 @@ final class AbandonedDownloadsTests: XCTestCase {
         let files = [
             ExtractLanding.file(for: extract), DataPackFetch.staging(for: DataPack.bounds.target),
             CopernicusDEM.glo30.downloadedTif(cell).deletingPathExtension().appendingPathExtension(
-                CacheClearing.assembling
+                CacheNames.assembling
             )
         ]
-        Paths.ensure(Paths.pbfCache)
+        Folders.ensure(Paths.pbfCache)
         CacheStamp(size: 1, lastModified: nil, md5: nil).write(besides: extract)
         try FileTools.write("x", to: extract)
         try FileDates.setModified(extract, to: Date().addingTimeInterval(-300 * .day))
@@ -79,7 +79,7 @@ final class AbandonedDownloadsTests: XCTestCase {
         }
         for (age, isLeft) in [(TimeInterval.day, true), (30 * .day, false)] {
             for file in files {
-                try Paths.make(file.deletingLastPathComponent())
+                try Folders.make(file.deletingLastPathComponent())
                 try FileTools.write("x", to: file)
                 try FileDates.setModified(file, to: Date().addingTimeInterval(-age))
             }
@@ -107,7 +107,7 @@ final class AbandonedDownloadsTests: XCTestCase {
             try FileTools.write("x", to: file)
             try FileDates.setModified(file, to: Date().addingTimeInterval(-30 * .day))
         }
-        Paths.ensure(Paths.tools)
+        Folders.ensure(Paths.tools)
         try FileManager.default.createSymbolicLink(at: DataPack.sea.file, withDestinationURL: pack)
         addTeardownBlock { FileTools.removeIfPresent(DataPack.sea.file) }
 
@@ -122,7 +122,7 @@ final class AbandonedDownloadsTests: XCTestCase {
 
     func testWhatAKilledInstallLeftGoesToo() throws {
         let left = StagingSweep.folder(StagingSweep.java)
-        Paths.ensure(left)
+        Folders.ensure(left)
         addTeardownBlock { FileTools.removeIfPresent(left) }
         AbandonedDownloads(context: PipelineFixture.context()).sweep()
         XCTAssertFalse(FileTools.exists(left))

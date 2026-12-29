@@ -10,7 +10,7 @@ struct TypSource {
 
     let sections: [TypSection]
 
-    /// A polygon that is not here is never drawn.
+    /// A polygon missing here is never drawn.
     let drawOrder: [(code: Int, level: Int)]
 
     /// By kind, from a comment the compiler ignores: `; kmap:unstyled lines 0x01 0x02`.
@@ -18,10 +18,17 @@ struct TypSource {
 
     var text: String { lines.joined(separator: "\n") }
 
-    /// Never drawn.
     var polygonsMissingFromDrawOrder: [Int] {
         let ordered = Set(drawOrder.map(\.code))
         return codes(.polygon).subtracting(ordered).sorted()
+    }
+
+    static func read(_ url: URL) -> TypSource? { TypText.read(url).map { parse($0.text) } }
+
+    /// Line by line, as mkgmap reads it.
+    static func parse(_ text: String) -> TypSource {
+        var parser = TypSourceParser(text)
+        return parser.parse()
     }
 
     func sections(_ kind: MapElementKind) -> [TypSection] {

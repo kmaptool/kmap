@@ -4,19 +4,19 @@ struct CachedExtracts {
     let index: RegionIndex?
 
     /// Through a link: macOS does not list a folder by the path of its link.
-    static var files: [URL] { FileTools.contents(of: FileTools.resolvingLinks(Paths.pbfCache), extension: "pbf") }
+    static var files: [URL] { FolderListing.contents(of: FileTools.resolvingLinks(Paths.pbfCache), extension: "pbf") }
 
     static func destination(for region: Region) -> URL {
-        Paths.pbfCache.appendingPathComponent("\(FileTools.slugify(region.id)).osm.pbf")
+        Paths.pbfCache.appendingPathComponent("\(Slug.of(region.id)).osm.pbf")
     }
 
-    /// A damaged file is as good as none.
+    /// False for a damaged file.
     static func holds(_ region: Region) -> Bool {
         PBFReader(url: destination(for: region)).opensAsAnExtract()
     }
 
-    /// The ground is the outline of the region where the index has it, else the box of the header.
-    /// A file with neither is skipped.
+    /// By the outline of the region in the index, else by the box of the header. A file with
+    /// neither is skipped.
     func grounds() -> [(file: URL, ground: Region, known: Bool)] {
         var regions: [String: Region] = [:]
         for region in index?.regions.values.filter({ $0.pbfURL != nil }) ?? [] {

@@ -15,7 +15,7 @@ struct RecoverCommand: CLICommand {
         }
         let request = RecoverRequest(
             path: path,
-            extracts: flags.values("extract").map { Paths.expand($0) },
+            extracts: flags.values("extract").map { PathText.expand($0) },
             downloadsMore: flags.has("more"),
             out: flags.value("out"),
             sheet: flags.value("sheet")

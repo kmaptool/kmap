@@ -1,7 +1,6 @@
 import Foundation
 
-/// A Garmin Custom POI file of every object with an OSM description, which the map has no field
-/// for.
+/// OSM descriptions as Garmin Custom POIs, as the map has no field for them.
 struct CustomPOIs: BuildStep {
     let context: BuildContext
 
@@ -19,7 +18,7 @@ struct CustomPOIs: BuildStep {
         log.step("writing custom POIs with descriptions")
         var gpi = MakeGPI(sources: extracts, destination: destination)
         gpi.codePage = recipe.codePage
-        gpi.category = recipe.seriesName
+        gpi.category = recipe.names.title
         gpi.language = recipe.speaksRussian ? "ru" : "en"
         gpi.nameOrder = recipe.nameOrder
         gpi.hidden = HiddenTags(recipe.hidden.flatMap { HideableFeatures.feature(id: $0)?.tags ?? [] })
@@ -32,7 +31,7 @@ struct CustomPOIs: BuildStep {
                     + " \(report.fromAreas) from areas, \(report.uninformative) dropped"
                     + " as uninformative"
             )
-            log.ok("→ \(Paths.display(destination))  \(Fmt.bytes(FileTools.size(of: destination)))")
+            log.ok("→ \(PathText.display(destination))  \(Fmt.bytes(FileTools.size(of: destination)))")
         } catch is CancellationError {
             log.warn("custom POIs left out: the build was stopped once its maps were in place")
         } catch {

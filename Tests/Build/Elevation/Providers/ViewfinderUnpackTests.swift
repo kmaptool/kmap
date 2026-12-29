@@ -9,8 +9,8 @@ final class ViewfinderUnpackTests: ReliefTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         unpacked = try scratchFolder().appendingPathComponent("L37")
-        Paths.ensure(unpacked)
-        Paths.ensure(source.cacheDirectory)
+        Folders.ensure(unpacked)
+        Folders.ensure(source.cacheDirectory)
     }
 
     private func write(_ byte: UInt8, _ name: String, size: Int? = nil) throws {
@@ -46,11 +46,11 @@ final class ViewfinderUnpackTests: ReliefTestCase {
         let (names, refused) = try land()
         XCTAssertEqual(names, ["N44E034", "N44E035"], "the archive has a file for both")
         XCTAssertEqual(refused, 4)
-        XCTAssertEqual(FileTools.contents(of: source.cacheDirectory).map(\.lastPathComponent), ["N44E035.hgt"])
+        XCTAssertEqual(FolderListing.contents(of: source.cacheDirectory).map(\.lastPathComponent), ["N44E035.hgt"])
         XCTAssertTrue(source.has(cell(44, 35)), "in place of the one cut short")
     }
 
-    /// Counted as unpacked, its cell would be taken for open sea.
+    /// Counted as unpacked, its cell would be open sea.
     func testATileThatDoesNotMoveIsAnErrorAfterTheOthers() throws {
         for name in ["N44E033.hgt", "N44E034.hgt", "N44E035.hgt"] { try write(9, name) }
         let taken = source.cachedTile(cell(44, 34)), kept = taken.appendingPathComponent("kept")
@@ -64,7 +64,7 @@ final class ViewfinderUnpackTests: ReliefTestCase {
     }
 
     #if !os(Windows)
-    /// The next source would find it full too.
+    /// The disk is full for the next source too.
     func testAFullDiskIsNoFailureOfTheArchive() async throws {
         let unzip = try scratchFolder().appendingPathComponent("unzip")
         for (code, isFull) in [(50, true), (9, false)] {
@@ -80,18 +80,18 @@ final class ViewfinderUnpackTests: ReliefTestCase {
                 XCTAssertEqual(unpacked.stopCode, Int32(code))
                 XCTAssertFalse(isFull)
             } catch {
-                XCTAssertTrue(isFull && FileTools.isOutOfSpace(error), "\(error)")
+                XCTAssertTrue(isFull && OutOfSpace.isCause(of: error), "\(error)")
             }
         }
     }
     #endif
 
-    /// Of 2 archives with the same tiles, unpacked at once.
+    /// 2 archives with the same tiles, unpacked at once.
     func testATileLandedMeanwhileIsNoTrouble() throws {
         let source = source, names = (0..<6).map { "N4\($0)E033.hgt" }
         let folders = try (0..<2).map { _ -> URL in
             let folder = try scratchFolder().appendingPathComponent("L37")
-            Paths.ensure(folder)
+            Folders.ensure(folder)
             for name in names {
                 try FileTools.write(Data(count: source.grid.bytes), to: folder.appendingPathComponent(name))
             }

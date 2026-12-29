@@ -8,7 +8,9 @@ struct LeftOutAlternatives {
         var sheet = SheetEntries(sheet)
         for kind in ElementKind.allCases {
             for line in rules.allLines(forKind: DefaultRuleBook.file(for: kind)) {
-                guard let span = line.leadingGroup()?.span ?? line.wildcardHead(), let number = line.number
+                guard
+                    let span = RuleNarrowing.leadingGroup(of: line.text)?.span
+                        ?? RuleNarrowing.wildcardHead(of: line.text), let number = line.number
                 else { continue }
                 let pairs = undrawn.leftOut(of: line, kind), left = pairs.compactMap(RuleCondition.quoted)
                 guard !left.isEmpty, !undrawn.contains(line, kind) else { continue }

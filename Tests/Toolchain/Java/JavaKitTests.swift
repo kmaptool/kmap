@@ -2,8 +2,8 @@ import XCTest
 
 @testable import kmap
 
-#if !os(Windows)
 final class JavaKitTests: XCTestCase {
+    #if !os(Windows)
     private var root = URL(fileURLWithPath: "/tmp")
 
     override func setUpWithError() throws {
@@ -77,5 +77,29 @@ final class JavaKitTests: XCTestCase {
         let bin = try tools(["java", "javac"], in: "javapath")
         XCTAssertFalse(JavaKit(java: bin.appendingPathComponent("java").path).isWhole)
     }
+    #endif
+
+    func testJavacIsFoundBesideJavaAndNotOnThePath() {
+        // Classes of 1 JDK packed by another are not loaded.
+        XCTAssertEqual(
+            JavaKit.companion(
+                "javac",
+                of: "/usr/lib/jvm/jdk-21/bin/java",
+                on: .linux
+            ),
+            "/usr/lib/jvm/jdk-21/bin/javac"
+        )
+    }
+
+    func testOnWindowsItIsJavacExeAndSayingOtherwiseLosesTheJdk() {
+        let javac = JavaKit.companion(
+            "javac",
+            of: #"C:\Program Files\Microsoft\jdk-21\bin\java.exe"#,
+            on: .windows
+        )
+        XCTAssertTrue(javac.hasSuffix("javac.exe"), javac)
+        XCTAssertTrue(javac.contains("jdk-21"), javac)
+        let jar = JavaKit.companion("jar", of: #"C:\jdk\bin\java.exe"#, on: .windows)
+        XCTAssertTrue(jar.hasSuffix("jar.exe"), jar)
+    }
 }
-#endif

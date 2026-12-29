@@ -55,7 +55,7 @@ final class TagComparisonTests: XCTestCase {
     func testAPictureThereAndNothingHereIsMissing() {
         let painted = compare(theirs: ["L18": 8], ours: [:], theirTyp: fill("line", 0x18, "0000ff"), ourTyp: "")
         XCTAssertEqual(painted.missing, 1)
-        // The receiver draws it on their map, so left out here it is missing.
+        // The receiver draws it on their map, so its absence here is reported.
         XCTAssertEqual(compare(theirs: ["L18": 8], ours: [:], theirTyp: "", ourTyp: "").missing, 1)
         // 1 of their codes is clear, the other is drawn by the receiver.
         let mixed = compare(theirs: ["L18": 5, "L26": 4], ours: [:], theirTyp: clearLine(0x26), ourTyp: "")
@@ -111,7 +111,7 @@ final class TagComparisonTests: XCTestCase {
     }
 
     private func clearLine(_ code: Int) -> String {
-        TypAugment.nothing(.line, code).joined(separator: "\n") + "\n"
+        EmptySection.lines(.line, code).joined(separator: "\n") + "\n"
     }
 
     private func clearArea(_ code: Int) -> String {

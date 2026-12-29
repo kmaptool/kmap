@@ -3,7 +3,7 @@ import Foundation
 struct CoverageAnswer {
     private static let mostHolesShown = 40
 
-    let report: MapCoverage.Report
+    let report: CoverageReport
     let map: URL
     let step: Double
 
@@ -20,10 +20,10 @@ struct CoverageAnswer {
                 String(
                     format: "%@  %9.4f %9.4f  ->  %9.4f %9.4f",
                     tile.name,
-                    tile.minLat,
-                    tile.minLon,
-                    tile.maxLat,
-                    tile.maxLon
+                    tile.box.minLat,
+                    tile.box.minLon,
+                    tile.box.maxLat,
+                    tile.box.maxLon
                 )
             )
         }
@@ -33,10 +33,10 @@ struct CoverageAnswer {
         CLILog.line(
             String(
                 format: "covered: %.4f %.4f -> %.4f %.4f   (%d tiles)",
-                report.minLat,
-                report.minLon,
-                report.maxLat,
-                report.maxLon,
+                report.frame.minLat,
+                report.frame.minLon,
+                report.frame.maxLat,
+                report.frame.maxLon,
                 report.tiles.count
             )
         )
@@ -55,15 +55,13 @@ struct CoverageAnswer {
             "tiles": .array(
                 report.tiles.map {
                     [
-                        "name": .string($0.name), "minLat": .double($0.minLat),
-                        "minLon": .double($0.minLon), "maxLat": .double($0.maxLat),
-                        "maxLon": .double($0.maxLon)
+                        "name": .string($0.name), "minLat": .double($0.box.minLat),
+                        "minLon": .double($0.box.minLon), "maxLat": .double($0.box.maxLat),
+                        "maxLon": .double($0.box.maxLon)
                     ]
                 }
             ),
-            "covered": BoxData.of(
-                BBox(minLon: report.minLon, minLat: report.minLat, maxLon: report.maxLon, maxLat: report.maxLat)
-            ),
+            "covered": BoxData.of(report.frame),
             "sampled": .int(report.sampled),
             "holes": .array(report.holes.map { ["lat": .double($0.lat), "lon": .double($0.lon)] }),
             "step": .double(step)

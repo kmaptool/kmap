@@ -30,7 +30,7 @@ final class RuleWitnessesTests: PortTestCase {
             "landuse=grass": [RuledNumbers(numbers: [0x55], own: 0x55, isCertain: true): ["A10": Sighting(count: 87)]],
             "highway=track": [RuledNumbers(numbers: [0x0a], own: 0x0a, isCertain: true): ["L12": Sighting(count: 5)]]
         ]
-        let witnesses = RuleWitnesses(report, numbers), book = DefaultRuleBook.load(from: folder)
+        let witnesses = RuleWitnesses(report, numbers), book = DefaultRuleBookReader.book(from: folder)
         for (tag, kind, drawn) in [
             ("natural=grassland", ElementKind.area, [0x46: meadow]),
             ("landuse=grass", .area, [0x10: ZoomTally(count: 87)]),
@@ -55,7 +55,7 @@ final class RuleWitnessesTests: PortTestCase {
 
                 """
         )
-        let numbers = ObjectNumbers(directory: folder), book = DefaultRuleBook.load(from: folder)
+        let numbers = ObjectNumbers(directory: folder), book = DefaultRuleBookReader.book(from: folder)
         let golf = try XCTUnwrap(numbers.read(.polygon, ["sport": "golf"]).rule)
         let judo = numbers.read(.polygon, ["sport": "judo"]).passed
         XCTAssertEqual(judo.count, 1)
@@ -83,7 +83,7 @@ final class RuleWitnessesTests: PortTestCase {
 
                 """
         )
-        let numbers = ObjectNumbers(directory: folder), book = DefaultRuleBook.load(from: folder)
+        let numbers = ObjectNumbers(directory: folder), book = DefaultRuleBookReader.book(from: folder)
         let trunk = ZoomTally(count: 7, zooms: [24: 7])
         var report = RecoveryReport()
         report.byRule = [
@@ -104,7 +104,7 @@ final class RuleWitnessesTests: PortTestCase {
 
     func testARoadIsToldByTheRoutableNumberOfMostOfItsObjects() throws {
         let folder = try folder(lines: "junction=roundabout [0x0c road_class=3 road_speed=1 resolution 24 continue]\n")
-        let line = try XCTUnwrap(DefaultRuleBook.load(from: folder).unopened(.line).first)
+        let line = try XCTUnwrap(DefaultRuleBookReader.book(from: folder).unopened(.line).first)
         for (drawn, number) in [
             ([0x02: 7, 0x06: 6, 0x10e14: 90], 0x02), ([0x02: 5], nil), ([0x06: 6, 0x02: 6], 0x02), ([0x10e14: 90], nil),
             ([:], nil)
@@ -130,7 +130,9 @@ final class RuleWitnessesTests: PortTestCase {
                 """
         )
         let numbers = ObjectNumbers(directory: folder)
-        let line = try XCTUnwrap(DefaultRuleBook.load(from: folder).lines(for: "highway=service", kind: .line)?.first)
+        let line = try XCTUnwrap(
+            DefaultRuleBookReader.book(from: folder).lines(for: "highway=service", kind: .line)?.first
+        )
         let street = try XCTUnwrap(numbers.read(.line, ["highway": "residential"]).rule)
         let service = try XCTUnwrap(numbers.read(.line, ["highway": "service"]).rule)
         for (streets, number) in [([0x05: 9], nil), ([0x05: 8], 0x05), ([0x05: 7], 0x05), ([0x04: 90], 0x05)]

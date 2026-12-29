@@ -1,6 +1,6 @@
 import Foundation
 
-/// The panel beside the menu: what the machine has, and what the selected entry is for.
+/// The panel beside the menu: the machine, and what the selected entry is for.
 struct MainMenuStatusPanel {
     let selected: MainMenuScreen.Item?
 
@@ -56,7 +56,7 @@ struct MainMenuStatusPanel {
             line(t("settings"), t("file damaged"), tone: theme.warn)
             line("", file.lastPathComponent, tone: theme.dim)
         }
-        line(t("output"), Paths.display(ctx.settings.settings.outputURL))
+        line(t("output"), PathText.display(ctx.settings.settings.outputURL))
         let overview = ctx.overview
         line(
             t("cache"),
@@ -86,7 +86,6 @@ struct MainMenuStatusPanel {
         return y
     }
 
-    /// The description of the entry under the cursor.
     private func drawAbout(_ item: MainMenuScreen.Item, into s: Surface, rect: Rect, y: Int, theme: Theme) {
         s.sectionRule(
             rect,

@@ -1,10 +1,9 @@
 import Foundation
 
 /// Finds programs by name as a shell does.
-extension Platform {
-    /// With the usual directories of a login shell added, for launchers that start kmap with a
-    /// minimal `PATH`.
-    static func searchPath(
+enum ProgramSearch {
+    /// With the usual directories of a login shell added, for launchers with a minimal `PATH`.
+    static func directories(
         _ environment: [String: String] = ProcessInfo.processInfo.environment,
         on platform: Platform = Platform.current
     ) -> [String] {
@@ -21,9 +20,8 @@ extension Platform {
         return out
     }
 
-    /// The suffixes that make a name a program: none on Unix, where the execute bit decides, and
-    /// `PATHEXT` on Windows.
-    static func executableSuffixes(
+    /// None on Unix, where the execute bit decides, and `PATHEXT` on Windows.
+    static func suffixes(
         _ environment: [String: String] = ProcessInfo.processInfo.environment,
         on platform: Platform = Platform.current
     ) -> [String] {
@@ -31,25 +29,24 @@ extension Platform {
         let raw = environment.variable("PATHEXT", on: platform) ?? ".COM;.EXE;.BAT;.CMD"
         let listed = raw.split(separator: ";").map { String($0).lowercased() }
             .filter { !$0.isEmpty }
-        // Empty first, so a name given with its extension is found as written.
+        // The empty one is for a name with its extension.
         return [""] + listed
     }
 
-    /// As `which` finds it.
+    /// The full path, as from the command `which`.
     static func which(
         _ name: String,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         on platform: Platform = Platform.current,
         exists: (String) -> Bool = { FileTools.isExecutable($0) }
     ) -> String? {
-        let suffixes = executableSuffixes(environment, on: platform)
+        let suffixes = Self.suffixes(environment, on: platform)
         // A name that is a path is used as it is.
         if name.contains("/") || (platform.usesWindowsPaths && name.contains("\\")) {
             return suffixes.lazy.map { name + $0 }.first(where: exists)
         }
         let separator = platform.usesWindowsPaths ? "\\" : "/"
-        for directory in searchPath(environment, on: platform) {
-            // Suffixes vary fastest, as in a shell.
+        for directory in directories(environment, on: platform) {
             let stem =
                 directory.hasSuffix(separator)
                 ? directory + name

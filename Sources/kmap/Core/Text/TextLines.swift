@@ -1,51 +1,37 @@
 import Foundation
 
-/// Splits text into lines identically on every platform and for every line ending.
-///
-/// Swift treats `\r\n` as one `Character`, so `split(separator:)` and
-/// `components(separatedBy:)` disagree with each other and across platforms on CRLF
-/// input. These functions work over unicode scalars, which is consistent.
+/// The lines of a text, by its UTF-8 bytes. `\r\n` is 1 `Character`, so `split(separator:)` and
+/// `components(separatedBy:)` differ, and by platform too.
 enum TextLines {
-    /// Returns `text` as lines with the ending removed; CRLF, LF and a lone CR all end a
-    /// line. A trailing newline produces no empty last line.
+    private static let newline = UInt8(ascii: "\n"), carriageReturn = UInt8(ascii: "\r")
+
+    /// Without the ends: CRLF, LF or CR alone. No empty line after the end of the last one.
     static func of(_ text: String) -> [String] {
-        var out: [String] = []
-        out.reserveCapacity(text.unicodeScalars.count / 32 + 1)
-        var current = String.UnicodeScalarView()
-        var sawCarriageReturn = false
-
-        func flush() {
-            if sawCarriageReturn { current.removeLast() }
-            out.append(String(current))
-            current = String.UnicodeScalarView()
-            sawCarriageReturn = false
-        }
-
-        for scalar in text.unicodeScalars {
-            switch scalar {
-            case "\n":
-                flush()
-            case "\r":
-                // A lone carriage return also ends a line, so mixed endings lose none.
-                if sawCarriageReturn { flush() }
-                current.append(scalar)
-                sawCarriageReturn = true
-            default:
-                if sawCarriageReturn { flush();  }
-                current.append(scalar)
+        var text = text
+        return text.withUTF8 { bytes in
+            var lines: [String] = []
+            lines.reserveCapacity(bytes.count / 32 + 1)
+            var start = 0, at = 0
+            func line() -> String { String(decoding: UnsafeBufferPointer(rebasing: bytes[start..<at]), as: UTF8.self) }
+            while at < bytes.count {
+                let byte = bytes[at]
+                guard byte == newline || byte == carriageReturn else {
+                    at += 1
+                    continue
+                }
+                lines.append(line())
+                at += byte == carriageReturn && at + 1 < bytes.count && bytes[at + 1] == newline ? 2 : 1
+                start = at
             }
+            if start < at { lines.append(line()) }
+            return lines
         }
-        if !current.isEmpty { flush() }
-        return out
     }
 
-    /// Returns `of(text)` plus the empty line a trailing newline implies.
-    ///
-    /// Required by callers that rejoin the lines and must preserve a trailing newline;
-    /// read-only parsers use `of`.
+    /// With an empty line after the end of the last one, for a text to be joined again.
     static func keepingTrailingBlank(_ text: String) -> [String] {
         var out = of(text)
-        if text.unicodeScalars.last == "\n" || text.unicodeScalars.last == "\r" {
+        if text.utf8.last == newline || text.utf8.last == carriageReturn {
             out.append("")
         }
         return out

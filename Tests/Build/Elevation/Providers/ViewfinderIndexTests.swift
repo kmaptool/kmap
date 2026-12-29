@@ -20,7 +20,6 @@ final class ViewfinderIndexTests: XCTestCase {
         XCTAssertTrue(index.text(for: .threeArcSeconds).hasPrefix("# VIEW3 index file, VERSION=4\n"))
     }
 
-    /// By it no archive would have anything.
     func testAnIndexWithoutArchivesIsNone() throws {
         XCTAssertNil(try read("# VIEW1 index file, VERSION=2\n\n"))
         XCTAssertNil(ViewfinderIndex(contentsOf: try scratchFolder().appendingPathComponent("absent.txt")))
@@ -50,7 +49,7 @@ final class ViewfinderIndexTests: XCTestCase {
     /// Each build has read the index before the other corrects it.
     func testTheCorrectionsOf2BuildsAreBothKept() throws {
         let source = ViewfinderDEM.threeArcSeconds, a = "https://x/A32.zip", b = "https://x/B32.zip"
-        Paths.ensure(Paths.hgtCache)
+        Folders.ensure(Paths.hgtCache)
         defer { FileTools.removeIfPresent(source.indexFile) }
         var first = ViewfinderIndex(entries: [a: ["N10E010", "N10E011"], b: ["N20E010", "N20E011"]])
         try first.save(for: source)
@@ -62,7 +61,7 @@ final class ViewfinderIndexTests: XCTestCase {
         XCTAssertEqual(second.entries, kept?.entries)
     }
 
-    /// The archives of the rest would be taken for sea.
+    /// The other archives would count as sea.
     func testAPageCutShortGivesNoIndex() throws {
         let page = try XCTUnwrap(URL(string: "https://x/map.htm"))
         let area = "<area coords=\"900,400,905,405\" href=\"A.zip\">"
@@ -89,7 +88,7 @@ final class ViewfinderIndexTests: XCTestCase {
 
     func testAnIndexCutShortIsNotTakenOver() throws {
         let source = ViewfinderDEM.threeArcSeconds, archive = "https://x/A32.zip"
-        Paths.ensure(Paths.hgtCache)
+        Folders.ensure(Paths.hgtCache)
         defer { FileTools.removeIfPresent(source.indexFile) }
         try FileTools.write("[https://x/B.zip]\nN20E010\n", to: source.indexFile)
         var index = ViewfinderIndex(entries: [archive: ["N10E010"]])
@@ -100,10 +99,10 @@ final class ViewfinderIndexTests: XCTestCase {
         XCTAssertEqual(ViewfinderIndex(contentsOf: source.indexFile)?.isWhole, true)
     }
 
-    /// Or the archives cut off would be taken for sea.
+    /// Otherwise the archives cut off would count as sea.
     func testACorrectionMakesNoIndexWhole() throws {
         let source = ViewfinderDEM.threeArcSeconds, archive = "https://x/A32.zip"
-        Paths.ensure(Paths.hgtCache)
+        Folders.ensure(Paths.hgtCache)
         defer { FileTools.removeIfPresent(source.indexFile) }
         try FileTools.write("[\(archive)]\nN10E010\n", to: source.indexFile)
         var index = try XCTUnwrap(ViewfinderIndex(contentsOf: source.indexFile))

@@ -16,7 +16,6 @@ enum RuleRetyping {
         let resolution = lines[last].range(of: "resolution [0-9-]+", options: .regularExpression)
             .map { String(lines[last][$0]) }
         let rules = RuleText.rules(in: new)
-        let line = DefaultRuleLine(file: "", rule: old)
         var out: [String] = []
         for (at, rule) in rules.enumerated() {
             let asks = RuleText.condition(of: rule[0]) ?? condition
@@ -26,7 +25,9 @@ enum RuleRetyping {
                 continue
             }
             // 1 of the rules that the alternatives are split between.
-            guard let wanted = asks == condition ? here : line?.narrowed(as: asks, in: here),
+            guard
+                let wanted = asks == condition
+                    ? here : RuleNarrowing.narrowed(condition, as: asks, in: here),
                 let closing = rule.last,
                 let newType = RuleText.typeToken(of: closing)
             else { return false }

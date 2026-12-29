@@ -220,7 +220,7 @@ final class BurnPeaksTests: XCTestCase {
     }
 
     func testTheRingAroundTheSummitIsRaisedWithIt() throws {
-        // All the cells the receiver interpolates from.
+        // All the cells of the interpolation.
         let (_, tile) = try burn(
             onto: { try HGTFixture.constant(1000, at: $0.appendingPathComponent("N44E033.hgt")) },
             [(44.5, 33.5, "1040", "Peak")]
@@ -453,7 +453,7 @@ final class BurnPeaksTests: XCTestCase {
         XCTAssertEqual(report.gains, [41])
     }
 
-    /// Without summits there is no tile, and so no check between tiles.
+    /// Without summits no tile is read, and so there is no check between tiles.
     func testAStopIsHeardWhileTheExtractIsRead() throws {
         let folder = try scratchFolder(), extract = folder.appendingPathComponent("a.osm.pbf")
         let writer = try PBFWriter(to: extract)
@@ -533,7 +533,7 @@ final class BurnPeaksTests: XCTestCase {
         }
     }
 
-    /// The top is 5 rows from the first node and 3 from the second, which is within the radius.
+    /// The top is 5 rows from the first node and 3 from the second, within the radius.
     func testAMisplacedSummitIsNotRaisedFar() throws {
         let hgt = try fold(["N44E033"]) { _, row in ridge(row) }
         let tiles = BurnPeaks.tiles(in: hgt, to: directory.appendingPathComponent("out"))
@@ -551,7 +551,7 @@ final class BurnPeaksTests: XCTestCase {
         XCTAssertEqual(try raised(1000, lat: 44.5 + 6 / Double(side - 1), over: tiles), 1)
     }
 
-    /// The top is 7 rows from the node, and what is cut off there is 6 times the fall of a row.
+    /// The top is 7 rows from the node, and the cut-off there is 6 times the fall of a row.
     func testARaiseThatNeedsNoProofIsOf60Metres() throws {
         for (fall, isRaised) in [(10, true), (11, false)] {
             let hgt = try fold(["N44E033"]) { _, row in Int16(1000 - fall * min(20, abs(row - (side - 1) / 2))) }
@@ -647,7 +647,7 @@ final class BurnPeaksTests: XCTestCase {
             return asked == 2
         }
         XCTAssertThrowsError(try burn.run(summits: summits)) { XCTAssertTrue($0 is CancellationError) }
-        XCTAssertEqual(FileTools.contents(of: out).map(\.lastPathComponent), ["N44E033.hgt"])
+        XCTAssertEqual(FolderListing.contents(of: out).map(\.lastPathComponent), ["N44E033.hgt"])
     }
 
     /// 60 N has 2 times the columns for the same metres.

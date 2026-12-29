@@ -42,11 +42,11 @@ final class GEDTMFetchTests: ReliefTestCase {
         XCTAssertEqual(chunks(), [])
     }
 
-    /// 2 cells may lie on it, and each gets the damage reported.
+    /// 2 cells may be on it, and the damage is reported for each.
     func testADamagedChunkIsFetchedAgain() async throws {
         try XCTSkipIf(getuid() == 0, "rights do not stop root")
         let folder = source.cacheDirectory, tile = source.cachedTile(cell(44, 10))
-        Paths.ensure(folder)
+        Folders.ensure(folder)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
         _ = try await fetch()
@@ -63,11 +63,11 @@ final class GEDTMFetchTests: ReliefTestCase {
         XCTAssertGreaterThan(asked.value - before, 1, "the index too: the file may be another by now")
     }
 
-    /// As by a loss of power. It shows before the conversion.
+    /// As after a power loss. Found before the conversion.
     func testAChunkCutShortIsFetchedAgainAtOnce() async throws {
         try XCTSkipIf(getuid() == 0, "rights do not stop root")
         let folder = source.cacheDirectory
-        Paths.ensure(folder)
+        Folders.ensure(folder)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
         _ = try await fetch()
@@ -129,7 +129,7 @@ final class GEDTMFetchTests: ReliefTestCase {
         XCTAssertEqual(chunks(), [])
     }
 
-    /// As the index was read from it a moment before. The first chunk is requested, and then all.
+    /// The index was read from it a moment before. The first chunk is requested, and then all.
     func testAnOutageAfterTheIndexIsWaitedFor() async throws {
         let file = GEDTMFixture.file(), away = Locked<Date?>(nil)
         try serve { request in
@@ -146,11 +146,11 @@ final class GEDTMFetchTests: ReliefTestCase {
         XCTAssertTrue(source.has(cell(44, 10)))
     }
 
-    /// Or a map with all it needs waits for the whole download of another.
+    /// Otherwise a map with all its cells would wait for the whole download of another.
     func testCellsThatAreAllKnownWaitForNoLock() async throws {
-        try Paths.make(source.cacheDirectory)
+        try Folders.make(source.cacheDirectory)
         try source.marks.leaveSea(cell(44, 10))
-        try Paths.make(source.chunks.directory)
+        try Folders.make(source.chunks.directory)
         let lock = try await Downloader(log: Log()).holdingDownload(of: source.chunks.directory)
         defer { withExtendedLifetime(lock) {} }
         let ended = Locked(false)
@@ -187,7 +187,7 @@ final class GEDTMFetchTests: ReliefTestCase {
         }
     }
 
-    /// Of 1 chunk that is refused. The build fails there, and the stage with it.
+    /// 1 chunk is refused. The build fails there, and the stage with it.
     func testADownloadWithoutAChunkIsNotFinished() async throws {
         let file = GEDTMFixture.file()
         try serve { request in
@@ -199,9 +199,9 @@ final class GEDTMFetchTests: ReliefTestCase {
         XCTAssertEqual(build.board.status(of: .elevation), .running)
     }
 
-    /// It has no answer for the cells with nothing in them only.
+    /// The cells marked as sea or outside the source need no index.
     func testOfAnIndexThatFailsTheKnownCellsAreNotMissed() async throws {
-        try Paths.make(source.cacheDirectory)
+        try Folders.make(source.cacheDirectory)
         try source.marks.leaveSea(cell(44, 10))
         try source.marks.leaveOutside(cell(44, 11))
         try serve { _ in .init(status: 404, headers: [("Content-Length", "0")]) }
@@ -210,7 +210,7 @@ final class GEDTMFetchTests: ReliefTestCase {
         XCTAssertEqual(unreached.map(\.isCutShort), [true, false])
     }
 
-    /// The header came, and the places of the tiles do not.
+    /// The header came, but the places of the tiles do not.
     func testACellFoundOutsideIsNotMissedWhereTheIndexFails() async throws {
         let file = GEDTMFixture.file(), places = try await GEDTM30Index(GEDTMFile(file)).layout.tileOffsets.offset
         try serve { request in
@@ -223,7 +223,7 @@ final class GEDTMFetchTests: ReliefTestCase {
         XCTAssertTrue(unreached[0].cells.contains(cell(44, 10)))
     }
 
-    /// Its tiles are at other places then.
+    /// The tiles are at other places then.
     func testAFileReplacedMeanwhileIsReadAnew() async throws {
         let file = Locked(GEDTMFixture.file())
         try serve { .serving(file.withLock { $0 }, to: $0) }
@@ -238,8 +238,8 @@ final class GEDTMFetchTests: ReliefTestCase {
         XCTAssertTrue(source.has(cell(44, 10)))
     }
 
-    /// The other file has the same heights in other places. At each request in turn, and another
-    /// build has let go of what was kept of the file.
+    /// The new file has the same heights in other places. Replaced at each request in turn, after
+    /// another build has dropped the cached ranges.
     func testAFileReplacedAtAnyMomentGivesNoTileOfBoth() async throws {
         let first = GEDTMFixture.file(), later = GEDTMFixture.file(shift: 5000), tile = source.cachedTile(cell(44, 10))
         _ = try await fetch()
@@ -261,7 +261,7 @@ final class GEDTMFetchTests: ReliefTestCase {
         }
     }
 
-    /// Else every build would request it again.
+    /// Otherwise every build would request it again.
     func testACellWithNothingInItIsRemembered() async throws {
         try serve(GEDTMFixture.file(sea: true))
         let sea = try await fetch()
@@ -273,7 +273,7 @@ final class GEDTMFetchTests: ReliefTestCase {
         // Beside cells that are converted.
         let mixed = try await fetch(from: 10.2, to: 11.8)
         XCTAssertEqual(mixed.unreached.map(\.cells), [[cell(44, 11)]])
-        // Also by a build that reads no index.
+        // Also in a build that reads no index.
         for _ in 0..<2 {
             let (_, unreached) = try await fetch(from: 50.2, to: 50.8)
             XCTAssertEqual(unreached.map(\.cells), [[cell(44, 50)]])
@@ -289,7 +289,7 @@ final class GEDTMFetchTests: ReliefTestCase {
         }
     }
 
-    private func serve(_ respond: @escaping @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply) throws {
+    private func serve(_ respond: @escaping @Sendable (LoopbackRequest) -> LoopbackReply) throws {
         let server = try LoopbackServer(respond: respond)
         source = GEDTM30(url: server.url("/gedtm.tif"))
         addTeardownBlock { [source] in
@@ -322,6 +322,6 @@ final class GEDTMFetchTests: ReliefTestCase {
         return (build, unreached)
     }
 
-    private func chunks() -> [URL] { FileTools.contents(of: source.chunks.directory) }
+    private func chunks() -> [URL] { FolderListing.contents(of: source.chunks.directory) }
 }
 #endif

@@ -95,8 +95,8 @@ final class ZoomPlanEditScreen: Screen {
         return .none
     }
 
-    /// A window is a continuous run: adding beyond the end fills the gap, and removing from the
-    /// middle drops the shorter side.
+    /// A window has no gaps: adding past its end fills them, and removing from the middle drops the
+    /// shorter side.
     private func toggle() {
         guard !plan.isBuiltin else { _ = refuse(); return }
         guard case .family(let family)? = rows[safe: list.selected] else { return }
@@ -134,10 +134,10 @@ final class ZoomPlanEditScreen: Screen {
         save()
     }
 
-    /// Says so where the settings file refused it.
+    /// Shows a failure to write the settings file.
     @discardableResult
     private func save() -> Bool {
-        settings.saveZoomPlan(plan)
+        ZoomPlanStore(settings).save(plan)
         guard let failure = settings.saveFailure else {
             message = nil
             return true
@@ -157,7 +157,7 @@ final class ZoomPlanEditScreen: Screen {
                 setLadder(ladder)
                 return .none
             }
-            // Every row this plan moved goes back to the style's: asked, it cannot be undone.
+            // Resets every row to that of the style, after a question, as it cannot be undone.
             changingLadder = Question(
                 dialog: Dialog(
                     title: t("Another set of zoom levels"),

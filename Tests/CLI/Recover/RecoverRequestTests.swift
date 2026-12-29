@@ -12,7 +12,7 @@ final class RecoverRequestTests: XCTestCase {
     ) -> RecoverRequest {
         RecoverRequest(
             path: map,
-            extracts: extracts.map(Paths.expand),
+            extracts: extracts.map(PathText.expand),
             downloadsMore: more,
             out: out,
             sheet: sheet
@@ -22,10 +22,10 @@ final class RecoverRequestTests: XCTestCase {
     func testAnOutputNeedsAFileInAFolder() throws {
         let folder = try scratchFolder().path
         XCTAssertNil(request(out: folder + "/s.txt", sheet: folder + "/sheet.txt").refusal())
-        let why = "recover: " + t("%@ is a folder — name a file in it", Paths.display(Paths.expand(folder)))
+        let why = "recover: " + t("%@ is a folder — name a file in it", PathText.display(PathText.expand(folder)))
         XCTAssertEqual(request(out: folder).refusal(), why)
         XCTAssertEqual(request(sheet: folder).refusal(), why)
-        let absent = Paths.display(Paths.expand(folder + "/no"))
+        let absent = PathText.display(PathText.expand(folder + "/no"))
         XCTAssertEqual(request(sheet: folder + "/no/s.txt").refusal(), "folder not found: \(absent)")
     }
 
@@ -40,12 +40,12 @@ final class RecoverRequestTests: XCTestCase {
         XCTAssertEqual(request(sheet: extract.path).refusal(), why)
     }
 
-    /// The one written last would be all that is left.
+    /// The second would overwrite the first.
     func testTheStyleAndTheSheetAre2Files() throws {
         let file = try scratchFolder().path + "/s.txt"
         XCTAssertEqual(request(out: file, sheet: file).refusal(), "recover: 2 outputs are the same file")
         XCTAssertEqual(
-            request(sheet: file).overwriting(Paths.expand(file)),
+            request(sheet: file).overwriting(PathText.expand(file)),
             "recover: 2 outputs are the same file",
             "the library's own"
         )

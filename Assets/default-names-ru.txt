@@ -1,6 +1,6 @@
 # Russian for the labels mkgmap invents itself: its stock rules caption an
 # unnamed object with an English default_name ("Toilets", "Playground"), and
-# OSM has no name to translate — the words are mkgmap's own. Applied only on
+# OSM has no name to translate - the words are mkgmap's own. Applied only on
 # a Cyrillic build, by exact default_name text.
 #
 # <mkgmap default_name>|<russian>

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What receivers expect a code to stand for.
+/// The meanings of the codes in receivers.
 enum GarminStandard {
     /// Settlements, which a receiver draws itself and no TYP paints.
     static let cityTypes: Set<Int> = Set((0x01...0x11).map { $0 << 8 })

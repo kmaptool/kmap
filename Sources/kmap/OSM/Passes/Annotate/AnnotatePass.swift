@@ -7,7 +7,7 @@ struct AnnotatePass: Sendable {
         case scans, rewrite
     }
 
-    /// On Germany.
+    /// Measured on Germany.
     private static let rewriteSeconds = 22.9
 
     var source: URL
@@ -21,7 +21,7 @@ struct AnnotatePass: Sendable {
     var contours: [URL] = []
     /// True when only the elevation is left to wait for, false after the wait.
     var onHeld: (@Sendable (Bool) -> Void)?
-    /// True ends the pass. The cancellation of a task is not seen on other threads.
+    /// True ends the pass. Other threads do not see the cancellation of a task.
     var shouldStop: @Sendable () -> Bool = { false }
     var progress = ProgressReport.silent
 
@@ -39,7 +39,7 @@ struct AnnotatePass: Sendable {
     @discardableResult
     func run(log: (String) -> Void) throws -> RewriteTally { try write(try scan(log: log), log: log) }
 
-    /// What there is to change. Reads the whole extract.
+    /// The changes to make. Reads the whole extract.
     func scan(log: (String) -> Void) throws -> AnnotateScanResults {
         // Before the long read.
         try RewriteTrouble.refuseOverwriting(source, contours, with: destination)
@@ -53,7 +53,7 @@ struct AnnotatePass: Sendable {
         )
         let scanned = try scans.run(progress: progress.part(.scans, of: course))
         if let line = Measured.line("scanned the extract", since: started) { log(line) }
-        if Measured.reported {
+        if Measured.isOn {
             for (what, seconds) in scans.timings.slowestFirst { log(String(format: "    %@ %.1f s", what, seconds)) }
         }
         if repair.isOn { AnnotateReport(scanned: scanned, radius: repair.radius).repairLines.forEach(log) }

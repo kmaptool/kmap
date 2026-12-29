@@ -22,10 +22,11 @@ struct MarkMove {
         return moved
     }
 
-    /// A road on a number that does not route keeps the old one, with the mark as a line over it.
+    /// A road moved to a number that does not route keeps the old one, with the mark as a line over
+    /// it.
     private static func moved(_ line: String, from: Int, to: Int) -> [String] {
         let mark = line.replacingOccurrences(of: "[\(TypeMeaning.hex(from)) ", with: "[\(TypeMeaning.hex(to)) ")
-        guard line.contains("road_class="), !TypAugment.routableLines.contains(to) else { return [mark] }
+        guard line.contains("road_class="), !TypMarks.routableLines.contains(to) else { return [mark] }
         let road = line.contains(" continue") ? line : line.replacingOccurrences(of: "]", with: " continue]")
         let plain = mark.replacingOccurrences(of: " road_(class|speed)=[0-9]+", with: "", options: .regularExpression)
         return [road, plain]

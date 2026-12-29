@@ -6,7 +6,7 @@ final class DescriptionPassTests: RuleTestCase {
     private let stock = "a=b [0x01]\n<finalize>\nname=* { name '${name}' }\n"
 
     private func rules(
-        _ carrier: BuildRecipe.DescriptionCarrier,
+        _ carrier: DescriptionCarrier,
         cyrillic: Bool,
         in file: String = "points"
     ) throws -> String {
@@ -15,7 +15,7 @@ final class DescriptionPassTests: RuleTestCase {
 
     func testAnAddressFieldIsSetAheadOfEveryRule() throws {
         var seen: Set<String> = []
-        for carrier in BuildRecipe.DescriptionCarrier.allCases {
+        for carrier in DescriptionCarrier.allCases {
             guard let field = carrier.tag else { continue }
             let text = try rules(carrier, cyrillic: true)
             XCTAssertTrue(text.hasSuffix(stock))

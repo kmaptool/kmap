@@ -7,18 +7,18 @@ final class BuildLocks: BuildStep {
     init(_ context: BuildContext) { self.context = context }
 
     func take() async throws {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         FolderLock.removeOld()
         // Builds of 1 region share the work folder; others may share the output.
-        guard let work = HeldLock(trying: FolderLock.url(FolderLock.workPrefix, for: workDirectory)) else {
-            throw BuildError.alreadyBuilding(recipe.mapName)
+        guard let work = HeldLock.soon(FolderLock.url(FolderLock.workPrefix, for: workDirectory)) else {
+            throw BuildError.alreadyBuilding(recipe.names.regions)
         }
-        guard let output = HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: recipe.destinationDirectory))
-        else { throw BuildError.outputInUse(Paths.display(recipe.destinationDirectory)) }
+        guard let output = HeldLock.soon(FolderLock.url(FolderLock.outputPrefix, for: recipe.outputFolder.url))
+        else { throw BuildError.outputInUse(PathText.display(recipe.outputFolder.url)) }
         held.withLock { $0 = [work, output] }
         // Taken only while an install swaps a tool or a cache is cleared.
         for lock in [
-            ToolSwap.inUseLock, CacheClearing.inUseLock(elevation: false), CacheClearing.inUseLock(elevation: true)
+            ToolSwap.inUseLock, CacheUseLock.file(elevation: false), CacheUseLock.file(elevation: true)
         ] {
             if let free = HeldLock(trying: lock, shared: true) {
                 held.withLock { $0.append(free) }

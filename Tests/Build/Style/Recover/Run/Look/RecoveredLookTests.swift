@@ -6,7 +6,7 @@ final class RecoveredLookTests: XCTestCase {
     private var rules = URL(fileURLWithPath: "/tmp")
 
     private var typ: TypBinary {
-        let track = TypBinary.Element(
+        let track = TypElement(
             kind: .line,
             type: 0x0a,
             subtype: 0,
@@ -67,7 +67,7 @@ final class RecoveredLookTests: XCTestCase {
         var report = report()
         write(nil, log, into: &report)
         XCTAssertTrue(report.style.isEmpty)
-        XCTAssertTrue(log.snapshot().contains { $0.text.contains("carries no TYP") })
+        XCTAssertTrue(log.snapshot().contains { $0.text.contains("no TYP was read") })
     }
 
     func testNothingSeenOftenEnoughRecoversNothing() {

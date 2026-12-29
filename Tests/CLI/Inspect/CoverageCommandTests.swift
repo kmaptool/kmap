@@ -3,16 +3,8 @@ import XCTest
 @testable import kmap
 
 final class CoverageCommandTests: XCTestCase {
-    /// A TRE header with the box of a tile.
     private func tre(_ south: Double, _ west: Double, _ north: Double, _ east: Double) -> [UInt8] {
-        var header = [UInt8](repeating: 0, count: 0x30)
-        header[0] = 0x30
-        for (at, byte) in Array("GARMIN TRE".utf8).enumerated() { header[2 + at] = byte }
-        for (offset, degrees) in [(0x15, north), (0x18, east), (0x1B, south), (0x1E, west)] {
-            let raw = Int(degrees * Double(1 << 24) / 360) & 0xFF_FFFF
-            for byte in 0..<3 { header[offset + byte] = UInt8(raw >> (8 * byte) & 0xFF) }
-        }
-        return header
+        TreFixture.tre(bounds: BBox(minLon: west, minLat: south, maxLon: east, maxLat: north), detail: [])
     }
 
     private func run(_ map: URL, _ rest: String...) -> (code: Int32, out: String, error: String) {

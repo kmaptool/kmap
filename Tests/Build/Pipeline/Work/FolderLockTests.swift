@@ -11,7 +11,7 @@ final class FolderLockTests: XCTestCase {
             FolderLock.url(FolderLock.workPrefix, for: build.recipe.workDirectory).deletingLastPathComponent(),
             Paths.locks
         )
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let held = try XCTUnwrap(
             HeldLock(trying: FolderLock.url(FolderLock.workPrefix, for: build.recipe.workDirectory))
         )
@@ -44,17 +44,17 @@ final class FolderLockTests: XCTestCase {
             FolderLock.url(FolderLock.workPrefix, for: other.recipe.workDirectory)
         )
         XCTAssertEqual(
-            FolderLock.url(FolderLock.outputPrefix, for: one.recipe.destinationDirectory),
-            FolderLock.url(FolderLock.outputPrefix, for: other.recipe.destinationDirectory)
+            FolderLock.url(FolderLock.outputPrefix, for: one.recipe.outputFolder.url),
+            FolderLock.url(FolderLock.outputPrefix, for: other.recipe.outputFolder.url)
         )
         XCTAssertEqual(
-            FolderLock.url(FolderLock.outputPrefix, for: one.recipe.destinationDirectory).deletingLastPathComponent(),
+            FolderLock.url(FolderLock.outputPrefix, for: one.recipe.outputFolder.url).deletingLastPathComponent(),
             Paths.locks,
             "not in the folder of maps"
         )
     }
 
-    /// As if 3 days on: Windows refuses touching a held lock's time.
+    /// As if 3 days later: Windows does not change the time of a held lock.
     func testOldFolderLocksAreSweptButNotOneHeld() throws {
         let locks = try scratchFolder()
         let later = Date().addingTimeInterval(3 * 86_400)

@@ -47,7 +47,7 @@ final class AnnotateStepTests: SplitTestCase {
             $0.healRoadEnds = false
             $0.contours = true
         }
-        Paths.ensure(build.recipe.workDirectory)
+        Folders.ensure(build.recipe.workDirectory)
         build.board.set(.split, .running, "")
         let region = try extract("a.osm.pbf", nodes: [(1, 100)])
         let contour = try extract("contour0000.osm.pbf", nodes: [(3, 300)])
@@ -67,7 +67,7 @@ final class AnnotateStepTests: SplitTestCase {
         XCTAssertEqual(Set(try TagReader.read(URL(fileURLWithPath: files[0])).nodes.keys), [1, 3])
     }
 
-    /// Whatever else is requested, and in each region.
+    /// With any other options, and in each region.
     func testRepeatedVenuesAreMarkedInEveryMap() async throws {
         let build = PipelineFixture.context(workRoot: try scratchFolder(), regions: 2) {
             $0.codePage = CodePage.utf8
@@ -83,7 +83,7 @@ final class AnnotateStepTests: SplitTestCase {
         }
     }
 
-    /// The page has them, and the letters join by them.
+    /// The page has them, and they join the letters.
     func testTheJoinersOfAPersianNameStayOnAnArabicMap() async throws {
         let name = "\u{0645}\u{06CC}\u{200C}\u{0631}\u{0648}\u{0645}"
         let url = path("a.osm.pbf"), writer = try PBFWriter(to: url)
@@ -180,7 +180,7 @@ final class AnnotateStepTests: SplitTestCase {
         XCTAssertEqual(written.map { $0.ways.map(\.refs) }, [[[1, 2], [2, 4]], [[1, 2], [2, 4]]])
     }
 
-    /// The smaller extract goes first, and only in it is the dead end mapped as one. Both regions
+    /// The smaller extract goes first, and only there the dead end is tagged as one. Both regions
     /// have its ground.
     func testAnEndIsJudgedOnceForAllTheRegions() async throws {
         let small = try roads("a.osm.pbf") { $0[2].tags = [("noexit", "yes")] }
@@ -322,7 +322,7 @@ final class AnnotateStepTests: SplitTestCase {
             $0.routable = true
             $0.contours = false
         }
-        Paths.ensure(build.recipe.workDirectory)
+        Folders.ensure(build.recipe.workDirectory)
         build.board.set(.split, .running, "")
         let terrain = Gate<[URL]>(), extract = try roads("a.osm.pbf"), ended = Gate<Bool>()
         let run = Task {
@@ -340,7 +340,7 @@ final class AnnotateStepTests: SplitTestCase {
         _ = try await settled(run, "the pass").get()
     }
 
-    /// mkgmap takes the first tag of its list, whether it reads or not.
+    /// mkgmap takes the first tag of its list, readable or not.
     func testANameTheCodePageLacksGivesWayToTheNext() async throws {
         let georgian = "\u{10D6}\u{10DD}\u{10E4}"
         for tag in ["name", "name:ru"] {
@@ -374,7 +374,7 @@ final class AnnotateStepTests: SplitTestCase {
         _ build: BuildContext,
         contours: Task<[URL], Error> = Task { [] }
     ) async throws -> [String] {
-        Paths.ensure(build.recipe.workDirectory)
+        Folders.ensure(build.recipe.workDirectory)
         build.board.set(.split, .running, "")
         return try await AnnotateStep(context: build, contours: contours, terrain: Gate())
             .run(extracts, report: .silent)
@@ -453,7 +453,7 @@ final class AnnotateStepTests: SplitTestCase {
             $0.routable = true
             $0.contours = false
         }
-        Paths.ensure(build.recipe.workDirectory)
+        Folders.ensure(build.recipe.workDirectory)
         return build
     }
 
@@ -478,9 +478,9 @@ final class AnnotateStepTests: SplitTestCase {
         from wests: [Double],
         _ work: () async throws -> Made
     ) async throws -> Made {
-        Paths.ensure(Paths.polyCache)
+        Folders.ensure(Paths.polyCache)
         let files = build.recipe.regions.map {
-            Paths.polyCache.appendingPathComponent(FileTools.slugify($0.id) + ".poly")
+            Paths.polyCache.appendingPathComponent(Slug.of($0.id) + ".poly")
         }
         defer { files.forEach { FileTools.removeIfPresent($0) } }
         for (file, west) in zip(files, wests) {

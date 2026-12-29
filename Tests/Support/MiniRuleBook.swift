@@ -19,7 +19,7 @@ enum MiniRuleBook {
             to: folder.appendingPathComponent("polygons")
         )
         try FileTools.write("amenity=fuel [0x2f01 resolution 24]\n", to: folder.appendingPathComponent("points"))
-        return DefaultRuleBook.load(from: folder)
+        return DefaultRuleBookReader.book(from: folder)
     }
 
     /// A meaning seen on `count` elements, starting at id `first`.

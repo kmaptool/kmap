@@ -12,11 +12,11 @@ final class ProfileEditScreenTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        for id in made { _ = ctx.settings.deleteProfile(id) }
+        for id in made { _ = ProfileStore(ctx.settings).delete(id) }
     }
 
     private func profile(_ choices: BuildChoices) -> BuildProfile {
-        let profile = ctx.settings.addProfile(named: "edit-\(UUID().uuidString.prefix(8))", choices: choices)
+        let profile = ProfileStore(ctx.settings).add(named: "edit-\(UUID().uuidString.prefix(8))", choices: choices)
         made.append(profile.id)
         return profile
     }
@@ -35,17 +35,23 @@ final class ProfileEditScreenTests: XCTestCase {
             style: .standIn,
             outputDirectory: FileManager.default.temporaryDirectory
         )
-        recipe.apply(profile.choices, style: nil, regionCodePage: 1252, plans: ctx.settings.zoomPlans)
+        RecipeChoices.apply(
+            profile.choices,
+            to: &recipe,
+            style: nil,
+            regionCodePage: 1252,
+            plans: ZoomPlanStore(ctx.settings).all
+        )
         let form = RecipeForm(mode: .build, recipe: recipe, regionCodePage: 1252, askedStyleID: profile.choices.styleID)
-        form.profiles = ctx.settings.profiles
+        form.profiles = ProfileStore(ctx.settings).all
         form.currentProfileID = profile.id
         scanned({ form.tick(ctx) }, { form })
         return form
     }
 
     func testAProfilesOwnZoomPlanIsKept() async throws {
-        let mine = ctx.settings.copyZoomPlan(ZoomPlan.builtins[0], named: "kept plan")
-        defer { _ = ctx.settings.deleteZoomPlan(mine.id) }
+        let mine = ZoomPlanStore(ctx.settings).copy(ZoomPlan.builtins[0], named: "kept plan")
+        defer { _ = ZoomPlanStore(ctx.settings).delete(mine.id) }
         var choices = BuildChoices()
         choices.levelsID = mine.levelsID
         choices.zoomPlanID = mine.id
@@ -58,7 +64,7 @@ final class ProfileEditScreenTests: XCTestCase {
         let screen = ProfileEditScreen(profile: alps, settings: ctx.settings, hasSeamPatch: false)
         screen.tick(ctx)
         _ = screen.handle(.esc, ctx: ctx)
-        XCTAssertEqual(ctx.settings.profile(alps.id)?.choices.zoomPlanID, mine.id)
+        XCTAssertEqual(ProfileStore(ctx.settings).profile(alps.id)?.choices.zoomPlanID, mine.id)
     }
 
     func testAMissingStyleIsSaidAndKept() async throws {
@@ -73,7 +79,7 @@ final class ProfileEditScreenTests: XCTestCase {
         let screen = ProfileEditScreen(profile: alps, settings: ctx.settings, hasSeamPatch: false)
         screen.tick(ctx)
         _ = screen.handle(.esc, ctx: ctx)
-        XCTAssertEqual(ctx.settings.profile(alps.id)?.choices.styleID, "typ:gone-away")
+        XCTAssertEqual(ProfileStore(ctx.settings).profile(alps.id)?.choices.styleID, "typ:gone-away")
     }
 
     func testQuittingFromAnOpenListSavesTheProfile() async throws {
@@ -87,10 +93,10 @@ final class ProfileEditScreenTests: XCTestCase {
         _ = screen.handle(.enter, ctx: ctx)
         XCTAssertEqual(screen.footerHints.map(\.key), Widgets.optionListHints.map(\.key), "a list is open")
         if case .quit = screen.handle(.ctrl("c"), ctx: ctx) {} else { XCTFail("^C quits") }
-        XCTAssertEqual(ctx.settings.profile(alps.id)?.choices.routable, false, "the change was saved")
+        XCTAssertEqual(ProfileStore(ctx.settings).profile(alps.id)?.choices.routable, false, "the change was saved")
     }
 
-    /// Only the same key again, straight away, leaves.
+    /// Only the same key again, at once, leaves.
     func testARefusedSaveLeavesOnlyOnTheSameKeyAgain() async throws {
         let alps = profile(BuildChoices())
         let screen = ProfileEditScreen(profile: alps, settings: ctx.settings, hasSeamPatch: false)

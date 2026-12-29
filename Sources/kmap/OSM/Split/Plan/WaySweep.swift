@@ -18,7 +18,7 @@ struct WaySweep {
 
     private init() {}
 
-    /// Those beyond the map aside.
+    /// Without those beyond the map.
     var spanningCount: Int { ways.several.values.reduce(0) { $0 + ($1 == TileSets.empty ? 0 : 1) } }
 
     static func read(_ inputs: SplitInputs, nodes: NodeAreas, report: ProgressReport = .silent) throws -> WaySweep {
@@ -34,7 +34,7 @@ struct WaySweep {
         }
         let disagreeing = sweep.ways.one.seal()
         sweep.settle(disagreeing)
-        // Only now: a relation can hold a way of another input.
+        // Only now, as a relation may have a way of another input.
         for (id, record) in sweep.resolved(pending) where inputs.lastStands || sweep.relations[id] == nil {
             sweep.relations[id] = record
         }
@@ -67,7 +67,8 @@ struct WaySweep {
         }
     }
 
-    /// Gives ways with copies in different tiles the 1 that counts, which is in the table now.
+    /// Sets the tiles of ways with copies in different tiles by the valid copy, which is in the
+    /// table now.
     private mutating func settle(_ disagreeing: [Int64]) {
         for id in disagreeing {
             guard ways.one.value(for: id) != WayTiles.spans else { continue }
@@ -84,7 +85,7 @@ struct WaySweep {
     /// With the tiles of their ways.
     private func resolved(_ pending: [Relation]) -> [Relation] {
         let ways = ways, sets = sets
-        return Lanes.map(pending.count, lanes: Machine.workers) { at in
+        return Lanes.map(pending.count, lanes: Workers.besideIO) { at in
             var (id, record) = pending[at]
             for way in record.memberWays { record.take(way: ways.place(of: way), named: sets) }
             return (id, record)

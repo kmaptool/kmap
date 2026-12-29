@@ -4,25 +4,15 @@ import Foundation
 /// summit, and the receiver interpolates around it, so the cell and the ring around it are raised
 /// to `ele`: only up, and only where `ele` agrees with the highest ground nearby.
 struct BurnPeaks {
-    /// Cells each side of that of the summit, as far as an interpolation at the node reaches.
+    /// Cells each side of the summit, the reach of an interpolation at the node.
     private static let ring = 1
-    /// Metres that `ele` may differ from the ground anywhere.
-    private static let usualThreshold = 60.0
-    /// Metres round a summit where the relief is taken, or `radius` if that is more.
-    private static let surroundings = 300.0
-    /// Of the relief, what the elevation may cut off a sharp summit. Of 800 summits higher than the
-    /// ground of 2 sources those that the other source confirms end there.
-    private static let mostCutOff = 0.5
-    /// Of what is cut off at the node, how far a top beside it that is closer to `ele` may rise.
-    /// Over that the node is on its slope. The share splits the same summits best.
-    private static let mostRise = 0.5
 
     /// 1 per region of the build.
     var extracts: [URL]
     /// The tiles, and where a raised one is written.
     var tiles: [DegreeCell: (source: URL, copy: URL)]
-    /// Metres that `ele` may differ from the highest ground within `radius` metres. Nil for 60, and
-    /// more for a sharp summit.
+    /// The difference between `ele` and the highest ground within `radius` metres, in metres. Nil
+    /// for 60, and more for a sharp summit.
     var threshold: Double?
     var radius = 100.0
     /// Checked between the tiles.
@@ -31,7 +21,7 @@ struct BurnPeaks {
     /// The tiles of a folder that are named after a cell.
     static func tiles(in folder: URL, to out: URL) -> [DegreeCell: (source: URL, copy: URL)] {
         var tiles: [DegreeCell: (source: URL, copy: URL)] = [:]
-        for file in FileTools.contents(of: FileTools.resolvingLinks(folder), extension: "hgt") {
+        for file in FolderListing.contents(of: FileTools.resolvingLinks(folder), extension: "hgt") {
             guard let cell = DegreeCell(name: file.deletingPathExtension().lastPathComponent) else { continue }
             tiles[cell] = (file, out.appendingPathComponent(file.lastPathComponent))
         }
@@ -45,7 +35,7 @@ struct BurnPeaks {
     func run(summits: [Summit]) throws -> BurnPeaksReport {
         var report = BurnPeaksReport()
         report.peaks = summits.count
-        // By tile, what the summits of the neighbours raise on it.
+        // By tile, the squares that summits of the neighbours raise on it.
         var spill: [DegreeCell: [(square: SummitSquare, height: Int)]] = [:]
         let byTile = Dictionary(grouping: summits) { DegreeCell(holding: $0.lat, $0.lon) }
         for (degree, summits) in byTile.sorted(by: { $0.key.name < $1.key.name }) {
@@ -70,7 +60,7 @@ struct BurnPeaks {
         for (degree, raised) in spill.sorted(by: { $0.key.name < $1.key.name }) {
             if shouldStop() { throw CancellationError() }
             guard let files = tiles[degree] else { continue }
-            // The copy of this run has its own summits raised.
+            // The copy of this run already has its own summits raised.
             let copy = report.written.contains(files.copy.lastPathComponent) ? files.copy : nil
             guard var tile = read(files.source, of: degree, raisedIn: copy, report: &report) else { continue }
             for (square, height) in raised { tile.raise(tile.window(of: square), to: height) }
@@ -135,43 +125,24 @@ struct BurnPeaks {
             return nil
         }
         let highest = ground(within: radius, of: summit, on: tile, beside: &beside, report: &report)?.upperBound
-        guard let highest, agrees(summit, with: highest, on: tile, beside: &beside, report: &report) else {
+        let agreement = SummitAgreement(threshold: threshold, radius: radius)
+        let agrees = highest.map {
+            agreement.holds(
+                summit.ele,
+                highest: $0,
+                node: {
+                    ground(of: summit, on: tile, beside: &beside, report: &report) { _ in (Self.ring, Self.ring) }?
+                        .upperBound
+                },
+                around: { ground(within: $0, of: summit, on: tile, beside: &beside, report: &report) }
+            )
+        }
+        guard agrees == true else {
             report.rejected.append((summit.name, summit.ele, highest, "disagrees with the terrain"))
             return nil
         }
         // Half a metre rounds up, not to the nearest even number.
         return Int(summit.ele.rounded(.toNearestOrAwayFromZero))
-    }
-
-    /// Near the highest ground around, or above it where the relief is as sharp. A node on the
-    /// slope of another top is misplaced.
-    private func agrees(
-        _ summit: Summit,
-        with highest: Int,
-        on tile: SummitTile,
-        beside: inout [DegreeCell: SummitTile],
-        report: inout BurnPeaksReport
-    ) -> Bool {
-        let above = summit.ele - Double(highest)
-        if let threshold { return abs(above) <= threshold }
-        let ring = { (_: SummitTile) in (rows: Self.ring, columns: Self.ring) }
-        guard above >= -Self.usualThreshold,
-            let node = ground(of: summit, on: tile, beside: &beside, report: &report, reach: ring)?.upperBound
-        else { return false }
-        let cutOff = summit.ele - Double(node)
-        if cutOff <= Self.usualThreshold { return true }
-        guard
-            let around = ground(
-                within: max(radius, Self.surroundings),
-                of: summit,
-                on: tile,
-                beside: &beside,
-                report: &report
-            )
-        else { return false }
-        let top = around.upperBound, isCloser = abs(summit.ele - Double(top)) < abs(above)
-        if isCloser, Double(top - node) > cutOff * Self.mostRise { return false }
-        return above <= max(Self.usualThreshold, Double(top - around.lowerBound) * Self.mostCutOff)
     }
 
     private func ground(
@@ -184,8 +155,8 @@ struct BurnPeaks {
         ground(of: summit, on: tile, beside: &beside, report: &report) { $0.reach(of: metres, at: summit.lat) }
     }
 
-    /// The lowest and the highest, which may be on the next tile.
-    /// - Parameter reach: the cells each side of that of the summit.
+    /// The lowest and the highest, also on the next tile.
+    /// - Parameter reach: the cells each side of the summit.
     private func ground(
         of summit: Summit,
         on tile: SummitTile,
@@ -212,8 +183,8 @@ struct BurnPeaks {
             }
     }
 
-    /// The cell of a summit and its ring, of the coarsest tile that they reach: on the edge of 2
-    /// tiles both are to have the same ground.
+    /// The cell of a summit and its ring, of the coarsest tile that they reach, so that both tiles
+    /// have the same ground at their edge.
     private func square(
         around summit: Summit,
         on tile: SummitTile,

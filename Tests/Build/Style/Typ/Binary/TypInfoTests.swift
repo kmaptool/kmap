@@ -2,10 +2,10 @@ import XCTest
 
 @testable import kmap
 
-/// Reading the identifying header of a Garmin style file.
+/// The header of a Garmin style file.
 ///
-/// The family and product ids in a TYP must match the ones mkgmap is invoked with, or the
-/// receiver ignores the TYP and draws the map in its default colours.
+/// The family and product ids in a TYP must match those given to mkgmap, or the receiver ignores
+/// the TYP.
 final class TypInfoTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -19,7 +19,7 @@ final class TypInfoTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    /// A binary TYP: the header length, "GARMIN TYP", and the ids at their fixed offsets.
+    /// A binary TYP: the header length, "GARMIN TYP", and the ids at their offsets.
     private func binary(
         family: Int,
         product: Int,
@@ -61,7 +61,7 @@ final class TypInfoTests: XCTestCase {
     }
 
     func testAFamilyPastTwoHundredAndFiftySixIsReadFromBothItsBytes() throws {
-        // 6324 does not fit in one byte; the low byte alone reads as a plausible 180.
+        // 6324 does not fit in 1 byte. The low byte alone is a plausible 180.
         let info = try XCTUnwrap(TypInfo.read(try binary(family: 6324, product: 1)))
         XCTAssertEqual(info.familyID, 6324)
         XCTAssertEqual(
@@ -76,12 +76,12 @@ final class TypInfoTests: XCTestCase {
     }
 
     func testSomethingWithoutTheGarminMarkIsNotAStyle() throws {
-        // The extension is only a claim.
+        // The extension is no evidence.
         XCTAssertNil(TypInfo.read(try binary(family: 6324, product: 1, signed: false)))
     }
 
     func testAStyleWithNoFamilyIsRefused() throws {
-        // Family zero would collide with every map on the receiver.
+        // Family 0 would collide with every map on the receiver.
         XCTAssertNil(TypInfo.read(try binary(family: 0, product: 1)))
     }
 
@@ -131,15 +131,29 @@ final class TypInfoTests: XCTestCase {
 
     func testAMissingProductCodeMeansTheFirstProduct() throws {
         XCTAssertEqual(TypInfo.read(try text("FID=6324\n"))?.productID, 1)
-        // And so does one that is not a number.
         XCTAssertEqual(TypInfo.read(try text("FID=6324\nProductCode=abc\n"))?.productID, 1)
     }
 
     func testTheFileIsChosenByItsExtensionNotByGuessing() throws {
-        // Reading a text file as binary, or the reverse, yields a family id out of noise.
+        // Text read as binary, or the reverse, gives a random family id.
         let asText = try text("FID=6324\n", name: "style.txt")
         XCTAssertEqual(TypInfo.read(asText)?.isBinary, false)
         let asBinary = try binary(family: 6324, product: 1, name: "style.typ")
         XCTAssertEqual(TypInfo.read(asBinary)?.isBinary, true)
+    }
+
+    func testTheIdentityMayFollowALongComment() throws {
+        let comment = String(repeating: "; a line of a licence\n", count: 500)
+        let file = directory.appendingPathComponent("long.txt")
+        try FileTools.write(comment + "[_id]\nFID=6324\nProductCode=7\n[end]\n[_polygon]\nFID=9\n[end]\n", to: file)
+        let found = try XCTUnwrap(TypInfo.read(file))
+        XCTAssertEqual([found.familyID, found.productID], [6324, 7])
+    }
+
+    /// A section inside `[_comments]` is text.
+    func testAnIdentityInsideACommentIsNotTheOneOfTheStyle() throws {
+        let licence = String(repeating: "a line of a licence\n", count: 250)
+        let file = try text("[_comments]\n" + licence + "[_id]\nFID=1\n[end]\n[_id]\nFID=6324\n[end]\n")
+        XCTAssertEqual(TypInfo.read(file)?.familyID, 6324)
     }
 }

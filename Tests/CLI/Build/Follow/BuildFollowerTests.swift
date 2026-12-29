@@ -27,7 +27,7 @@ final class BuildFollowerTests: WholeBuildTestCase {
         XCTAssertEqual(made.lines.first, "── \(StageID.preflight.title)")
         let out = folder.appendingPathComponent("out")
         let map = try XCTUnwrap(
-            FileTools.contents(of: out).flatMap { FileTools.contents(of: $0, extension: "img") }.first
+            FolderListing.contents(of: out).flatMap { FolderListing.contents(of: $0, extension: "img") }.first
         )
         XCTAssertTrue(URL(fileURLWithPath: made.lines.last ?? "").sameFile(as: map.deletingLastPathComponent()))
         XCTAssertTrue(made.lines.dropLast().last?.hasPrefix(map.lastPathComponent + "  ") == true)

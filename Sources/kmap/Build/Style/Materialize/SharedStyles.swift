@@ -7,7 +7,7 @@ struct SharedStyles {
     var directory = Paths.styles
 
     func locked<T>(_ body: () throws -> T) rethrows -> T {
-        Paths.ensure(directory)
+        Folders.ensure(directory)
         return try FileLock.holding(directory.appendingPathComponent(".lock"), body)
     }
 
@@ -22,9 +22,9 @@ struct SharedStyles {
         try FileTools.write(marker, to: build.appendingPathComponent(StyleFolders.marker))
         try locked {
             guard !StyleFolders.isRecovered(folder) || !FileTools.exists(folder) || StyleFolders.isKmaps(folder) else {
-                throw StyleError.usersOwnFolder(Paths.display(folder))
+                throw StyleError.usersOwnFolder(PathText.display(folder))
             }
-            try FileTools.replace(folder, with: build, aside: StyleFolders.swappedOut)
+            try FileReplacement.replace(folder, with: build, aside: StyleFolders.swappedOut)
         }
     }
 
@@ -35,8 +35,7 @@ struct SharedStyles {
         try locked {
             FileTools.removeIfPresent(copy)
             do {
-                // Not as a link, through which the build would edit the person's own files.
-                try FileTools.copy(FileTools.resolvingLinks(folder), to: copy)
+                try FileTools.copy(folder, to: copy)
             } catch {
                 // Half a copy would be compiled.
                 FileTools.removeIfPresent(copy)
@@ -49,7 +48,7 @@ struct SharedStyles {
     /// Temporary folders go after a day, as another kmap can be filling them.
     func removeAbandoned(now: Date = Date()) {
         let entries =
-            (try? FileTools.entries(of: directory)) ?? []
+            (try? FolderListing.entries(of: directory)) ?? []
         locked {
             for entry in entries {
                 guard let original = StyleFolders.original(ofSwappedOut: entry) else { continue }

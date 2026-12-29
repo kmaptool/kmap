@@ -8,13 +8,13 @@ struct BuildManifest {
 
     var text: String {
         var lines: [String] = [
-            "name          \(recipe.deviceTitle)",
-            "region        \(recipe.mapName)  [\(recipe.regions.map(\.id).joined(separator: ", "))]",
+            "name          \(recipe.names.title)",
+            "region        \(recipe.names.regions)  [\(recipe.regions.map(\.id).joined(separator: ", "))]",
             "bounds        \(recipe.coverage.display)",
             "built         \(Fmt.timestamp(recipe.startedOn))",
             "style         \(recipe.style.name)",
             "family id     \(recipe.familyID)   (tile ids from \(recipe.mapIDBase))",
-            "version       \(recipe.productVersionLabel)   (the build month)",
+            "version       \(recipe.names.versionLabel)   (the build month)",
             "code page     \(recipe.codePage)",
             "levels        \(recipe.levels.levels)",
             "overview      \(recipe.levels.overviewLevels)",

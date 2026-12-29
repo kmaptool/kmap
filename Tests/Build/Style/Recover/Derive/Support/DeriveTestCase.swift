@@ -51,7 +51,7 @@ class DeriveTestCase: XCTestCase {
             atomically: true,
             encoding: .utf8
         )
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
     }
 
     override func tearDown() {
@@ -100,7 +100,7 @@ class DeriveTestCase: XCTestCase {
         do {
             try StyleDerivation(
                 evidence: Evidence(codes: codes),
-                rules: DefaultRuleBook.load(from: folder),
+                rules: DefaultRuleBookReader.book(from: folder),
                 typDefined: typDefined
             ).derive(into: &report)
         } catch {

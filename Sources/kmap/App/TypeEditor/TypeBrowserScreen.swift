@@ -1,7 +1,6 @@
 import Foundation
 
-/// Every type code a style deals in: the meaning lives in the rule set, the drawing in
-/// the TYP, and neither file refers to the other. Shown side by side.
+/// Every type code of a style, with its meaning from the rules and its drawing from the TYP.
 final class TypeBrowserScreen: Screen {
     var page: Page {
         Page("\(document.style.name) · \(kind.plural)", subject: search.subject, keys: keys)
@@ -28,13 +27,11 @@ final class TypeBrowserScreen: Screen {
     var kind: MapElementKind
     var list = ListState()
     var search = SearchPrompt()
-    /// Which of a section's own labels to show: a property of the style, not of the
-    /// interface language.
+    /// The language of a section's labels, not of the interface.
     var russian = true
     var notice = Notice()
-    /// The pane under the list costs it about a third of its rows, so it starts closed.
+    /// Closed at first, as it takes a third of the rows.
     var showingDetail = false
-    /// The confirmation before a section is deleted, about the row it is for.
     var asking: Question<StyleTypeRow>?
     /// Folds opened, by the first code of the run.
     var expandedFolds: Set<Int> = []
@@ -56,7 +53,7 @@ final class TypeBrowserScreen: Screen {
         return cachedRows
     }
 
-    /// The rows as listed: searched, or with runs of anonymous codes folded.
+    /// Searched, or with runs of anonymous codes folded.
     var folding: TypeRowFolding {
         guard search.query.isEmpty else {
             let q = search.query.lowercased()
@@ -76,7 +73,7 @@ final class TypeBrowserScreen: Screen {
     var visible: [StyleTypeRow] { folding.rows }
     var selectedRow: StyleTypeRow? { visible[safe: list.selected] }
 
-    /// Opens a fold when the selected row stands for one; says whether it did.
+    /// - Returns: whether the row was a fold.
     private func unfoldIfFolded() -> Bool {
         guard let row = selectedRow, folding.spans[row.code] != nil else { return false }
         expandedFolds.insert(row.code)
@@ -116,7 +113,7 @@ final class TypeBrowserScreen: Screen {
         return .none
     }
 
-    /// By the key's place on the keyboard, so the commands survive a non-Latin layout.
+    /// By the place of the key, so that it works in a non-Latin layout.
     private func command(_ letter: Character?, _ ctx: AppContext) -> Route {
         switch letter {
         case "/":
@@ -142,8 +139,7 @@ final class TypeBrowserScreen: Screen {
         TypeEditScreen(style: document.style, kind: kind, code: row.code) { [weak self] in self?.reload() }
     }
 
-    /// The rule set, not the TYP: a code drawn correctly can still be emitted for the
-    /// wrong thing. On a free code, the inverse: which feature to bind here.
+    /// In the rules, not in the TYP. On a free code a feature is bound to it.
     private func reassign() -> Route {
         guard let row = selectedRow else { return .none }
         let reloaded: () -> Void = { [weak self] in self?.reload() }
@@ -153,13 +149,12 @@ final class TypeBrowserScreen: Screen {
         return .push(ReassignScreen(document: document, kind: kind, code: row.code, onReassigned: reloaded))
     }
 
-    /// Re-reads the file after an edit.
     func reload() {
-        document = StyleDocument.load(document.style)
+        document = document.reloaded()
         cachedKind = nil
     }
 
-    /// Moves between points, lines and polygons, keeping the search filter.
+    /// The search filter stays.
     private func step(_ delta: Int) {
         let kinds = MapElementKind.allCases
         guard let index = kinds.firstIndex(of: kind) else { return }

@@ -10,8 +10,8 @@ struct CollectStage: BuildStep {
         AbandonedOutputs(folder: recipe.outputDirectory).sweep()
         let (folder, lock) = claimedDestination()
         defer { withExtendedLifetime(lock) {} }
-        Paths.ensure(folder)
-        defer { if FileTools.isEmptyFolder(folder) { FileTools.removeIfPresent(folder) } }
+        Folders.ensure(folder)
+        defer { if Folders.isEmpty(folder) { FileTools.removeIfPresent(folder) } }
         let written = try OutputPlacement(context: context).place(outputs(of: map, in: folder))
         guard !written.isEmpty else { throw BuildError.noOutput(recipe.areaSlug) }
         if map.gmap != nil {
@@ -35,22 +35,23 @@ struct CollectStage: BuildStep {
 
     private func outputs(of map: CompiledMap, in folder: URL) -> [(source: URL, destination: URL)] {
         let cards = map.cards.enumerated().map { index, card in
-            (card, folder.appendingPathComponent(recipe.fileName(ordinal: index + 1, of: map.cards.count)))
+            (card, folder.appendingPathComponent(recipe.names.file(ordinal: index + 1, of: map.cards.count)))
         }
         return cards
             + [map.gmap].compactMap { $0 }.map {
-                ($0, folder.appendingPathComponent(recipe.gmapName, isDirectory: true))
+                ($0, folder.appendingPathComponent(recipe.names.gmap, isDirectory: true))
             }
     }
 
     /// A numbered folder's lock may be another build's.
     private func claimedDestination() -> (folder: URL, lock: HeldLock?) {
         var lock: HeldLock?
-        let folder = recipe.freeDestination { candidate in
-            guard BuildRecipe.isFree(candidate) else { return true }
-            guard candidate != recipe.destinationDirectory else { return false }
+        let output = recipe.outputFolder
+        let folder = output.free { candidate in
+            guard OutputFolder.isFree(candidate) else { return false }
+            guard candidate != output.url else { return true }
             lock = HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: candidate))
-            return lock == nil
+            return lock != nil
         }
         return (folder, lock)
     }

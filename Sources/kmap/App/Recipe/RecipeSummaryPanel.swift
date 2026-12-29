@@ -1,6 +1,6 @@
 import Foundation
 
-/// The panel beside the form: the regions, the cost, and the selected row explained.
+/// The panel beside the form: the regions, the cost and the selected row.
 @MainActor
 struct RecipeSummaryPanel {
     private static let mostRegionsListed = 8
@@ -171,8 +171,8 @@ struct RecipeSummaryPanel {
 
     private func summarizeDestination(into column: inout SummaryColumn) {
         column.caption(t("output folder"))
-        column.line(recipe.freeDestinationOnDisk.lastPathComponent)
-        column.line(Paths.display(recipe.outputDirectory), tone: column.theme.faint)
+        column.line(recipe.outputFolder.free().lastPathComponent)
+        column.line(PathText.display(recipe.outputDirectory), tone: column.theme.faint)
         column.gap()
     }
 
@@ -278,17 +278,17 @@ struct RecipeSummaryPanel {
             var out: [(String, Color)] = []
             // A profile has no family id or date for the title.
             if form.mode == .build {
-                out.append((t("on the device: %@", recipe.deviceTitle), theme.text))
-                let file = recipe.format == .gmap ? recipe.gmapName : recipe.fileName()
+                out.append((t("on the device: %@", recipe.names.title), theme.text))
+                let file = recipe.format == .gmap ? recipe.names.gmap : recipe.names.file()
                 out.append((t("file: %@", file), theme.dim))
             }
             out.append(
                 (
                     t(
                         "Up to %d characters: Latin letters, digits, spaces and %@. Default: %@.",
-                        BuildRecipe.productNameLimit,
-                        BuildRecipe.spacedSigns,
-                        BuildRecipe.defaultProductName
+                        ProductName.limit,
+                        ProductName.spacedSigns,
+                        ProductName.byDefault
                     ), theme.faint
                 )
             )

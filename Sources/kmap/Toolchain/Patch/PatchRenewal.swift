@@ -6,7 +6,7 @@ final class PatchRenewal: Sendable {
 
     static let shared = PatchRenewal { try await PatchBuild(context: $0).run() }
 
-    /// 1 rebuild at a time, none after a failed one.
+    /// 1 rebuild at a time, and none after a failed one.
     private let state = Locked<(current: PatchRebuild?, failure: String?)>((nil, nil))
     private let build: Build
 
@@ -15,11 +15,11 @@ final class PatchRenewal: Sendable {
     /// Of the rebuild that failed in this run of the program.
     var failure: String? { state.withLock { $0.failure } }
 
-    /// After an install that may have ended its cause.
+    /// After an install that may have removed the cause.
     func forgetFailure() { state.withLock { $0.failure = nil } }
 
-    /// A stopped caller stops waiting, and the rebuild is stopped with the last one, which waits
-    /// for its end.
+    /// A stopped caller stops waiting. The rebuild is stopped with the last caller, which waits for
+    /// its end.
     /// - Returns: whether the patch is current.
     @discardableResult
     func run(_ toolchain: Toolchain, log: Log) async -> Bool {
@@ -41,7 +41,7 @@ final class PatchRenewal: Sendable {
         } onCancel: {
             if answer.give((false, nil)), rebuild.leave() { rebuild.task.cancel() }
         }
-        // Stopped, it ends soon. Its folder goes before the program may end.
+        // It ends soon after a stop. Its folder must be removed before the program ends.
         if rebuild.task.isCancelled { _ = await rebuild.task.value }
         warn(outcome.failure)
         return outcome.renewed
@@ -64,10 +64,10 @@ final class PatchRenewal: Sendable {
 
     private func rebuild(_ toolchain: Toolchain, _ log: Log) async -> PatchRebuild.Outcome {
         guard toolchain.patchIsStale else { return (toolchain.mkgmapIsPatched, nil) }
-        // Before the locks: deleting what was discarded takes a while.
+        // Before the locks, as the deletion takes a while.
         StagingSweep.run()
-        Paths.ensure(Paths.locks)
-        // In this order: an install waits for the tools with the lock of mkgmap held.
+        Folders.ensure(Paths.locks)
+        // In this order, as an install waits for the tools with the lock of mkgmap held.
         guard let mkgmap = await HeldLock.waiting(for: InstallLock.mkgmap.file),
             let tools = await HeldLock.waiting(for: ToolSwap.inUseLock, shared: true)
         else { return (false, nil) }

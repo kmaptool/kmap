@@ -123,11 +123,16 @@ final class UndrawnRulesTests: PortTestCase {
                 (["amenity": "cafe", "shop": "tea", "name": "a"], .of(3)), (["amenity": "bar"], .of(3))
             ]
         )
-        let family = try XCTUnwrap(lines.first { $0.wildcardHead() != nil })
+        let family = try XCTUnwrap(lines.first { RuleNarrowing.wildcardHead(of: $0.text) != nil })
         XCTAssertEqual(undrawn.drawnKinds(of: family, .point)["shop=toys"], 11)
         XCTAssertEqual(undrawn.drawnKinds(of: family, .point)["shop=ice"], 0)
         XCTAssertNil(undrawn.drawnKinds(of: family, .point)["amenity=cafe"])
-        XCTAssertTrue(undrawn.drawnKinds(of: try XCTUnwrap(lines.first { $0.wildcardHead() == nil }), .point).isEmpty)
+        XCTAssertTrue(
+            undrawn.drawnKinds(
+                of: try XCTUnwrap(lines.first { RuleNarrowing.wildcardHead(of: $0.text) == nil }),
+                .point
+            ).isEmpty
+        )
         XCTAssertTrue(undrawn.drawnKinds(of: family, .line).isEmpty)
     }
 
@@ -192,7 +197,7 @@ final class UndrawnRulesTests: PortTestCase {
         let folder = try folder(points: rules + "\n")
         var undrawn = UndrawnRules.of([.point: numbers])
         undrawn.rules = .of(objects, .point, in: folder)
-        let book = DefaultRuleBook.load(from: folder)
+        let book = DefaultRuleBookReader.book(from: folder)
         return (book.allLines(forKind: "points") + book.unopened(.point), undrawn)
     }
 

@@ -57,14 +57,14 @@ struct SheetEntries {
     /// Leaves the kinds out of the new lines, but for those that draw nothing.
     mutating func narrow(from entry: Int, without pairs: [String]) {
         let left = rules(from: entry)
-            .compactMap { SheetRuleText.isHidden($0) ? $0 : DefaultRuleLine.without(pairs, $0) }.joined()
+            .compactMap { SheetRuleText.isHidden($0) ? $0 : RuleNarrowing.without(pairs, $0) }.joined()
         rows.replaceSubrange(new(from: entry).indices, with: left.map { "+ " + $0 })
     }
 
     /// Asks more conditions of the new lines, but for those that draw nothing.
     mutating func narrow(from entry: Int, by conditions: [String]) {
         let narrowed = rules(from: entry)
-            .flatMap { SheetRuleText.isHidden($0) ? $0 : DefaultRuleLine.narrowed($0, by: conditions) }
+            .flatMap { SheetRuleText.isHidden($0) ? $0 : RuleNarrowing.narrowed($0, by: conditions) }
         rows.replaceSubrange(new(from: entry).indices, with: narrowed.map { "+ " + $0 })
     }
 

@@ -54,7 +54,15 @@ class ImgFixtureTestCase: XCTestCase {
             all.extend(lon: box.minLon, lat: box.minLat)
             all.extend(lon: box.maxLon, lat: box.maxLat)
         }
-        return Region(id: "r", name: "r", parentID: nil, pbfURL: nil, bbox: all, boxes: boxes, rings: rings)
+        return Region(
+            id: "r",
+            name: "r",
+            parentID: nil,
+            pbfURL: nil,
+            bbox: all,
+            boxes: boxes,
+            rings: rings.map(RegionRing.init)
+        )
     }
 
     func census(off grounds: [BBox]) throws -> [SubdivisionTally] {

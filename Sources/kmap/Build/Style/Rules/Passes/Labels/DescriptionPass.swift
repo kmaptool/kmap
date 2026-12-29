@@ -1,11 +1,11 @@
 import Foundation
 
-/// OSM `description` in an address field, shown when an object is opened. In Russian first on a
-/// Russian map alone, as elsewhere it would be question marks.
+/// OSM `description` in an address field, shown when an object is opened. Russian goes first on a
+/// Russian map only, as elsewhere it would be question marks.
 struct DescriptionPass: RulePass {
     private static let marker = "# --- kmap: descriptions"
 
-    let carrier: BuildRecipe.DescriptionCarrier
+    let carrier: DescriptionCarrier
     let cyrillic: Bool
 
     func apply(to files: RuleFiles, log: Log) throws {
@@ -18,7 +18,7 @@ struct DescriptionPass: RulePass {
         log.append("descriptions written to \(field) (\(patched) rule file(s))")
     }
 
-    /// Actions alone, so the rules below still draw the object.
+    /// Actions only, so the rules below still draw the object.
     private func fieldRules(_ field: String) -> String {
         """
         \(Self.marker) -------------------------------------------------

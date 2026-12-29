@@ -17,7 +17,7 @@ final class ExtractRepairTests: XCTestCase {
 
     func testOnlyAFailureToDecodeTheExtractPointsAtTheExtract() {
         XCTAssertTrue(ExtractRepair.isDamage(PBFError.truncated("a blob")))
-        XCTAssertTrue(ExtractRepair.isDamage(Deflate.Failure.corrupt(Deflate.badData)))
+        XCTAssertTrue(ExtractRepair.isDamage(DeflateFailure.corrupt(Deflate.badData)))
         XCTAssertFalse(ExtractRepair.isDamage(BuildError.notDownloadable("x")))
         XCTAssertFalse(ExtractRepair.isDamage(DownloadError.badStatus(503)))
         XCTAssertFalse(ExtractRepair.isDamage(CancellationError()))
@@ -63,7 +63,7 @@ final class ExtractRepairTests: XCTestCase {
         XCTAssertEqual(build.board.status(of: .split), .running)
     }
 
-    /// They would keep their spinners beside the download.
+    /// Their spinners would stay beside the download.
     func testTheStagesAtWorkGoBackWhileItIsFetchedAgain() async throws {
         let build = PipelineFixture.context(), bad = try cachedExtract("bad.osm.pbf")
         try FileTools.write(Data(repeating: 8, count: 4096), to: bad)
@@ -78,7 +78,7 @@ final class ExtractRepairTests: XCTestCase {
         XCTAssertTrue(FileTools.exists(bad), "put back")
     }
 
-    /// Another kmap has fetched a new one: the build read the damaged one all the same.
+    /// Another kmap has fetched a new one, but the build read the damaged one.
     func testTheCopyThatWasReadIsJudgedAndASoundOneStays() async throws {
         let build = PipelineFixture.context(workRoot: directory), extract = try cachedExtract("a.osm.pbf")
         let sound = try Data(contentsOf: extract)

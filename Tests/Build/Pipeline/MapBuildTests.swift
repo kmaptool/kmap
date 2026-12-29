@@ -37,7 +37,7 @@ final class MapBuildTests: WholeBuildTestCase {
 
     func testTheReliefIsGivenToMkgmap() async throws {
         try plant("COP3", "N44E034", side: 1201) { _, _ in 100 }
-        Paths.ensure(Paths.polyCache)
+        Folders.ensure(Paths.polyCache)
         let build = context {
             $0.demLayer = true
             $0.fixSummits = false
@@ -45,13 +45,16 @@ final class MapBuildTests: WholeBuildTestCase {
         }
         try FileTools.write(
             PolyFile.text(name: "x", rings: [[(34.2, 44.2), (34.8, 44.2), (34.8, 44.8)]]),
-            to: Paths.polyCache.appendingPathComponent(FileTools.slugify(build.recipe.region.id) + ".poly")
+            to: Paths.polyCache.appendingPathComponent(Slug.of(build.recipe.region.id) + ".poly")
         )
         _ = try await map(build).run([try extract()])
         let run = try XCTUnwrap(mkgmap.runs(.compile).first)
         XCTAssertTrue(run.contains(" --dem="), run)
         XCTAssertTrue(run.contains(" --dem-poly="), run)
-        XCTAssertTrue(run.contains(" --dem-dists=" + build.recipe.levels.demDists(oneArcSecond: false) + " "), run)
+        XCTAssertTrue(
+            run.contains(" --dem-dists=" + DEMSpacing.list(for: build.recipe.levels, oneArcSecond: false) + " "),
+            run
+        )
     }
 
     /// A cancelled task is not released from a wait for another.
@@ -101,7 +104,7 @@ final class MapBuildTests: WholeBuildTestCase {
     }
 
     private func tiles(_ build: BuildContext) -> Int {
-        FileTools.contents(of: build.recipe.workDirectory.appendingPathComponent("tiles"))
+        FolderListing.contents(of: build.recipe.workDirectory.appendingPathComponent("tiles"))
             .filter { $0.lastPathComponent.hasSuffix(".osm.pbf") }.count
     }
 

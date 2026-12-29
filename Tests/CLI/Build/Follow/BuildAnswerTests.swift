@@ -28,7 +28,7 @@ final class BuildAnswerTests: XCTestCase {
         XCTAssertEqual(made.code, 0)
         XCTAssertEqual(
             made.out,
-            "\nkmap.img  \(Fmt.bytes(2_000_000))\n\(Paths.display(URL(fileURLWithPath: "/maps/a")))\n"
+            "\nkmap.img  \(Fmt.bytes(2_000_000))\n\(PathText.display(URL(fileURLWithPath: "/maps/a")))\n"
         )
     }
 

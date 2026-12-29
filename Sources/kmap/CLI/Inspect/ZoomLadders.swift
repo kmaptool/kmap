@@ -9,7 +9,7 @@ struct ZoomLadders {
         self.unreadable = unreadable
     }
 
-    init(of url: URL, in directory: [ImgContainer.SubFile]) {
+    init(of url: URL, in directory: [ImgSubFile]) {
         var byTile: [String: [ZoomRung]] = [:]
         var unreadable = 0
         for tre in directory where tre.ext.uppercased() == "TRE" {

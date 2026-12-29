@@ -9,9 +9,11 @@ final class ExtractJobTests: XCTestCase {
         let info = RemoteInfo(finalURL: dated, size: 5, ranges: .promised, lastModified: "then")
         var job = job(latest)
         job.adopt(
-            ExtractProbe(source: ExtractSource(url: dated, md5: nil, info: info, standIn: "here-261201.osm.pbf")),
+            ExtractProbe(source: ExtractSource(url: dated, info: info, standIn: "here-261201.osm.pbf")),
+            server: ServerRecord(),
             log: log
         )
+        job.expected?.cancel()
         XCTAssertEqual(job.source, dated)
         XCTAssertEqual(job.remote?.size, 5)
         XCTAssertTrue(log.snapshot().contains { $0.severity == .warn && $0.text.contains("taking here-261201") })
@@ -20,11 +22,22 @@ final class ExtractJobTests: XCTestCase {
     func testWhyThereIsNoAnswerIsKept() throws {
         let latest = try XCTUnwrap(URL(string: "https://kmap.invalid/here-latest.osm.pbf"))
         var job = job(latest)
-        job.adopt(ExtractProbe(refused: "no route"), log: Log())
+        job.adopt(ExtractProbe(refused: "no route"), server: ServerRecord(), log: Log())
         XCTAssertEqual(job.source, latest)
         XCTAssertEqual(job.unreachable, "no route")
         XCTAssertNil(job.remote)
+        XCTAssertNotNil(job.expected)
         job.expected?.cancel()
+    }
+
+    func testNoChecksumIsAskedOfAServerGivenUp() throws {
+        let latest = try XCTUnwrap(URL(string: "https://kmap.invalid/here-latest.osm.pbf"))
+        var job = job(latest)
+        let server = ServerRecord()
+        server.wasSilent(latest)
+        job.adopt(ExtractProbe(refused: "no route"), server: server, log: Log())
+        XCTAssertNil(job.expected)
+        XCTAssertNotNil(job.checksumURL, "asked once the file has come")
     }
 
     private func job(_ latest: URL) -> ExtractJob {

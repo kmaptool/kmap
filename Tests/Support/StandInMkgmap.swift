@@ -4,7 +4,7 @@ import XCTest
 
 @testable import kmap
 
-/// A script in place of Java: it prints as mkgmap does and leaves whole files of the right names.
+/// A script in place of Java: it has the output of mkgmap and makes whole files of the right names.
 final class StandInMkgmap {
     let folder: URL
     let settings = SettingsStore()
@@ -12,7 +12,7 @@ final class StandInMkgmap {
     let launcher: MkgmapLauncher
 
     /// - Parameter java: from 25 a warm start is recorded.
-    /// - Parameter patched: skips the test where no zip is at hand.
+    /// - Parameter patched: skips the test where there is no zip.
     init(in folder: URL, java: Int = 21, patched: Bool = false) throws {
         self.folder = folder
         let script = folder.appendingPathComponent("java"), jar = folder.appendingPathComponent("mkgmap.jar")
@@ -29,7 +29,7 @@ final class StandInMkgmap {
         launcher = try MkgmapLauncher(toolchain)
     }
 
-    /// Shell lines for a phase, before its files are written. `$OUT` is where they go; `once` is
+    /// Shell lines for a phase, run before its files are written. `$OUT` is their folder; `once` is
     /// true the first time.
     func on(_ phase: StandInPhase, _ lines: String) throws {
         try FileTools.write(Data((lines + "\n").utf8), to: folder.appendingPathComponent("on-\(phase.rawValue)"))
@@ -40,9 +40,9 @@ final class StandInMkgmap {
         return text.split(separator: "\n").filter { $0.hasPrefix(phase.rawValue + " ") }.map(String.init)
     }
 
-    /// The marker alone makes a jar patched.
+    /// A jar counts as patched by the marker alone.
     private static func patch(_ jar: URL) throws {
-        guard Archive.isAvailable, let zip = Platform.which("zip") else { throw XCTSkip("no zip on this machine") }
+        guard Archive.isAvailable, let zip = ProgramSearch.which("zip") else { throw XCTSkip("no zip on this machine") }
         let folder = jar.deletingLastPathComponent()
         let marker = folder.appendingPathComponent(PatchMarker.name)
         try FileTools.write("patch-version: \(MkgmapPatch.version)\n", to: marker)

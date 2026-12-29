@@ -18,14 +18,14 @@ struct PatchBuild: InstallStep {
         }
         let stock = try await stockJar()
         progress?.step(t("building the patched mkgmap"))
-        // Or the classes would not fit the jar.
+        // Otherwise the classes would not fit the jar.
         guard let revision = MkgmapJar.revision(of: stock) else {
             throw InstallError("could not read the mkgmap revision from \(stock.lastPathComponent)")
         }
         log.step("patching mkgmap r\(revision)")
 
         let staging = StagingSweep.folder(StagingSweep.patch)
-        Paths.ensure(staging)
+        Folders.ensure(staging)
         defer { FileTools.removeIfPresent(staging) }
 
         let src = try await PatchSource(
@@ -48,7 +48,7 @@ struct PatchBuild: InstallStep {
             throw InstallError(t("the patched mkgmap does not run"))
         }
         try install(built, with: libraries(of: stock, in: staging))
-        log.ok("patched mkgmap at \(Paths.display(MkgmapPatch.jar))")
+        log.ok("patched mkgmap at \(PathText.display(MkgmapPatch.jar))")
     }
 
     private func stockJar() async throws -> URL {
@@ -69,8 +69,8 @@ struct PatchBuild: InstallStep {
         with java: JavaRuntime,
         for target: PatchTarget
     ) async throws {
-        Paths.ensure(classes)
-        let libraries = FileTools.contents(of: MkgmapJar.libraries(beside: stock), extension: "jar")
+        Folders.ensure(classes)
+        let libraries = FolderListing.contents(of: MkgmapJar.libraries(beside: stock), extension: "jar")
         let classpath = ([stock] + libraries).map(\.nativePath).joined(separator: Platform.current.listSeparator)
         let files = Set(edits.map(\.file)).sorted().map { src.appendingPathComponent($0).nativePath }
         log.step("compiling")
@@ -113,7 +113,7 @@ struct PatchBuild: InstallStep {
 
     /// Both or none.
     private func install(_ built: URL, with libraries: URL?) throws {
-        Paths.ensure(MkgmapRelease.folder)
+        Folders.ensure(MkgmapRelease.folder)
         var pairs = [(destination: MkgmapPatch.jar, fresh: built)]
         if let libraries { pairs.insert((MkgmapJar.libraries(beside: MkgmapPatch.jar), libraries), at: 0) }
         try place(pairs)

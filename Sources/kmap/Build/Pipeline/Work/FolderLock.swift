@@ -10,13 +10,13 @@ enum FolderLock {
     static func url(_ prefix: String, for folder: URL) -> URL {
         let path = PathResolution.comparable(folder)
         return Paths.locks.appendingPathComponent(
-            "\(prefix)\(String(TypLibrary.fingerprint(Data(path.utf8)), radix: 16)).lock"
+            "\(prefix)\(String(FNV1a.hash(Data(path.utf8)), radix: 16)).lock"
         )
     }
 
     /// Those of past days. A held one stays, as do kmap's fixed locks.
     static func removeOld(in locks: URL = Paths.locks, now: Date = Date()) {
-        let entries = (try? FileTools.entries(of: locks)) ?? []
+        let entries = (try? FolderListing.entries(of: locks)) ?? []
         for entry in entries
         where [workPrefix, outputPrefix, DownloadLock.prefix].contains(where: {
             entry.lastPathComponent.hasPrefix($0)
@@ -24,7 +24,7 @@ enum FolderLock {
             guard let changed = FileTools.modified(of: entry), now.timeIntervalSince(changed) > oldAfter else {
                 continue
             }
-            // A lock refused by rights is another user's leftover and goes too. Not bound, so
+            // A lock refused by rights is another user's leftover and goes too. Not bound, so that
             // `held = nil` releases it.
             var held = HeldLock(trying: entry)
             guard held?.isHeld == true || held?.refused == true else { continue }

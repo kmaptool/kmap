@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-final class OutputStepTests: XCTestCase {
+final class OutputPartTests: XCTestCase {
     /// With no search index the writing follows the take-in at once.
     func testACardFileWithNoIndexHasNoIndexPart() {
         let course = OutputPart.course(indexing: false)

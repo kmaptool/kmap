@@ -15,7 +15,7 @@ struct TypgenAnswer {
         if let out {
             try FileTools.write(text, to: out)
             CLILog.line(
-                "\(Paths.display(out))  \(palette.polygons.count)"
+                "\(PathText.display(out))  \(palette.polygons.count)"
                     + " polygon(s), \(palette.lines.count) line(s), FID \(familyID)"
             )
             data["out"] = .string(out.path)

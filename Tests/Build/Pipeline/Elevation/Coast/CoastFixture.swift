@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Coastline data in which all is sea, but for the grounds given.
+/// Coastline data with sea everywhere except the given grounds.
 enum CoastFixture {
     /// - Parameter files: by name, the ring of land in each.
     static func pack(
@@ -10,18 +10,18 @@ enum CoastFixture {
         _ grounds: [CoastTile: String],
         files: [String: [(lat: Double, lon: Double)]] = [:]
     ) throws {
-        guard Archive.isAvailable, let zip = Platform.which("zip") else { throw XCTSkip("no zip on this machine") }
+        guard Archive.isAvailable, let zip = ProgramSearch.which("zip") else { throw XCTSkip("no zip on this machine") }
         let tree = FileManager.default.temporaryDirectory.appendingPathComponent("coast-\(UUID().uuidString)")
         defer { FileTools.removeIfPresent(tree) }
         let folder = tree.appendingPathComponent("sea", isDirectory: true)
-        Paths.ensure(folder)
-        Paths.ensure(url.deletingLastPathComponent())
+        Folders.ensure(folder)
+        Folders.ensure(url.deletingLastPathComponent())
         try FileTools.write(
             GzipFixture.file(Array(index(grounds).utf8)),
             to: folder.appendingPathComponent("index.txt.gz")
         )
         for (name, ring) in files { try write(ring, to: folder.appendingPathComponent(name)) }
-        // A smaller pack is taken for the rest of a download.
+        // A smaller pack counts as an unfinished download.
         var random = SystemRandomNumberGenerator()
         let filler = Data((0..<(1 << 18)).flatMap { _ in withUnsafeBytes(of: random.next() as UInt64, Array.init) })
         try FileTools.write(filler, to: folder.appendingPathComponent("filler"))

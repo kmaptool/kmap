@@ -25,10 +25,10 @@ final class TypeNamesTests: XCTestCase {
             let source = TypSource.parse(try shipped.typText())
             for section in source.sections {
                 let russian = section.lines.contains { number in
-                    guard let (key, value) = TypSource.entry(of: source.lines[number]),
+                    guard let (key, value) = TypSyntax.entry(of: source.lines[number]),
                         key.lowercased().hasPrefix("string")
                     else { return false }
-                    return TypSource.label(in: value).language == 0x19
+                    return TypSyntax.label(in: value).language == 0x19
                 }
                 XCTAssertTrue(russian, "\(shipped.id) \(section.kind) 0x\(String(section.code, radix: 16))")
             }

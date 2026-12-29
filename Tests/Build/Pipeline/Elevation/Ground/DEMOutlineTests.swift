@@ -5,18 +5,18 @@ import XCTest
 final class DEMOutlineTests: ReliefTestCase {
     func testTheLayerEndsAtTheOutline() async throws {
         let build = context(workRoot: try scratchFolder()), outline = Relief(build).outline
-        Paths.ensure(build.recipe.workDirectory)
+        Folders.ensure(build.recipe.workDirectory)
         try self.outline([(34.3, 44.3), (34.7, 44.3), (34.7, 44.7)])
         await outline.write(log: build.log)
         let rings = try XCTUnwrap(PolyFile.outline(try String(contentsOf: outline.file, encoding: .utf8))?.rings)
         XCTAssertEqual(rings.map(\.points.count), [4])
     }
 
-    /// It would be ground of its own.
+    /// It would count as separate ground.
     func testAHoleIsLeftOut() async throws {
         let build = context(workRoot: try scratchFolder()), outline = Relief(build).outline
-        Paths.ensure(build.recipe.workDirectory)
-        Paths.ensure(Paths.polyCache)
+        Folders.ensure(build.recipe.workDirectory)
+        Folders.ensure(Paths.polyCache)
         let text = """
             here
             1
@@ -55,7 +55,7 @@ final class DEMOutlineTests: ReliefTestCase {
 
     func testWithNoOutlineAnEarlierFileGoes() async throws {
         let build = context(workRoot: try scratchFolder()), outline = Relief(build).outline
-        Paths.ensure(build.recipe.workDirectory)
+        Folders.ensure(build.recipe.workDirectory)
         try FileTools.write("an earlier round", to: outline.file)
         await outline.write(log: build.log)
         XCTAssertFalse(FileTools.exists(outline.file))

@@ -40,9 +40,9 @@ final class StageBoard: Sendable {
     }
 
     func set(_ id: StageID, _ status: StageStatus, _ detail: String? = nil, fraction: Double? = nil) {
-        // Outside the lock, as it asks the system.
+        // Outside the lock, as it is a system call.
         let ending = status == .done || status == .failed || status == .skipped
-        let peak = ending ? Machine.memoryInUse() : 0
+        let peak = ending ? MachineMemory.peak : 0
         state.withLock {
             guard !$0.closed else { return }
             var stage = $0.stages[id] ?? BuildStage(id: id)
@@ -95,7 +95,7 @@ final class StageBoard: Sendable {
 
     /// A held stage was never shown as started, so it goes back to pending.
     func stop(_ reason: String) {
-        let ending = Machine.memoryInUse()
+        let ending = MachineMemory.peak
         state.withLock { state in
             let all = StageID.allCases.compactMap { state.stages[$0] }
             for var stage in all where stage.status == .running {

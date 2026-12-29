@@ -45,7 +45,6 @@ final class ZoomPlanPassTests: XCTestCase {
     }
 
     // Rung 0 is 24 bits, 1 is 23, 2 is 22, 3 is 21, 4 is 19, 5 is 18, 6 is 17.
-
     func testOnlyTheNamedFamilyIsRewritten() throws {
         try write(
             "lines",
@@ -97,7 +96,7 @@ final class ZoomPlanPassTests: XCTestCase {
         XCTAssertTrue(out.contains("[0x4f resolution 19-22]"))
     }
 
-    /// Its own ceiling hands the closest zoom to another rule.
+    /// The closest zoom belongs to another rule.
     func testARangedRuleIsRewrittenAsOneRange() throws {
         try write(
             "polygons",
@@ -127,7 +126,7 @@ final class ZoomPlanPassTests: XCTestCase {
         XCTAssertTrue(out.contains("[0x0c resolution 23-23]"), out)
     }
 
-    /// A bare number reaches to 24.
+    /// A bare number goes up to 24.
     func testAWindowOfOneRungKeepsItsCeiling() throws {
         try write("polygons", "landuse=forest [0x50 resolution 19]")
         try apply(plan(["woodland": 1...1]))
@@ -229,6 +228,40 @@ final class ZoomPlanPassTests: XCTestCase {
             },
             "a family that changed nothing has to say so"
         )
+    }
+
+    func testMovingWoodlandOnTheStyleOnDisk() async throws {
+        let source = try await RealBaseStyle.directory()
+
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent("zoom-real-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.copyItem(at: source, to: copy)
+        defer { try? FileManager.default.removeItem(at: copy) }
+
+        let before = ZoomSurvey(styleAt: copy, levels: .smooth)
+        let woodland = ZoomFamily.all.first(where: { $0.id == "woodland" })!
+        let was = try XCTUnwrap(before.spread(woodland), "the style should have woodland in it")
+        try XCTSkipUnless(was.coarsest > 0, "woodland is already at the closest rung")
+
+        var plan = ZoomPlan(id: "t", name: "Test", levelsID: LevelsProfile.smooth.id)
+        plan.setWindow(
+            .init(finest: max(0, was.finest - 1), coarsest: was.coarsest - 1),
+            for: woodland
+        )
+        try ZoomPlanPass(plan: plan, levels: .smooth).apply(to: RuleFiles(directory: copy), log: Log())
+
+        let after = ZoomSurvey(styleAt: copy, levels: .smooth)
+        let now = try XCTUnwrap(after.spread(woodland))
+        XCTAssertEqual(now.rules, was.rules, "no rule should have been lost")
+        XCTAssertEqual(now.coarsest, was.coarsest - 1)
+
+        for family in ZoomFamily.all where family.id != woodland.id {
+            XCTAssertEqual(
+                after.spread(family),
+                before.spread(family),
+                "\(family.id) should not have moved"
+            )
+        }
     }
 }
 

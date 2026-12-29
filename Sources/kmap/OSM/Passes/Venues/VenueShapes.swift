@@ -16,7 +16,7 @@ struct VenueShapes: OSMSink {
     var refs: [Int64] = []
     private var words = BlockWords<VenueWord>()
 
-    mutating func begin(_ block: OSMBlock) { words = BlockWords(Venue.words, in: block.strings) }
+    mutating func begin(_ block: OSMBlock) { words = BlockWords(VenueReader.words, in: block.strings) }
 
     mutating func way(
         id: Int64,
@@ -29,7 +29,7 @@ struct VenueShapes: OSMSink {
         guard list.count >= RingAssembly.fewestNodes, list.first == list.last else { return }
         let count = min(keys.count, values.count), key = keys.startIndex, value = values.startIndex
         func pair(_ at: Int) -> (key: Int32, value: Int32) { (keys[key + at], values[value + at]) }
-        guard let venue = Venue(block, words: words, count: count, pair) else { return }
+        guard let venue = VenueReader.venue(block, words: words, count: count, pair) else { return }
         ids.append(id)
         venues.append(venue)
         contacts.append(VenueContact(block, count: count, pair))
@@ -48,7 +48,7 @@ struct VenueShapes: OSMSink {
     ) {
         let count = min(keys.count, values.count), key = keys.startIndex, value = values.startIndex
         func pair(_ at: Int) -> (key: Int32, value: Int32) { (keys[key + at], values[value + at]) }
-        guard let venue = Venue(block, words: words, count: count, pair),
+        guard let venue = VenueReader.venue(block, words: words, count: count, pair),
             MultipolygonMembers.areIn(zip(keys, values), block),
             let members = MultipolygonMembers(kinds: memberKinds, ids: memberIDs, roles: memberRoles, in: block)
         else { return }

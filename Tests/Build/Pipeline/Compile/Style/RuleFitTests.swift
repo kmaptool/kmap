@@ -30,7 +30,7 @@ final class RuleFitTests: XCTestCase {
         [end]
         """
 
-    /// A number of kmap's own means nothing to a receiver.
+    /// A receiver has no picture for a number of kmap.
     func testWithNoTypEveryNumberOfKmapsOwnGoesBack() throws {
         let build = PipelineFixture.context(workRoot: try root())
         let rules = try snapshot(of: build)
@@ -52,7 +52,7 @@ final class RuleFitTests: XCTestCase {
         XCTAssertEqual(try read(rules, "polygons"), Self.polygons)
     }
 
-    /// Back to the number its TYP paints, not silenced.
+    /// Back to the number painted by the TYP, not removed.
     func testAFolderOfTheUsersOwnFollowsItsTyp() throws {
         let typ = try root().appendingPathComponent("ported.txt")
         try """
@@ -83,7 +83,7 @@ final class RuleFitTests: XCTestCase {
             "kmap:repair=* [0x0d road_class=0 road_speed=0 resolution 22]\n",
             to: rules.appendingPathComponent("lines")
         )
-        let typ = TypAugment.Result(
+        let typ = AugmentedTyp(
             url: rules.appendingPathComponent("none.typ"),
             added: [],
             refusal: nil,
@@ -94,7 +94,7 @@ final class RuleFitTests: XCTestCase {
         XCTAssertTrue(try read(fitted, "lines").contains("[0x16 road_class=0"))
     }
 
-    /// Whatever the TYP uses their number for. Nothing can be added to a compiled one.
+    /// Whatever the TYP uses the number for. Nothing can be added to a compiled one.
     func testTheEndsOfAViaFerrataHaveTheClimberInEveryStyle() throws {
         let icon = { (label: String) in
             "[_point]\nType=0x66\nSubType=0x0a\nDayXpm=\"1 1 1 1\"\n\"a c #000000\"\n\"a\"\nString=0x00,\(label)\n[end]\n"
@@ -126,7 +126,7 @@ final class RuleFitTests: XCTestCase {
         XCTAssertFalse(try read(rules, "points").contains("0x660a"))
     }
 
-    /// Any other TYP leaves the rest to the receiver.
+    /// With another TYP the receiver draws the rest.
     func testATypForKmapsNumbersSilencesWhatItDoesNotPaint() throws {
         for marked in [false, true] {
             let typ = try root().appendingPathComponent("own.txt")
@@ -150,7 +150,7 @@ final class RuleFitTests: XCTestCase {
         let typ = work.appendingPathComponent("typ/style.txt")
         try write(Self.roadTyp, to: typ)
 
-        let twinned = try RuleFit(context: build, typ: TypAugment.Result(url: typ, added: [], refusal: nil))
+        let twinned = try RuleFit(context: build, typ: AugmentedTyp(url: typ, added: [], refusal: nil))
             .roadTwins(in: RuleFiles(directory: rules))
         XCTAssertEqual(twinned.rules, 1)
         XCTAssertEqual(twinned.roads, [0x16])
@@ -169,7 +169,7 @@ final class RuleFitTests: XCTestCase {
         try write(Self.roadTyp, to: users)
 
         XCTAssertEqual(
-            try RuleFit(context: build, typ: TypAugment.Result(url: users, added: [], refusal: nil)).roadTwins(
+            try RuleFit(context: build, typ: AugmentedTyp(url: users, added: [], refusal: nil)).roadTwins(
                 in: RuleFiles(directory: rules)
             ).rules,
             0
@@ -212,7 +212,7 @@ final class RuleFitTests: XCTestCase {
             )
             try FerrataGradePass().apply(to: rules, log: Log())
             try write(codes.map(section).joined(), to: copy)
-            try RuleFit(context: build, typ: TypAugment.Result(url: copy, added: [], refusal: nil)).fit(rules)
+            try RuleFit(context: build, typ: AugmentedTyp(url: copy, added: [], refusal: nil)).fit(rules)
             return try XCTUnwrap(rules.text("lines")).components(separatedBy: "\n").compactMap { RuleText.code(of: $0) }
         }
         let path = FerrataRules.pathCode, line = FerrataRules.plainCode

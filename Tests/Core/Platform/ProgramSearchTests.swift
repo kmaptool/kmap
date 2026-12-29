@@ -2,16 +2,13 @@ import XCTest
 
 @testable import kmap
 
-/// Finding a program by name, the way the shell would.
-///
-/// The environment and the filesystem are handed in, so any platform's rules can be
-/// exercised from any other. The Windows rules — semicolons, and an extension that has
-/// to be guessed — share nothing with the Unix ones.
+/// The environment and the files are parameters, so the rules of a platform are tested on any
+/// other.
 final class ProgramSearchTests: XCTestCase {
     // MARK: The search path
 
     func testSomethingOnThePathIsFoundWhereThePathSaysItIs() {
-        let found = Platform.which(
+        let found = ProgramSearch.which(
             "java",
             environment: ["PATH": "/opt/bin:/usr/bin"],
             on: .linux,
@@ -21,7 +18,7 @@ final class ProgramSearchTests: XCTestCase {
     }
 
     func testTheEarlierDirectoryOnThePathWins() {
-        let found = Platform.which(
+        let found = ProgramSearch.which(
             "java",
             environment: ["PATH": "/opt/bin:/usr/bin"],
             on: .linux,
@@ -32,7 +29,7 @@ final class ProgramSearchTests: XCTestCase {
 
     func testAPathThatIsAlreadyAPathIsNotSearchedFor() {
         XCTAssertEqual(
-            Platform.which(
+            ProgramSearch.which(
                 "/usr/local/bin/java",
                 environment: [:],
                 on: .linux,
@@ -41,7 +38,7 @@ final class ProgramSearchTests: XCTestCase {
             "/usr/local/bin/java"
         )
         XCTAssertNil(
-            Platform.which(
+            ProgramSearch.which(
                 "/usr/local/bin/java",
                 environment: [:],
                 on: .linux,
@@ -51,9 +48,9 @@ final class ProgramSearchTests: XCTestCase {
     }
 
     func testAnEmptyPathStillHasSomewhereToLook() {
-        // PATH can be absent when the program is started from a launcher or a service.
+        // A launcher or a service may start a program without PATH.
         XCTAssertEqual(
-            Platform.which(
+            ProgramSearch.which(
                 "unzip",
                 environment: [:],
                 on: .linux,
@@ -65,7 +62,7 @@ final class ProgramSearchTests: XCTestCase {
 
     func testNothingIsFoundWhenNothingIsThere() {
         XCTAssertNil(
-            Platform.which(
+            ProgramSearch.which(
                 "kdialog",
                 environment: ["PATH": "/usr/bin"],
                 on: .linux,
@@ -79,24 +76,24 @@ final class ProgramSearchTests: XCTestCase {
     func testWindowsSplitsThePathOnSemicolonsBecauseEveryEntryStartsWithADriveLetter() {
         let path = #"C:\Program Files\Java\bin;C:\Windows\System32"#
         XCTAssertEqual(
-            Array(Platform.searchPath(["PATH": path], on: .windows).prefix(2)),
+            Array(ProgramSearch.directories(["PATH": path], on: .windows).prefix(2)),
             [#"C:\Program Files\Java\bin"#, #"C:\Windows\System32"#]
         )
-        // Split on colons instead and every entry loses its drive: "C", "\Program Files…".
-        XCTAssertEqual(Platform.searchPath(["PATH": path], on: .linux).first, "C")
+        // By colons a drive letter would be apart from its path: "C", "\Program Files...".
+        XCTAssertEqual(ProgramSearch.directories(["PATH": path], on: .linux).first, "C")
     }
 
     func testWindowsWithNoPathAtAllStillKnowsWhereWindowsKeepsItsPrograms() {
-        let fallbacks = Platform.searchPath(["SystemRoot": #"D:\Windows"#], on: .windows)
+        let fallbacks = ProgramSearch.directories(["SystemRoot": #"D:\Windows"#], on: .windows)
         XCTAssertEqual(fallbacks, [#"D:\Windows\System32"#, #"D:\Windows"#])
-        // With nothing set at all, the conventional location.
-        XCTAssertTrue(Platform.searchPath([:], on: .windows).contains(#"C:\Windows\System32"#))
+        // The usual place.
+        XCTAssertTrue(ProgramSearch.directories([:], on: .windows).contains(#"C:\Windows\System32"#))
     }
 
     func testWhatIsAlreadyOnThePathIsNotAddedToItAgain() {
         let path = #"C:\Windows\System32"#
         XCTAssertEqual(
-            Platform.searchPath(
+            ProgramSearch.directories(
                 ["PATH": path, "SystemRoot": #"C:\Windows"#],
                 on: .windows
             ),
@@ -107,29 +104,29 @@ final class ProgramSearchTests: XCTestCase {
     // MARK: What makes a file a program
 
     func testUnixDecidesByTheExecuteBitAndSoHasNoSuffixesToTry() {
-        XCTAssertEqual(Platform.executableSuffixes([:], on: .linux), [""])
+        XCTAssertEqual(ProgramSearch.suffixes([:], on: .linux), [""])
         XCTAssertEqual(
-            Platform.executableSuffixes(["PATHEXT": ".EXE"], on: .macOS),
+            ProgramSearch.suffixes(["PATHEXT": ".EXE"], on: .macOS),
             [""],
             "PATHEXT means nothing here even when something has set it"
         )
     }
 
     func testWindowsDecidesByExtensionAndPathextIsTheList() {
-        let suffixes = Platform.executableSuffixes(["PATHEXT": ".COM;.EXE;.BAT"], on: .windows)
+        let suffixes = ProgramSearch.suffixes(["PATHEXT": ".COM;.EXE;.BAT"], on: .windows)
         XCTAssertEqual(suffixes, ["", ".com", ".exe", ".bat"])
     }
 
     func testWindowsWithNoPathextFallsBackToTheOnesEveryWindowsHas() {
         XCTAssertEqual(
-            Platform.executableSuffixes([:], on: .windows),
+            ProgramSearch.suffixes([:], on: .windows),
             ["", ".com", ".exe", ".bat", ".cmd"]
         )
     }
 
     func testJavaIsFoundAsJavaExeBecauseNobodyTypesTheExtension() {
-        // The name asked for is "java" and the file is java.exe.
-        let found = Platform.which(
+        // Requested as "java".
+        let found = ProgramSearch.which(
             "java",
             environment: ["PATH": #"C:\Program Files\Java\bin"#],
             on: .windows,
@@ -139,8 +136,8 @@ final class ProgramSearchTests: XCTestCase {
     }
 
     func testANameGivenWithItsExtensionIsFoundAsWrittenAndNotAsExeExe() {
-        // A name already carrying its extension must not gain a second one.
-        let found = Platform.which(
+        // The extension is not added twice.
+        let found = ProgramSearch.which(
             "powershell.exe",
             environment: ["PATH": #"C:\Windows"#],
             on: .windows,
@@ -150,8 +147,8 @@ final class ProgramSearchTests: XCTestCase {
     }
 
     func testTheDirectoryVariesSlowerThanTheExtension() {
-        // Both exist: the first directory's copy wins, whatever its extension.
-        let found = Platform.which(
+        // The first folder goes first, whatever the extension.
+        let found = ProgramSearch.which(
             "mkgmap",
             environment: ["PATH": #"C:\Tools;C:\Other"#],
             on: .windows,
@@ -166,7 +163,7 @@ final class ProgramSearchTests: XCTestCase {
     func testABackslashPathIsUsedAsGivenRatherThanJoinedOntoEveryPathEntry() {
         let full = #"C:\Program Files\Java\bin\java.exe"#
         XCTAssertEqual(
-            Platform.which(
+            ProgramSearch.which(
                 full,
                 environment: ["PATH": #"C:\Windows"#],
                 on: .windows,
@@ -174,9 +171,9 @@ final class ProgramSearchTests: XCTestCase {
             ),
             full
         )
-        // And the extension is still filled in for one that was given without it.
+        // The extension is added here too.
         XCTAssertEqual(
-            Platform.which(
+            ProgramSearch.which(
                 #"C:\Tools\splitter"#,
                 environment: [:],
                 on: .windows,
@@ -187,9 +184,9 @@ final class ProgramSearchTests: XCTestCase {
     }
 
     func testABackslashIsJustACharacterOnLinuxAndNotAPathSeparator() {
-        // A file may legitimately be called that on Linux, so it is searched for by name.
+        // On Linux a file may have such a name.
         XCTAssertEqual(
-            Platform.which(
+            ProgramSearch.which(
                 #"odd\name"#,
                 environment: ["PATH": "/usr/bin"],
                 on: .linux,
@@ -201,7 +198,7 @@ final class ProgramSearchTests: XCTestCase {
 
     func testADirectoryThatAlreadyEndsInASeparatorDoesNotGetASecondOne() {
         XCTAssertEqual(
-            Platform.which(
+            ProgramSearch.which(
                 "java",
                 environment: ["PATH": #"C:\Tools\"#],
                 on: .windows,

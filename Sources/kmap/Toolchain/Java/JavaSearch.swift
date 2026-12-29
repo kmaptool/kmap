@@ -8,13 +8,13 @@ struct JavaSearch {
     init(settings: Settings, environment: [String: String] = ProcessInfo.processInfo.environment) {
         let typed = settings.javaBinary
         let isSet = !typed.trimmingCharacters(in: .whitespaces).isEmpty
-        configured = isSet ? Paths.expand(typed).nativePath : ""
+        configured = isSet ? PathText.expand(typed).nativePath : ""
         self.environment = environment
     }
 
     var named: [String] { JavaLocations.named(configured: configured, environment: environment) }
 
-    /// A named Java is never passed over for a newer one.
+    /// A configured Java is never replaced by a newer one.
     static func preferred(found: JavaRuntime, own: JavaRuntime?) -> JavaRuntime {
         guard let own, let ownMajor = own.major, ownMajor > (found.major ?? 0) else { return found }
         return own

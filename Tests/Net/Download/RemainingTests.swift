@@ -2,11 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Covers the estimate of how much longer a transfer has to run, and its monotonicity
-/// under a steady arrival rate.
 final class RemainingTests: XCTestCase {
-    // MARK: The shared arithmetic
-
     func testNothingIsClaimedBeforeThereIsASampleToClaimItFrom() {
         XCTAssertNil(Remaining.seconds(received: 5_000_000, total: 100_000_000, elapsed: 0.4))
         XCTAssertNil(Remaining.seconds(received: 0, total: 100_000_000, elapsed: 30))
@@ -23,7 +19,7 @@ final class RemainingTests: XCTestCase {
 
     func testAFinishedTransferHasNoTimeLeftRatherThanZeroOrNonsense() {
         XCTAssertNil(Remaining.seconds(received: 100_000_000, total: 100_000_000, elapsed: 10))
-        // A transfer past its stated size does not answer with a negative.
+        // More than the stated size.
         XCTAssertNil(Remaining.seconds(received: 110_000_000, total: 100_000_000, elapsed: 10))
     }
 
@@ -49,10 +45,7 @@ final class RemainingTests: XCTestCase {
         )
     }
 
-    // MARK: Counting down rather than up
-
     func testASteadyStreamCountsDownEverySecond() {
-        // One file of known size, arriving at a constant rate.
         let total: Int64 = 900_000_000
         let perSecond: Int64 = 9_000_000
         var last = Double.infinity
@@ -71,6 +64,4 @@ final class RemainingTests: XCTestCase {
         }
         XCTAssertLessThan(last, 2)
     }
-
-    // MARK: Working out a total nobody stated
 }

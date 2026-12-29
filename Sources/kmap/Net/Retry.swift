@@ -4,18 +4,22 @@ import Foundation
 enum Retry {
     static let tries = 3
 
-    /// Times that the pause before a retry doubles.
+    /// The number of times the pause doubles.
     private static let doublings = 3
 
-    /// Seconds before the retry after `failures` in a row: 2, 4, 8, and 8 from there on.
+    /// Seconds before the retry after `failures` in a row: 2, 4, 8, and then 8.
     static func pause(after failures: Int) -> Int { 1 << min(failures, doublings) }
 
     @Sendable static func backOff(after failures: Int) async throws {
-        try await Task.sleep(nanoseconds: UInt64(pause(after: failures)) * 1_000_000_000)
+        try await wait(seconds: pause(after: failures))
     }
 
-    /// Repeats `body` after growing pauses while it fails with a transient error, up to 3 more
-    /// times. A mirror may drop 1 of several HEADs sent at once.
+    @Sendable static func wait(seconds: Int) async throws {
+        try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+    }
+
+    /// Repeats `body` after growing pauses on a transient error, up to 3 more times. A mirror may
+    /// drop 1 of several simultaneous HEADs.
     static func repeating<T>(
         attempts: Int = tries,
         pause: (Int) async throws -> Void = backOff,

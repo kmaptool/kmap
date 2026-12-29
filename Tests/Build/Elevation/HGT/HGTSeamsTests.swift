@@ -60,7 +60,7 @@ final class HGTSeamsTests: XCTestCase {
     func testACornerIsOfTheFirstTileThereIs() throws {
         let owners = [(cell(43, 35), 1), (cell(44, 35), 2), (cell(43, 34), 3)]
         for from in 0...owners.count {
-            for file in FileTools.contents(of: folder) { FileTools.removeIfPresent(file) }
+            for file in FolderListing.contents(of: folder) { FileTools.removeIfPresent(file) }
             for (cell, height) in owners[from...] { try plant(cell) { _, _ in Int16(height) } }
             var made = tile { _, _ in 7 }
             _ = seams.join(&made, of: here, lines: 1)
@@ -160,7 +160,7 @@ final class HGTSeamsTests: XCTestCase {
         XCTAssertFalse(seams.isUnsettled(west))
     }
 
-    /// Of a source with a sample at every node, as FABDEM.
+    /// In a source with a sample at every node, as FABDEM.
     func testASampleBeforeTheEdgeIsNotPutInLine() throws {
         let west = cell(55, 34), east = cell(55, 35)
         try plant(west) { _, column in column == last ? 100 : column == last - 1 ? 300 : 100 }
@@ -183,7 +183,7 @@ final class HGTSeamsTests: XCTestCase {
     /// The tile that has it may be to the east or to the south-east.
     func testASouthEdgeWithAKnownCornerIsFilled() throws {
         for (lat, owner) in [(44, cell(44, 35)), (55, cell(55, 35)), (55, cell(54, 35))] {
-            for file in FileTools.contents(of: folder) { FileTools.removeIfPresent(file) }
+            for file in FolderListing.contents(of: folder) { FileTools.removeIfPresent(file) }
             let west = cell(lat, 34), samples = lat == 44 ? last : last - 1
             try plant(west) { row, column in row == last || column >= samples ? 0 : 160 }
             try plant(owner) { _, _ in 160 }
@@ -243,7 +243,7 @@ final class HGTSeamsTests: XCTestCase {
         XCTAssertEqual((0...last).map { try? height(west, last, $0) }, [100, 100, 100, 100, 150, 200])
     }
 
-    /// Those that take from a tile that changed are looked at again, and only on the map.
+    /// Tiles beside a changed one are checked again, and only on the map.
     func testAChangeReachesTheTilesAround() throws {
         let west = cell(44, 33), east = cell(44, 35)
         for (cell, height) in [(west, 1), (here, 2), (east, 3)] { try plant(cell) { _, _ in Int16(height) } }

@@ -256,7 +256,7 @@ final class PBFRewriterTests: PBFTestCase {
         XCTAssertEqual(order.seen.last?.id, 6_000_000)
     }
 
-    /// The ids are to ascend for the fast lookups of the split.
+    /// The ids must ascend for the fast lookups of the split.
     func testIdsAscendWithBothContoursAndInventedObjects() throws {
         let source = try makeExtract(path("in.osm.pbf"))
         let contours = path("contours.osm.pbf")
@@ -367,7 +367,7 @@ final class PBFRewriterTests: PBFTestCase {
         XCTAssertEqual(tidied.tags, 1)
     }
 
-    /// Splitter is to have every node before the ways.
+    /// Splitter needs every node before the ways.
     func testWhatIsAddedComesBeforeTheRelationsOfAFileWithoutWays() throws {
         let source = path("in.osm.pbf")
         var writer = try PBFWriter(to: source)
@@ -536,7 +536,7 @@ final class PBFRewriterTests: PBFTestCase {
         XCTAssertEqual(try ids(path("out.osm.pbf")), [1, 2, 1000, 1001, 9, 10, 1000, 20])
     }
 
-    /// Each version of the way may have a node to insert, and either is put where it belongs.
+    /// Each version of the way may have a node to insert, and each goes into its own.
     func testAWayTwiceInTheExtractGetsTheNodesOfBoth() throws {
         let source = try makeExtract(
             path("twice.osm.pbf"),
@@ -573,7 +573,7 @@ final class PBFRewriterTests: PBFTestCase {
             try writer.finish()
             var pass = rewriter(source)
             pass.contours = [path("contours.pbf")]
-            let asked = Locked(0)
+            let asked = Counter()
             // The ways are copied after the search for the nodes.
             let last = hasNodes ? 10 : 70
             pass.shouldStop = { asked.takeNext() >= last }

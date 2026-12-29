@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// `async` throughout: the test list of Linux cannot name a synchronous main-actor method.
+/// Every test is `async`, as the test list on Linux cannot name a synchronous main-actor method.
 @MainActor
 final class TypeListDrawingTests: XCTestCase {
     private var ctx: AppContext!
@@ -17,7 +17,7 @@ final class TypeListDrawingTests: XCTestCase {
             addTeardownBlock { @MainActor in L10n.use(languageBefore) }
 
             ctx = AppContext()
-            let originals = TypLibrary.originalsDirectory()
+            let originals = TypKeptFiles.originalsDirectory()
             let before = Set(
                 (TypLibrary.contents() + TypLibrary.contents(in: originals))
                     .map(\.lastPathComponent)
@@ -75,7 +75,8 @@ final class TypeListDrawingTests: XCTestCase {
         painted(s, from: rect.x + 2 + width + 1, width: width)
     }
 
-    /// A drawing is in the bottom half of its cells, so a column of them does not run together.
+    /// A drawing is in the bottom half of its cells, so that a column of them does not run
+    /// together.
     private func painted(_ s: Surface, from x: Int, width: Int) -> [Color] {
         (x..<(x + width)).compactMap { column -> Color? in
             guard let cell = s.cell(column, rect.y + 3),
@@ -129,7 +130,7 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testNightIsBlankWhereTheFileSaysNothingAboutIt() async {
-        // "Same as day" and "nothing said" are different facts.
+        // "Same as day" and an unset night differ.
         let (s, _) = showing(.point, code: "2a00")
         XCTAssertTrue(night(s, width: 2).isEmpty)
     }
@@ -159,7 +160,7 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testNothingIsDrawnForATypeTheTypDoesNotStyle() async {
-        // "The receiver draws its own" and "the ground shows" are different facts.
+        // A type drawn by the receiver differs from one where the ground shows.
         let screen = TypeBrowserScreen(document: StyleDocument.load(style), kind: .point)
         _ = draw(screen)
         _ = screen.handle(.char("/"), ctx: ctx)
@@ -194,7 +195,7 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testTheTypeScreenDrawsAPatternsNightSide() async throws {
-        // The night of a pattern is the same pixels in a second pair of colours.
+        // The night of a pattern is the same pixels in a 2nd pair of colours.
         let screen = TypeEditScreen(style: style, kind: .polygon, code: 0x51, onEdited: {})
         let text = draw(screen).compose()
         XCTAssertTrue(text.contains("night"), "the night drawing is there to be labelled")
@@ -250,7 +251,7 @@ final class TypeListDrawingTests: XCTestCase {
     }
 
     func testTheListIsLongerWithThePaneClosed() async throws {
-        // The height of the pane counts the rules.
+        // The height of the pane depends on the rules.
         _ = try await RealBaseStyle.directory()
         let screen = TypeBrowserScreen(document: StyleDocument.load(style), kind: .point)
         _ = draw(screen)

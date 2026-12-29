@@ -7,7 +7,7 @@ final class CompileStageTests: XCTestCase {
         let build = PipelineFixture.context(workRoot: try scratchFolder())
         let tiles = TileSet(tiles: [tile("1"), tile("2")], nodeCap: 1)
         let stale = build.recipe.workDirectory.appendingPathComponent("build/tiles/63000009.img")
-        Paths.ensure(stale.deletingLastPathComponent())
+        Folders.ensure(stale.deletingLastPathComponent())
         try FileTools.write(Data("old".utf8), to: stale)
 
         let (tileDir, argsFile) = try CompileStage(context: build, relief: Relief(build)).writeTileArgs(tiles)

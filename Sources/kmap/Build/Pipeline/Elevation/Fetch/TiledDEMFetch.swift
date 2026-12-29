@@ -31,8 +31,8 @@ struct TiledDEMFetch<Source: DEMTileSource>: BuildStep {
     ) async throws -> (damaged: Set<DegreeCell>, unreached: [UnreachedCells]) {
         announce(share)
         if !share.asked.isEmpty || !share.kept.isEmpty {
-            try Paths.make(source.cacheDirectory)
-            try Paths.make(source.tifCacheDirectory)
+            try Folders.make(source.cacheDirectory)
+            try Folders.make(source.tifCacheDirectory)
         }
         if !share.asked.isEmpty { progress.fetchStarted() }
         var arrivals = try await TifDownload(context: context, source: source, listed: share.listed)
@@ -79,10 +79,10 @@ struct TiledDEMFetch<Source: DEMTileSource>: BuildStep {
         if !share.asked.isEmpty { log.step("fetching \(share.asked.count) \(source.label) tile(s)") }
     }
 
-    /// On every core, from 1 mosaic: a grid's rim lies half a cell past its tile.
-    /// A failed one only warns.
-    /// - Returns: how many were converted, the cells whose downloads do not read, and those with
-    ///   no height in theirs.
+    /// On every core, from 1 mosaic, as the rim of a grid is half a cell past its tile. A failure
+    /// only warns.
+    /// - Returns: how many were converted, the cells whose downloads do not read, and those with no
+    ///   height in theirs.
     private func convert(
         _ cells: [DegreeCell],
         _ step: FetchStep
@@ -94,7 +94,7 @@ struct TiledDEMFetch<Source: DEMTileSource>: BuildStep {
         let converted = Counter(), empty = Locked(Set<DegreeCell>())
         let landing = HGTLanding(log: log, seams: source.seams)
         progress.conversionStarted(step.index, cells: cells.count)
-        try await TaskLanes.run(cells.count, atOnce: Machine.workers) { index in
+        try await TaskLanes.run(cells.count, atOnce: Workers.besideIO) { index in
             let cell = cells[index]
             do {
                 try landing.land(cell, from: mosaic)
@@ -112,9 +112,8 @@ struct TiledDEMFetch<Source: DEMTileSource>: BuildStep {
         return (converted.value, Set(damaged), cells.filter { none.contains($0) && !source.has($0) })
     }
 
-    /// Not before all are converted, as they are read across the joins, nor while the mosaic has
-    /// them open: Windows does not delete a file that is mapped. A failed cell keeps its download
-    /// unless it does not read: kept, it would fail every later build.
+    /// After all are converted and the mosaic is closed, as Windows does not delete a mapped file.
+    /// A failed cell keeps its download, unless that does not read.
     private func releaseDownloads(of cells: [DegreeCell], damaged: Set<DegreeCell>) {
         for cell in cells {
             let tif = source.downloadedTif(cell)

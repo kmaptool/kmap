@@ -18,11 +18,11 @@ enum ProfileText {
 
     static func rows(_ profile: BuildProfile, store: SettingsStore) -> [(String, String)] {
         let c = profile.choices
-        let current = profile.id == store.currentProfile.id
+        let current = profile.id == ProfileStore(store).current.id
         func onOff(_ value: Bool) -> String { value ? "on" : "off" }
         var rows: [(String, String)] = [
             ("name", profile.name + (current ? "  (open in the interface)" : "")),
-            ("map-name", c.productName.isEmpty ? BuildRecipe.defaultProductName : c.productName),
+            ("map-name", c.productName.isEmpty ? ProductName.byDefault : c.productName),
             ("style", c.styleID),
             ("contours", c.contours ? "on · every \(c.contourInterval) m" : "off"),
             ("dem", onOff(c.demLayer)),

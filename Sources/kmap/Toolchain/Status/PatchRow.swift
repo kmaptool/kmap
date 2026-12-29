@@ -3,7 +3,7 @@ import Foundation
 struct PatchRow {
     let mkgmap: MkgmapJar
     let use: PatchUse
-    /// By a jar in the settings, whether there is a patched one or not.
+    /// By a jar in the settings, with or without a patched one.
     let isOverridden: Bool
     let runtime: Int?
     let canCompile: Bool
@@ -17,7 +17,7 @@ struct PatchRow {
             name: t("mkgmap seam patch"),
             detail: t("experimental — removes tile seams and sets the order of overlapping areas"),
             isReady: isReady,
-            path: isReady ? Paths.display(mkgmap.url) : nil,
+            path: isReady ? PathText.display(mkgmap.url) : nil,
             version: isReady ? t("applied (v%d)", shown.version) : nil,
             note: isReady ? nil : note,
             installable: canCompile,
@@ -27,7 +27,7 @@ struct PatchRow {
         )
     }
 
-    /// One that is passed over is still the one to show.
+    /// The one in use, or one that is passed over.
     private var shown: PatchState {
         PatchedJar.state(of: use == .passedOver ? MkgmapPatch.jar : mkgmap.url)
     }

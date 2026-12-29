@@ -26,7 +26,7 @@ final class DEMTileListTests: XCTestCase {
     /// Older versions of kmap kept it.
     func testAListKeptCutShortIsNoList() async throws {
         let source = ListTestSource(tileListURL: nil), kept = file(of: source)
-        Paths.ensure(kept.deletingLastPathComponent())
+        Folders.ensure(kept.deletingLastPathComponent())
         defer { FileTools.removeIfPresent(kept) }
         for (text, count) in [("N44E033\nN44E034\n", 2), ("N44E033\nN44E0", nil)] as [(String, Int?)] {
             try FileTools.write(text, to: kept)
@@ -36,7 +36,7 @@ final class DEMTileListTests: XCTestCase {
     }
 
     #if !os(Windows)
-    /// Or each build of the day would wait for a server that is down.
+    /// Otherwise each build of the day would wait for a server that is down.
     func testAnOldListServesWhereTheServerIsDown() async throws {
         let asked = Counter()
         let server = try LoopbackServer { _ in
@@ -90,7 +90,7 @@ final class DEMTileListTests: XCTestCase {
 
     private func keepOldList(of source: ListTestSource) throws {
         let file = file(of: source)
-        Paths.ensure(file.deletingLastPathComponent())
+        Folders.ensure(file.deletingLastPathComponent())
         addTeardownBlock { FileTools.removeIfPresent(file) }
         try FileTools.write("N44E033\n", to: file)
         let old = Date(timeIntervalSince1970: 0)

@@ -2,11 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// Deflate and inflate, through libdeflate.
-///
-/// The boundary is what is checked: a complete wrapped stream rather than a bare deflate
-/// body, a damaged stream refused rather than half-inflated, and a declared size
-/// checked against what came out.
 final class DeflateTests: XCTestCase {
     private func roundTrip(
         _ payload: [UInt8],
@@ -31,18 +26,16 @@ final class DeflateTests: XCTestCase {
 
     func testWhatComesOutIsAWholeWrappedStreamAndNotJustTheDeflateBody() throws {
         let packed = try XCTUnwrap(Deflate.deflate(Array("the quick brown fox".utf8)))
-        // 0x78 is deflate with a 32 KB window; the 2 header bytes read as a big-endian
-        // value that is a multiple of 31.
+        // 0x78 is deflate with a window of 32 KB. The 2 bytes as a big-endian number divide by 31.
         XCTAssertEqual(packed[0], 0x78)
         XCTAssertEqual((Int(packed[0]) << 8 | Int(packed[1])) % 31, 0)
-        // A 4-byte adler32 tail follows; without it nothing checks the inflated bytes.
+        // Then the 4 bytes of adler32.
         XCTAssertGreaterThan(packed.count, 2 + 4)
     }
 
     func testAStreamIsTheSameBytesOnEveryMachine() throws {
-        // The library comes with kmap, so a tile does not depend on where it was packed.
-        // A new version of it may pack differently, and this is where that shows.
-        // Text with noise in it, from arithmetic that is the same everywhere.
+        // The packed bytes do not depend on the machine. A new version of libdeflate may change
+        // them.
         let word = Array("node way relation highway name ".utf8)
         var state: UInt32 = 20_261_008
         var payload: [UInt8] = []
@@ -75,7 +68,7 @@ final class DeflateTests: XCTestCase {
     }
 
     func testBytesThatDoNotCompressComeBackTheSame() throws {
-        // Input that deflate gains nothing on still has to survive the round trip.
+        // Deflate does not make this input shorter.
         var generator = SystemRandomNumberGenerator()
         let payload = (0..<50_000).map { _ in UInt8.random(in: 0...255, using: &generator) }
         XCTAssertEqual(try roundTrip(payload), payload)
@@ -86,7 +79,7 @@ final class DeflateTests: XCTestCase {
     }
 
     func testAPayloadTheSizeOfTheFormatsLargestBlobSurvives() throws {
-        // 32 MB is the PBF ceiling, and the one size at which a wrong buffer bound shows.
+        // The limit of PBF.
         let payload = [UInt8](repeating: 0x5A, count: 32 << 20)
         XCTAssertEqual(try roundTrip(payload), payload)
     }
@@ -110,8 +103,7 @@ final class DeflateTests: XCTestCase {
     }
 
     func testADamagedChecksumIsRefusedEvenThoughTheBodyInflated() throws {
-        // The adler32 tail is verified, so damage in the last 4 bytes is not read as
-        // good data.
+        // By the adler32.
         let payload = Array(String(repeating: "elevation. ", count: 300).utf8)
         var packed = try XCTUnwrap(Deflate.deflate(payload))
         packed[packed.count - 1] ^= 0x01
@@ -146,8 +138,6 @@ final class DeflateTests: XCTestCase {
     // MARK: The declared size
 
     func testAStreamThatInflatesToADifferentSizeThanClaimedIsRefused() throws {
-        // A PBF blob carries its own uncompressed size; a GeoTIFF tile's is implied by
-        // its dimensions.
         let payload = Array("thirty-two bytes of nothing much".utf8)
         let packed = try XCTUnwrap(Deflate.deflate(payload))
         var out = [UInt8](repeating: 0, count: payload.count)
@@ -159,7 +149,7 @@ final class DeflateTests: XCTestCase {
             }
         ) { error in
             XCTAssertEqual(
-                error as? Deflate.Failure,
+                error as? DeflateFailure,
                 .unexpectedSize(expected: payload.count - 1, got: payload.count)
             )
         }
@@ -182,8 +172,7 @@ final class DeflateTests: XCTestCase {
     // MARK: Several at once
 
     func testManyStreamsInflateAtOnceWithoutTreadingOnEachOther() {
-        // Each call takes working memory of its own, so blobs inflate on every core at
-        // once, each into a buffer of its own.
+        // From many threads at once.
         let payloads = (0..<64).map { i in
             Array(String(repeating: "block \(i) ", count: 500 + i).utf8)
         }

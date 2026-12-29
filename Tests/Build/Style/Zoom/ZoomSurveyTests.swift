@@ -57,27 +57,4 @@ final class ZoomSurveyTests: XCTestCase {
         XCTAssertEqual(spread.coarsest, 2)
         XCTAssertEqual(spread.rules, 2)
     }
-
-    func testARungReadsAsItsNumberAndNeverPastTheLadder() throws {
-        let (survey, _, _) = try surveyed()
-        let last = survey.rungs.bits.count - 1
-        XCTAssertTrue(survey.rungLabel(1).contains("1"))
-        XCTAssertEqual(survey.rungLabel(99), survey.rungLabel(last), "clamped to the last rung")
-        XCTAssertEqual(survey.rungLabel(-5), survey.rungLabel(0))
-        XCTAssertTrue(survey.startsAt(rung: 2).contains("2"))
-        XCTAssertTrue(survey.stopsAt(rung: 3).contains("3"))
-        XCTAssertNotEqual(survey.startsAt(rung: 2), survey.stopsAt(rung: 2), "two sentences, not one")
-    }
-
-    /// In the zoom grid a bare rung number would read as a distance.
-    func testEveryRungOfEveryLadderHasARoughScaleThatFitsItsColumn() {
-        for profile in LevelsProfile.all {
-            for bits in ZoomRungs(levels: profile.levels).bits {
-                let short = ZoomRungs.shortScale(bits: bits)
-                XCTAssertNotNil(short, "\(profile.id) rung \(bits)")
-                XCTAssertTrue(short?.hasPrefix("≈") ?? false, "\(profile.id) rung \(bits) reads as exact")
-                XCTAssertLessThanOrEqual(short?.count ?? 0, 6, "\(profile.id) rung \(bits)")
-            }
-        }
-    }
 }

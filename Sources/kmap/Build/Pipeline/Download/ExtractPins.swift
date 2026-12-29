@@ -1,7 +1,7 @@
 import Foundation
 
-/// Held in the work folder: another kmap may move a newer copy into the cache, and the splitter,
-/// which opens its input once a pass, would read 2 files as 1.
+/// Held in the work folder: another kmap may replace the extract in the cache, and the splitter
+/// opens its input once a pass.
 struct ExtractPins {
     let workDirectory: URL
 
@@ -19,7 +19,7 @@ struct ExtractPins {
     func pin(_ cached: URL) -> Bool {
         let pinned = url(of: cached)
         FileTools.removeIfPresent(pinned)
-        Paths.ensure(folder)
+        Folders.ensure(folder)
         return SuspectExtract.holding(cached) {
             FileTools.hardLink(FileTools.resolvingLinks(cached), at: pinned) || FileTools.exists(cached)
         }

@@ -1,28 +1,26 @@
 import Foundation
 
-/// Reads the identifying header of a Garmin TYP file.
+/// The identity of a TYP, compiled or source.
 ///
-/// A binary TYP starts with a 2-byte header length, then the literal "GARMIN TYP".
-/// The family id and product id sit at fixed offsets and must match the `--family-id` /
-/// `--product-id` mkgmap is invoked with, otherwise the device ignores the TYP entirely.
+/// The device ignores a TYP whose family and product differ from those of the map.
 struct TypInfo {
-    let url: URL
-    let familyID: Int
-    let productID: Int
-    let isBinary: Bool
-    /// The code page its labels are written in, where the file says; nil where it does not.
-    var codePage: Int?
-
+    /// After the length of the header, 2 bytes.
     static let signature = Array("GARMIN TYP".utf8)
     private static let codePageOffset = 0x15
     private static let familyIDOffset = 0x2F
     private static let productIDOffset = 0x31
+    /// Of a source: the identity may be outside its section.
+    private static let headLines = 200
 
-    /// Parses a `.typ` (binary) or `.txt` (mkgmap TYP source) file.
+    let url: URL
+    let familyID: Int
+    let productID: Int
+    let isBinary: Bool
+    /// Of the labels, nil where the file has none.
+    var codePage: Int?
+
     static func read(_ url: URL) -> TypInfo? {
-        let ext = url.pathExtension.lowercased()
-        if ext == "txt" { return readText(url) }
-        return readBinary(url)
+        url.pathExtension.lowercased() == "txt" ? readText(url) : readBinary(url)
     }
 
     private static func readBinary(_ url: URL) -> TypInfo? {
@@ -32,7 +30,6 @@ struct TypInfo {
             return nil
         }
         let bytes = [UInt8](head)
-        // The signature follows the 2-byte header length.
         guard bytes.count > 2 + signature.count,
             Array(bytes[2..<(2 + signature.count)]) == signature
         else { return nil }
@@ -50,23 +47,35 @@ struct TypInfo {
         )
     }
 
-    /// Past this a `.txt` is not a TYP source, and is not read whole to find that out.
-    private static let largestSource: Int64 = 64 << 20
-
     private static func readText(_ url: URL) -> TypInfo? {
-        guard FileTools.size(of: url) <= largestSource, let text = TypSource.text(of: url) else { return nil }
+        guard let text = TypText.read(url)?.text else { return nil }
         var family: Int? = nil
         var product = 1
         var page: Int?
-        // TextLines.of, not split: a CRLF file would be one line and no TYP at all.
-        for line in TextLines.of(text).prefix(200) {
-            guard let (key, noted) = TypSource.entry(of: line) else { continue }
+        // Its section may be after a long comment.
+        var isInSection = false
+        let lines = TextLines.of(text)
+        var next = 0
+        while next < lines.count {
+            let number = next, line = lines[number]
+            next += 1
+            if let header = TypSyntax.header(of: line) {
+                isInSection = header == "[_id]"
+                if header == "[_comments]" {
+                    next = TypSyntax.blockEnd(of: lines, from: number).next
+                    continue
+                }
+            }
+            guard isInSection || number < headLines else {
+                if family != nil { break }
+                continue
+            }
+            guard let (key, noted) = TypSyntax.entry(of: line) else { continue }
             let value = noted.split(separator: ";").first.map(String.init) ?? ""
             switch key.uppercased() {
-            // Numbers as mkgmap reads them: `FID=0x1234` too.
-            case "FID": family = TypSource.decodedInteger(value)
-            case "PRODUCTCODE": product = TypSource.decodedInteger(value) ?? 1
-            case "CODEPAGE": page = TypSource.decodedInteger(value)
+            case "FID": family = TypNumber.decoded(value)
+            case "PRODUCTCODE": product = TypNumber.decoded(value) ?? 1
+            case "CODEPAGE": page = TypNumber.decoded(value)
             default: break
             }
         }

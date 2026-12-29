@@ -317,7 +317,7 @@ final class SheetWriterTests: DeriveTestCase {
 
     func testARuleThatEndsWhereItsPictureDoesStays() throws {
         try FileTools.write("landuse=retail [0x12 resolution 20-23]\n", to: folder.appendingPathComponent("polygons"))
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
         let retail = try rule("landuse=retail", .area)
         XCTAssertEqual(sheet(retail, .area, [claim(0x12, 1...30, retail)], zoom: 23), [])
         XCTAssertEqual(
@@ -333,7 +333,7 @@ final class SheetWriterTests: DeriveTestCase {
     /// Few of the grounds are there close up, by the number of the houses on them.
     func testARuleOfFurtherOutTakesNoZoomWhereMostIsMissing() throws {
         try FileTools.write("landuse=retail [0x12 resolution 20-23]\n", to: folder.appendingPathComponent("polygons"))
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
         let retail = try rule("landuse=retail", .area)
         for (count, end) in [
             (GroundCount.of(28, absent: 62), nil), (.of(62, absent: 28), "+ landuse=retail [0x13 resolution 20-24]")
@@ -386,7 +386,7 @@ final class SheetWriterTests: DeriveTestCase {
             "highway=road | highway=bridleway [0x06 road_class=0 road_speed=1 resolution 20]\n",
             to: folder.appendingPathComponent("lines")
         )
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
         for (first, second, kind, split) in [
             (
                 "landuse=meadow", "landuse=grass", ElementKind.area,
@@ -409,7 +409,7 @@ final class SheetWriterTests: DeriveTestCase {
             "amenity=* & area!=no\n    [0x23 resolution 24]\n",
             to: folder.appendingPathComponent("polygons")
         )
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
         let family = try rule("amenity=*", .area), church = "amenity=place_of_worship"
         let claims = [claim(0x52, 1...10, family, tag: church)]
         for (banks, isWhole) in [(2, true), (3, false)] {
@@ -435,7 +435,7 @@ final class SheetWriterTests: DeriveTestCase {
 
     func testAFamilyRuleThatGoesOnIsWithoutTheKindsThatHaveTheirOwn() throws {
         try FileTools.write("amenity=* [0x23 resolution 24 continue]\n", to: folder.appendingPathComponent("polygons"))
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
         let family = try rule("amenity=*", .area), church = "amenity=place_of_worship"
         var undrawn = UndrawnRules()
         undrawn.rules = .of(
@@ -754,7 +754,7 @@ final class SheetWriterTests: DeriveTestCase {
                 witnessed: WitnessedRules(),
                 typDefined: [.point: [0x2f12]],
                 witnesses: witnesses,
-                rules: DefaultRuleBook.load(from: folder)
+                rules: DefaultRuleBookReader.book(from: folder)
             )
             XCTAssertEqual(writer.write().contains("- " + wifi), isSilenced)
         }

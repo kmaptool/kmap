@@ -2,7 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// A value behind a lock, shared by threads no actor can own.
 final class LockedTests: XCTestCase {
     func testEveryThreadCountsIntoTheSameValue() {
         let counter = Locked(0)
@@ -13,7 +12,6 @@ final class LockedTests: XCTestCase {
     }
 
     func testAChangeAndWhatItReturnsAreOneStep() {
-        // Taking a value out and reading what is left must not be two trips to the lock.
         let queue = Locked(["a", "b", "c"])
         let (taken, left) = queue.withLock { ($0.removeFirst(), $0.count) }
         XCTAssertEqual(taken, "a")

@@ -17,7 +17,7 @@ struct BuildEnd: BuildStep {
             log.error(ErrorWords.of(error))
         } else {
             log.ok("build finished")
-            if Measured.reported { timings.lines(of: board.stages).forEach { log.append($0) } }
+            if Measured.isOn { timings.lines(of: board.stages).forEach { log.append($0) } }
         }
         board.close()
         guard let error, !cancelled else { return nil }

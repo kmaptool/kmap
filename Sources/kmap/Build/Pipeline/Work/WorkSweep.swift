@@ -15,12 +15,12 @@ struct WorkSweep {
             else { return false }
             return Date().timeIntervalSince(touched) > Self.abandonedAfter
         }
-        for folder in FileTools.contents(of: root)
+        for folder in FolderListing.contents(of: root)
         where FileTools.isDirectoryItself(folder) && folder.lastPathComponent != keeping.lastPathComponent
             && abandoned(folder)
         {
-            // Moved aside under the lock and removed after it, or a build of that map starting
-            // meanwhile would be refused.
+            // Moved aside under the lock and removed after it, so that a build of that map is not
+            // refused meanwhile.
             var held = HeldLock(trying: FolderLock.url(FolderLock.workPrefix, for: folder))
             let aside = held != nil && abandoned(folder) ? WorkRemoval.setAside(folder) : nil
             held = nil

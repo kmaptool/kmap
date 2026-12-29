@@ -93,9 +93,9 @@ extension RecipeForm {
         case .codePage: return RecipeForm.codePageLabel(recipe.codePage)
         case .productName:
             if editing == .productName {
-                return draft + "▏  " + "\(draft.count)/\(BuildRecipe.productNameLimit)"
+                return draft + "▏  " + "\(draft.count)/\(ProductName.limit)"
             }
-            return recipe.shownProductName
+            return recipe.names.product
         case .familyID: return "\(recipe.familyID)  ·  " + t("tiles from %d", recipe.mapIDBase)
         case .routable: return onOff(recipe.routable)
         case .healRoads:
@@ -132,8 +132,8 @@ extension RecipeForm {
             guard recipe.format.writesCardFiles, case .count(let n) = recipe.splitMode else { return "—" }
             guard mode == .build else { return tn("%d file(s)", n) }
             let axis = SplitAxis.best(for: recipe.coverage)
-            return "\(n) · \(recipe.partNames(count: n, axis: axis).joined(separator: ", "))"
-        case .output: return editing == .output ? draft + "▏" : Paths.display(recipe.outputDirectory)
+            return "\(n) · \(recipe.names.parts(count: n, axis: axis).joined(separator: ", "))"
+        case .output: return editing == .output ? draft + "▏" : PathText.display(recipe.outputDirectory)
         case .build, .save: return ""
         }
     }

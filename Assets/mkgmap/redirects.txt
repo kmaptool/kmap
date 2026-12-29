@@ -2,8 +2,8 @@
 #
 # mkgmap's default style often splits a single real-world kind across several Garmin
 # type codes to capture a detail (has a shop, takes truck diesel, is a platform as well
-# as a stop). Under a TYP that styles those codes differently — or does not style one of
-# them at all, in which case the device draws its own marker — the result is the same
+# as a stop). Under a TYP that styles those codes differently - or does not style one of
+# them at all, in which case the device draws its own marker - the result is the same
 # kind of object wearing two or three different icons.
 #
 # This file redirects those variants onto the one code kmap styles. Applied to
@@ -23,7 +23,7 @@
 
 # Deliberately NOT redirected: amenity=fuel & shop=convenience [0x2e06].
 # In this style 0x2e06 is emitted by that one rule and nothing else, so the code does not
-# mean "convenience store" here — it means "filling station that has a shop". It keeps its
+# mean "convenience store" here - it means "filling station that has a shop". It keeps its
 # own code and gets its own icon, drawn as a sibling of 0x2f01 rather than as a shop.
 
 
@@ -90,8 +90,8 @@
 + shop=organic [0x2e02 resolution 24]  # kmap: 0x2e0a unstyled; a food shop belongs with the trolley
 
 # --- a camp site was painted twice, one icon exactly on top of the other. mkgmap emits
-# two type codes for it on purpose — its own comment says "different devices use
-# different codes for camp/caravan_site, have both!" — which is a sensible hedge for a
+# two type codes for it on purpose - its own comment says "different devices use
+# different codes for camp/caravan_site, have both!" - which is a sensible hedge for a
 # style that must suit every receiver, and wrong for one aimed at a known device with a
 # TYP that draws both codes. 0x2b05 stays reserved for tourism=lean_to, which is what it
 # depicts.
@@ -102,7 +102,7 @@
 
 @@ lines
 # --- a via ferrata was deleted from the map outright. mkgmap's reasoning is sound for a
-# general-purpose style — it must not appear as something a router will send you along —
+# general-purpose style - it must not appear as something a router will send you along -
 # but the result is that the one line you must not wander onto is drawn as nothing at all.
 # 0x37 is its own plain line; kmap puts a path's road under it (FerrataGradePass), so it
 # routes as a path. The label added by the trail warning rules says what it is.

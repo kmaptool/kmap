@@ -32,7 +32,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
         XCTAssertFalse(FileTools.exists(ViewfinderDEM.threeArcSeconds.indexFile))
     }
 
-    /// The finer source is down, and its index names an archive that has the cell.
+    /// The finer source is down, and its index lists an archive with the cell.
     func testTheNextSourceHasTheCell() async throws {
         try plant("VIEW3", all)
         let (build, unreached) = try await fetch(claimed: all, from: [.oneArcSecond, .threeArcSeconds])
@@ -51,7 +51,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
         }
     }
 
-    /// Nothing listens on the port, and an archive takes 14 s of tries.
+    /// Nothing listens on the port, and the tries of an archive take 14 s.
     func testAServerThatFailsIsAskedOnce() async throws {
         let archives = Dictionary(uniqueKeysWithValues: all.map { ("http://127.0.0.1:9/\($0).zip", [$0]) })
         try index(archives, .threeArcSeconds)
@@ -62,7 +62,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
         XCTAssertEqual(said(build).filter { $0.hasPrefix("fetching ") }.count, 1)
     }
 
-    /// Its archives are not known, so no cell of it is sea.
+    /// Its archives are unknown, so no cell of it is sea.
     func testASourceWithoutAnIndexHasNoSea() async throws {
         try plant("VIEW3", ["N44E034"])
         let build = context("view1,view3"), relief = Relief(build)
@@ -74,7 +74,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
 
     // MARK: Among the other sources
 
-    /// With no tile at all the build would end with no relief and report success.
+    /// Without a tile the build would end with no relief and report success.
     func testOnlyABuildWithoutATileFails() async throws {
         let server = try LoopbackServer { _ in .init(status: 404, headers: [("Content-Length", "0")]) }
         defer { server.stop() }
@@ -105,7 +105,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
         }
     }
 
-    /// No source but Viewfinder has a network here.
+    /// Only Viewfinder has a network here.
     func testASourceThatFailsLeavesItsCellsToTheOthers() async throws {
         try plant("VIEW3", all)
         for sources in ["copernicus1,view3", "gedtm1,view3"] {
@@ -118,7 +118,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
         }
     }
 
-    /// The next build goes on with it.
+    /// The next build continues with it.
     func testACellThatOnlyAFailedSourceMayHaveEndsTheBuild() async throws {
         try plant("COP1", ["N44E034", "N44E035", "N45E034"])
         let failed = context("copernicus1")
@@ -126,10 +126,10 @@ final class ViewfinderFetchTests: ReliefTestCase {
             _ = try await cascade(failed, Relief(failed), lists: nil)
             XCTFail("a hole in the relief, and no failure")
         } catch {
-            XCTAssertTrue(error is Network.Closed, "\(error)")
+            XCTAssertTrue(error is NetworkClosed, "\(error)")
         }
         XCTAssertTrue(said(failed).contains { $0.hasSuffix("1 tile(s) missing, not obtained from any source") })
-        Paths.ensure(GEDTM30.v12.cacheDirectory)
+        Folders.ensure(GEDTM30.v12.cacheDirectory)
         try GEDTM30.v12.marks.leaveSea(cell(45, 35))
         _ = try await cascade("copernicus1,gedtm1", lists: nil)
     }
@@ -147,7 +147,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
             _ = try await cascade("copernicus1", lists: nil)
             XCTFail("a hole in the relief, and no failure")
         } catch {
-            XCTAssertTrue(error is Network.Closed, "\(error)")
+            XCTAssertTrue(error is NetworkClosed, "\(error)")
         }
     }
 
@@ -173,7 +173,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
         XCTAssertTrue(land.first?.hasPrefix("1 tile(s) not published by the chosen sources (N45E035)") ?? false)
     }
 
-    /// As with a server that is down: the next build goes on with it.
+    /// As with a server that is down: the next build continues with it.
     func testWithoutAnUnpackerNoCellOfTheSourceCanCome() async throws {
         Archive.forget()
         _ = Archive.remembered { nil }
@@ -216,7 +216,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
         }
     }
 
-    /// "No tiles for this map" beside those in the cache is not true.
+    /// The message "No tiles for this map" would be false, as some are in the cache.
     func testACachedMapWithSeaIsNotSaidToHaveNoTiles() async throws {
         try plant("COP1", ["N44E034", "N44E035", "N45E034"])
         let part = try await cascade("copernicus1")
@@ -276,7 +276,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
         addTeardownBlock {
             for folder in [last.tifCacheDirectory, last.cacheDirectory] { FileTools.removeIfPresent(folder) }
         }
-        try Paths.make(last.tifCacheDirectory)
+        try Folders.make(last.tifCacheDirectory)
         try FileTools.write(try TIFFBuilder.wholeCell(cell(44, 34), of: 0x43), to: last.downloadedTif(cell(44, 34)))
         do {
             _ = try await cascade(build, Relief(build), lists: [])
@@ -287,8 +287,8 @@ final class ViewfinderFetchTests: ReliefTestCase {
         }
     }
 
-    /// No request goes to a server but that of Viewfinder.
-    /// - Parameter lists: of every source with a list; nil where it cannot be had.
+    /// Only the server of Viewfinder gets requests.
+    /// - Parameter lists: of every source with a list; nil where it is not available.
     private func cascade(_ sources: String, lists: Set<DegreeCell>? = []) async throws -> BuildContext {
         let build = context(sources)
         return try await cascade(build, Relief(build), lists: lists)
@@ -335,7 +335,7 @@ final class ViewfinderFetchTests: ReliefTestCase {
     }
 
     private func index(_ entries: [String: [String]], _ source: ViewfinderDEM) throws {
-        Paths.ensure(Paths.hgtCache)
+        Folders.ensure(Paths.hgtCache)
         try ViewfinderIndex(entries: entries).save(for: source)
     }
 

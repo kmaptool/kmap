@@ -10,7 +10,7 @@ enum RecoverReportData {
         more: (region: Region, codes: Int)? = nil
     ) -> JSONValue {
         [
-            "map": .string(Paths.expand(path).path),
+            "map": .string(PathText.expand(path).path),
             "frame": BoxData.of(report.frame),
             "extracts": .array(report.extracts.map { .string($0.path) }),
             "elements": .int(report.elements),

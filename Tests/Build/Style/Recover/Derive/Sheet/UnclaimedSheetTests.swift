@@ -98,7 +98,7 @@ final class UnclaimedSheetTests: XCTestCase {
     ) throws -> [String] {
         try FileTools.write(lines + "\n", to: folder.appendingPathComponent("lines"))
         try FileTools.write(points + "\n", to: folder.appendingPathComponent("points"))
-        let rules = DefaultRuleBook.load(from: folder)
+        let rules = DefaultRuleBookReader.book(from: folder)
         var seen = WitnessedRules()
         if let isOwnNumber = witnessed {
             for line in rules.allLines(forKind: "points") { seen.insert(line, .point, isOwnNumber: isOwnNumber) }

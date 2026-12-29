@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// `async` throughout: Linux's test list cannot name a synchronous main-actor method.
+/// Every test is `async`, as the test list on Linux cannot name a synchronous main-actor method.
 @MainActor
 final class ScreenKeysTests: XCTestCase {
     private var library: URL!
@@ -14,7 +14,7 @@ final class ScreenKeysTests: XCTestCase {
         try MainActor.assumeIsolated {
             ctx = AppContext(packs: PackNewsCheck(packs: [], ask: { _ in nil }))
 
-            let originals = TypLibrary.originalsDirectory()
+            let originals = TypKeptFiles.originalsDirectory()
             let before = Set(
                 (TypLibrary.contents() + TypLibrary.contents(in: originals))
                     .map(\.lastPathComponent)
@@ -48,7 +48,7 @@ final class ScreenKeysTests: XCTestCase {
         let screen = StyleListScreen()
         settle(screen)
 
-        // Each on a new screen, so 1 does not mask another.
+        // Each on a new screen, so that 1 does not mask another.
         XCTAssertTrue(
             pushed(StyleListScreen().alsoSettled(self).handle(.char("i"), ctx: ctx))
                 is ImportTypScreen,
@@ -130,7 +130,7 @@ final class ScreenKeysTests: XCTestCase {
     }
 
     func testRestoringSaysSoWhereThereIsNothingKeptToGoBackTo() async throws {
-        XCTAssertNil(TypLibrary.original(of: library))
+        XCTAssertNil(TypKeptFiles.original(of: library))
 
         let screen = StyleListScreen()
         selectLibraryStyle(screen)
@@ -167,7 +167,7 @@ final class ScreenKeysTests: XCTestCase {
             "the fixture must style at least one polygon"
         )
 
-        // The screen folds runs of codes, so rows are not the document's.
+        // The screen folds runs of codes, so its rows differ from those of the document.
         let screen = TypeBrowserScreen(document: document, kind: .polygon)
         settle(screen)
         var opened = false
@@ -201,7 +201,7 @@ final class ScreenKeysTests: XCTestCase {
     }
 
     func testEnterOnAnUnstyledTypeSaysToAddASectionInstead() async throws {
-        // The types that the TYP misses are found by the rules.
+        // The types missing in the TYP are found by the rules.
         _ = try await RealBaseStyle.directory()
         let document = StyleDocument.load(style)
         let rows = document.rows(.polygon)
@@ -244,7 +244,6 @@ final class ScreenKeysTests: XCTestCase {
             "l should swap the language"
         )
 
-        // It needs a code the rules emit.
         let reassign = TypeBrowserScreen(document: document, kind: .polygon)
         settle(reassign)
         if document.rules != nil {
@@ -351,7 +350,7 @@ final class ScreenKeysTests: XCTestCase {
     func testAForgottenPolygonIsListedFirstAndTheArrowPutsItIn() async throws {
         let source = TypSource.parse(try String(contentsOf: library, encoding: .utf8))
         try TypLibrary.save(
-            try TypEdit.addSection(in: source, kind: .polygon, code: 0x4d),
+            try TypSectionEdit.addSection(in: source, kind: .polygon, code: 0x4d),
             to: library
         )
         let text = try String(contentsOf: library, encoding: .utf8)
@@ -551,6 +550,25 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertFalse(ctx.settings.settings.keepWorkFiles)
     }
 
+    func testAStoredValueOutsideTheListIsInTheList() async {
+        let stored = ctx.settings.settings
+        let settings = ctx.settings
+        addTeardownBlock { @MainActor in settings.update { $0 = stored } }
+        let screen = SettingsValues(screen: SettingsScreen())
+
+        settings.update {
+            $0.maxNodesPerTile = 1_000_000; $0.javaHeapGB = 10
+        }
+        for (field, label) in [(SettingsField.maxNodes, "1000k"), (.heap, "10 GB")] {
+            let list = screen.dropdown(field, ctx)
+            XCTAssertEqual(list.map { $0.labels[$0.at] }, label)
+        }
+        screen.choose(.maxNodes, at: 0, ctx)
+        XCTAssertEqual(ctx.settings.settings.maxNodesPerTile, SettingsValues.nodeChoices[0])
+        screen.adjust(.heap, by: 1, ctx)
+        XCTAssertEqual(ctx.settings.settings.javaHeapGB, 12)
+    }
+
     func testTheOpenLanguageListIsOnScreen() async {
         let was = L10n.current
         let stored = ctx.settings.settings.uiLanguage
@@ -578,6 +596,372 @@ final class ScreenKeysTests: XCTestCase {
                 "\(language.nativeName) has to be in the open list"
             )
         }
+    }
+
+    /// Another program may change the file while a screen of the editor is open.
+    private func changeOutside(_ change: (String) -> String) throws {
+        try FileTools.write(change(try String(contentsOf: library, encoding: .utf8)), to: library)
+    }
+
+    func testAPolygonMovesFromTheLevelItHasInTheFile() async throws {
+        let screen = DrawOrderScreen(document: StyleDocument.load(style))
+        settle(screen)
+        XCTAssertEqual(screen.rows[safe: 1], .polygon(code: 0x4b, level: 1))
+        try TypLibrary.edit(library) { try DrawOrderEdit.setLevel(in: $0, code: 0x4b, to: 3) }
+        try changeOutside { $0 + "\n; from outside\n" }
+        _ = screen.handle(.left, ctx: ctx)
+        let text = try String(contentsOf: library, encoding: .utf8)
+        XCTAssertEqual(TypSource.parse(text).drawOrder.first { $0.code == 0x4b }?.level, 2)
+        XCTAssertTrue(text.contains("; from outside"))
+    }
+
+    func testASectionIsDeletedFromTheFileAsItIsNow() async throws {
+        let document = StyleDocument.load(style)
+        let screen = TypeBrowserScreen(document: document, kind: .polygon)
+        settle(screen)
+        let row = try XCTUnwrap(document.rows(.polygon).first { $0.code == 0x16 })
+        try changeOutside { $0 + "\n; from outside\n" }
+        screen.removeSection(row)
+        let text = try String(contentsOf: library, encoding: .utf8)
+        XCTAssertNil(TypSource.parse(text).section(.polygon, 0x16))
+        XCTAssertTrue(text.contains("; from outside"))
+        screen.removeSection(row)
+        XCTAssertTrue(screen.notice.isError, "it is gone")
+
+        try changeOutside { $0 + "; and more\n" }
+        screen.removeSection(row)
+        XCTAssertTrue(screen.document.source?.text.contains("; and more") == true, "read again after a refusal")
+    }
+
+    func testAStepIsFromTheLevelOfTheRowWhereAPolygonIsListedTwice() async throws {
+        try changeOutside { $0.replacingOccurrences(of: "Type=0x51,2\n", with: "Type=0x51,2\nType=0x4b,2\n") }
+        let screen = DrawOrderScreen(document: StyleDocument.load(style))
+        settle(screen)
+        select(screen, steps: 3)
+        XCTAssertEqual(screen.rows[safe: screen.list.selected], .polygon(code: 0x4b, level: 2))
+        _ = screen.handle(.right, ctx: ctx)
+        let order = TypSource.parse(try String(contentsOf: library, encoding: .utf8)).drawOrder
+        XCTAssertEqual(order.filter { $0.code == 0x4b }.map(\.level), [3])
+    }
+
+    func testARefusedStepLeavesTheCursorWhereItWas() async throws {
+        try changeOutside { $0.replacingOccurrences(of: "Type=0x51,2\n", with: "Type=0x51,2\nType=0x4b,3\n") }
+        let screen = DrawOrderScreen(document: StyleDocument.load(style))
+        settle(screen)
+        select(screen, steps: 3)
+        _ = screen.handle(.right, ctx: ctx)
+        XCTAssertTrue(screen.notice.isError)
+        XCTAssertEqual(screen.rows[safe: screen.list.selected], .polygon(code: 0x4b, level: 3))
+    }
+
+    func testATypedLevelIsCheckedAgainstTheFileAsItIsNow() async throws {
+        let screen = DrawOrderScreen(document: StyleDocument.load(style))
+        settle(screen)
+        try TypLibrary.edit(library) { try DrawOrderEdit.setLevel(in: $0, code: 0x51, to: 3) }
+        for key: KeyEvent in [.enter, .char("4"), .enter] { _ = screen.handle(key, ctx: ctx) }
+        XCTAssertFalse(screen.notice.isError, screen.notice.text ?? "")
+        try TypLibrary.edit(library) { try DrawOrderEdit.setLevel(in: $0, code: 0x51, to: 1) }
+        for key: KeyEvent in [.enter, .char("9"), .enter] { _ = screen.handle(key, ctx: ctx) }
+        XCTAssertTrue(screen.notice.isError)
+        XCTAssertTrue(screen.rows.contains(.polygon(code: 0x51, level: 1)), "read again after a refusal")
+    }
+
+    func testAPolygonFarOverTheOthersGoesDown() async throws {
+        try TypLibrary.edit(library) { try DrawOrderEdit.setLevel(in: $0, code: 0x4b, to: 9) }
+        let screen = DrawOrderScreen(document: StyleDocument.load(style))
+        settle(screen)
+        select(screen, steps: screen.rows.filter { $0.code != nil }.count - 1)
+        XCTAssertEqual(screen.rows[safe: screen.list.selected], .polygon(code: 0x4b, level: 9))
+        _ = screen.handle(.right, ctx: ctx)
+        XCTAssertTrue(screen.notice.isError)
+        _ = screen.handle(.left, ctx: ctx)
+        XCTAssertEqual(screen.rows[safe: screen.list.selected], .polygon(code: 0x4b, level: 8))
+    }
+
+    func testAnEntryWithoutASectionMovesToo() async throws {
+        try changeOutside { $0.replacingOccurrences(of: "Type=0x51,2\n", with: "Type=0x51,2\nType=0x4d,2\n") }
+        let screen = DrawOrderScreen(document: StyleDocument.load(style))
+        settle(screen)
+        select(screen, steps: screen.rows.filter { $0.code != nil }.count - 1)
+        XCTAssertEqual(screen.rows[safe: screen.list.selected], .polygon(code: 0x4d, level: 2))
+        _ = screen.handle(.right, ctx: ctx)
+        XCTAssertEqual(screen.rows[safe: screen.list.selected], .polygon(code: 0x4d, level: 3))
+    }
+
+    func testAPolygonThatTheFileHasNoMoreIsNotListedAgain() async throws {
+        let screen = DrawOrderScreen(document: StyleDocument.load(style))
+        settle(screen)
+        try TypLibrary.edit(library) { try TypSectionEdit.removeSection(in: $0, kind: .polygon, code: 0x4b) }
+        _ = screen.handle(.right, ctx: ctx)
+        XCTAssertTrue(screen.notice.isError)
+        XCTAssertFalse(screen.rows.contains { $0.code == 0x4b })
+    }
+
+    /// The screens report it, show the old content, and work again once the file is back.
+    func testAFileGoneFromUnderAScreenIsSaid() async throws {
+        let text = try Data(contentsOf: library)
+        let order = DrawOrderScreen(document: StyleDocument.load(style))
+        let types = TypeBrowserScreen(document: StyleDocument.load(style), kind: .polygon)
+        let editor = TypeEditScreen(style: style, kind: .polygon, code: 0x16, onEdited: {})
+        for screen: Screen in [order, types, editor] { settle(screen) }
+        let row = try XCTUnwrap(types.rows.first { $0.code == 0x16 })
+        select(editor, steps: try XCTUnwrap(editor.fields.firstIndex { $0.id == "label 0" }))
+        FileTools.removeIfPresent(library)
+
+        _ = order.handle(.right, ctx: ctx)
+        XCTAssertTrue(order.notice.isError)
+        XCTAssertFalse(order.rows.isEmpty)
+        types.removeSection(row)
+        XCTAssertTrue(types.notice.isError)
+        _ = editor.handle(.enter, ctx: ctx)
+        _ = editor.handle(.enter, ctx: ctx)
+        XCTAssertTrue(editor.messageIsError)
+        XCTAssertNotNil(editor.section)
+        XCTAssertFalse(FileTools.exists(library), "it is not made again")
+
+        try FileTools.write(text, to: library)
+        _ = order.handle(.right, ctx: ctx)
+        XCTAssertFalse(order.notice.isError, order.notice.text ?? "")
+        types.removeSection(row)
+        XCTAssertFalse(types.notice.isError, types.notice.text ?? "")
+    }
+
+    func testEnterChangesTheFieldUnderTheCursorWhateverRowsTheFileHasNow() async throws {
+        let screen = TypeEditScreen(style: style, kind: .point, code: 0x2a00, onEdited: {})
+        settle(screen)
+        let at = try XCTUnwrap(screen.fields.firstIndex { $0.id == "label 25" })
+        XCTAssertTrue(screen.fields[..<at].contains { $0.id == "addNight" })
+        select(screen, steps: at)
+        try TypLibrary.edit(library) { try TypNightEdit.addNightPicture(in: $0, code: 0x2a00) }
+        let before = try Data(contentsOf: library)
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertEqual(screen.editing?.id, "label 25")
+        XCTAssertEqual(try Data(contentsOf: library), before)
+    }
+
+    func testEnterOnARowThatTheFileHasNoMoreChangesNothing() async throws {
+        let screen = TypeEditScreen(style: style, kind: .point, code: 0x2a00, onEdited: {})
+        settle(screen)
+        select(screen, steps: try XCTUnwrap(screen.fields.firstIndex { $0.id == "addNight" }))
+        try TypLibrary.edit(library) { try TypNightEdit.addNightPicture(in: $0, code: 0x2a00) }
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertNil(screen.editing)
+        XCTAssertNil(screen.message)
+    }
+
+    func testAnEditRefusedForWhatTheFileHasNowShowsTheFile() async throws {
+        let screen = TypeEditScreen(style: style, kind: .polygon, code: 0x16, onEdited: {})
+        settle(screen)
+        select(screen, steps: try XCTUnwrap(screen.fields.firstIndex { $0.id == "colour 0" }))
+        _ = screen.handle(.enter, ctx: ctx)
+        try TypLibrary.edit(library) { try TypSectionEdit.removeSection(in: $0, kind: .polygon, code: 0x16) }
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertTrue(screen.messageIsError)
+        XCTAssertNil(screen.section)
+    }
+
+    /// Its place in the palette may be that of another colour by then.
+    func testAColourChangedOutsideIsNotWrittenOver() async throws {
+        let screen = TypeEditScreen(style: style, kind: .polygon, code: 0x16, onEdited: {})
+        settle(screen)
+        select(screen, steps: try XCTUnwrap(screen.fields.firstIndex { $0.id == "colour 0" }))
+        _ = screen.handle(.enter, ctx: ctx)
+        try TypLibrary.edit(library) {
+            try TypColourEdit.setColour(in: $0, kind: .polygon, code: 0x16, colourIndex: 0, to: "#123456", tag: "Xpm")
+        }
+        let before = try Data(contentsOf: library)
+        screen.draft = "#654321"
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertTrue(screen.messageIsError)
+        XCTAssertNil(screen.editing)
+        XCTAssertEqual(try Data(contentsOf: library), before)
+        // Of the file as shown now.
+        _ = screen.handle(.enter, ctx: ctx)
+        screen.draft = "#654321"
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertFalse(screen.messageIsError, screen.message ?? "")
+        XCTAssertNotEqual(try Data(contentsOf: library), before)
+    }
+
+    /// 0 is the colour of the day, 1 of the night.
+    func testAWrongColourStaysToBeCorrectedWhileItsPlaceIsThere() async throws {
+        let library = try XCTUnwrap(library)
+        for (night, changed, isOpen) in [
+            (false, nil, true), (false, 1, true), (false, 0, false), (true, 0, true), (true, 1, false)
+        ] as [(Bool, Int?, Bool)] {
+            let screen = TypeEditScreen(style: style, kind: .polygon, code: 0x16, onEdited: {})
+            settle(screen)
+            select(screen, steps: try XCTUnwrap(screen.fields.firstIndex { $0.id == "colour 0" }))
+            if night { _ = screen.handle(.right, ctx: ctx) }
+            _ = screen.handle(.enter, ctx: ctx)
+            if let changed {
+                try TypLibrary.edit(library) {
+                    try TypColourEdit.setColour(
+                        in: $0,
+                        kind: .polygon,
+                        code: 0x16,
+                        colourIndex: changed,
+                        to: night ? "#12345\(changed)" : "#65432\(changed)",
+                        tag: "Xpm"
+                    )
+                }
+            }
+            screen.draft = "no colour"
+            _ = screen.handle(.enter, ctx: ctx)
+            XCTAssertTrue(screen.messageIsError)
+            XCTAssertEqual(screen.editing != nil, isOpen, "\(night) \(changed ?? -1)")
+            XCTAssertEqual(screen.draft, isOpen ? "no colour" : "")
+        }
+    }
+
+    /// The rows are those of the day. A night colour may have none.
+    func testANightColourWithoutARowIsNoLongerEdited() async throws {
+        func write(day: [String]) throws {
+            func block(_ tag: String, _ colours: [String]) -> String {
+                let keys = ["a", "b"].prefix(colours.count)
+                let palette = zip(keys, colours).map { "\"\($0) c \($1)\"\n" }.joined()
+                return "\(tag)=\"2 1 \(colours.count) 1\"\n\(palette)\"a\(keys.last ?? "a")\"\n"
+            }
+            let point = block("DayXpm", day) + block("NightXpm", ["#111111", "#222222"])
+            let text = "[_id]\nFID=6324\n[end]\n[_point]\nType=0x2a00\n\(point)String=0x19,Кафе\n[end]\n"
+            try FileTools.write(text, to: library)
+        }
+        try write(day: ["#AAAAAA", "#BBBBBB"])
+        let screen = TypeEditScreen(style: style, kind: .point, code: 0x2a00, onEdited: {})
+        settle(screen)
+        select(screen, steps: try XCTUnwrap(screen.fields.firstIndex { $0.id == "colour 1" }))
+        _ = screen.handle(.right, ctx: ctx)
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertNotNil(screen.editing)
+        try write(day: ["#AAAAAA"])
+        screen.draft = "no colour"
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertTrue(screen.messageIsError)
+        XCTAssertNil(screen.editing)
+    }
+
+    /// The change comes while this one waits for the library.
+    func testAColourChangedDuringTheWaitIsNotWrittenOver() async throws {
+        let screen = TypeEditScreen(style: style, kind: .polygon, code: 0x16, onEdited: {})
+        settle(screen)
+        select(screen, steps: try XCTUnwrap(screen.fields.firstIndex { $0.id == "colour 0" }))
+        _ = screen.handle(.enter, ctx: ctx)
+        let isHeld = Locked(false), file = try XCTUnwrap(library)
+        Thread.detachNewThread {
+            TypLibrary.alone(in: file.deletingLastPathComponent()) {
+                isHeld.withLock { $0 = true }
+                Thread.sleep(forTimeInterval: 0.5)
+                try? TypLibrary.edit(file, library: file.deletingLastPathComponent()) {
+                    try TypColourEdit.setColour(
+                        in: $0,
+                        kind: .polygon,
+                        code: 0x16,
+                        colourIndex: 0,
+                        to: "#123456",
+                        tag: "Xpm"
+                    )
+                }
+            }
+        }
+        try await eventually("the lock", within: 10) { isHeld.withLock { $0 } }
+        screen.draft = "#654321"
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertTrue(screen.messageIsError)
+        XCTAssertNil(screen.editing)
+        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("#123456"))
+    }
+
+    func testADrawingOfAFileThatIsGoneIsNotCalledMissing() async throws {
+        let screen = TypeEditScreen(style: style, kind: .polygon, code: 0x16, onEdited: {})
+        settle(screen)
+        select(screen, steps: try XCTUnwrap(screen.fields.firstIndex { $0.id == "drawPicture" }))
+        FileTools.removeIfPresent(library)
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertTrue(screen.messageIsError)
+        XCTAssertTrue(screen.message?.contains(library.lastPathComponent) == true, screen.message ?? "")
+    }
+
+    func testAFieldIsWrittenToTheFileAsItIsNow() async throws {
+        let screen = TypeEditScreen(style: style, kind: .polygon, code: 0x16, onEdited: {})
+        settle(screen)
+        let at = try XCTUnwrap(screen.fields.firstIndex { if case .label = $0 { return true } else { return false } })
+        select(screen, steps: at)
+        try changeOutside { $0 + "\n; from outside\n" }
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertNotNil(screen.document.source?.text.range(of: "; from outside"), "read again")
+        try changeOutside { $0 + "; and more\n" }
+        screen.draft = "Lorem"
+        _ = screen.handle(.enter, ctx: ctx)
+        XCTAssertFalse(screen.messageIsError)
+        let text = try String(contentsOf: library, encoding: .utf8)
+        XCTAssertEqual(TypSource.parse(text).section(.polygon, 0x16)?.englishLabel, "Lorem")
+        XCTAssertTrue(text.contains("; and more"))
+    }
+
+    func testAChoiceIsTheValueOnTheScreenWhateverTheFileHasByNow() async {
+        let stored = ctx.settings.settings
+        let settings = ctx.settings
+        addTeardownBlock { @MainActor in settings.update { $0 = stored } }
+        settings.update { $0.javaHeapGB = 10 }
+        let values = SettingsValues(screen: SettingsScreen())
+        let at = values.dropdown(.heap, ctx)?.labels.firstIndex(of: "16 GB")
+        SettingsStore().update { $0.javaHeapGB = 8 }
+        values.choose(.heap, at: at ?? 0, ctx)
+        XCTAssertEqual(settings.settings.javaHeapGB, 16)
+
+        settings.update { $0.maxNodesPerTile = 1_234_567 }
+        let labels = values.dropdown(.maxNodes, ctx)?.labels ?? []
+        SettingsStore().update { $0.maxNodesPerTile = SettingsValues.nodeChoices[0] }
+        values.choose(.maxNodes, at: labels.count - 1, ctx)
+        XCTAssertEqual(settings.settings.maxNodesPerTile, SettingsValues.nodeChoices.last)
+    }
+
+    func testAChangeThatTheSettingsFileRefusedIsNotSaidToBeMade() async throws {
+        let file = Paths.settingsFile
+        let kept = try? Data(contentsOf: file)
+        let was = L10n.current
+        let other = ProfileStore(ctx.settings).add(named: "zz")
+        ProfileStore(ctx.settings).use(other.id)
+        FileTools.removeIfPresent(file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        defer {
+            L10n.use(was)
+            FileTools.removeIfPresent(file)
+            if let kept { try? FileTools.write(kept, to: file) }
+        }
+        let settings = SettingsScreen()
+        SettingsValues(screen: settings).choose(.uiLanguage, at: Lang.allCases.firstIndex(of: was) ?? 0, ctx)
+        XCTAssertNotEqual(settings.message, t("saved"))
+        XCTAssertNotNil(settings.message)
+
+        let detail = StyleDetailScreen(style: style)
+        settle(detail)
+        _ = detail.handle(.char("d"), ctx: ctx)
+        XCTAssertTrue(detail.messageIsError)
+
+        let list = StyleListScreen()
+        selectLibraryStyle(list)
+        _ = list.handle(.char("m"), ctx: ctx)
+        XCTAssertTrue(list.notice.isError)
+
+        let profiles = ProfilesScreen()
+        settle(profiles)
+        for _ in 0..<2 {
+            _ = profiles.handle(.char("m"), ctx: ctx)
+            XCTAssertTrue(profiles.notice.isError)
+        }
+
+        ctx.settings.update { $0.defaultStyleID = style.id }
+        _ = list.handle(.char("r"), ctx: ctx)
+        for key: KeyEvent in [.char("2"), .enter] { _ = list.handle(key, ctx: ctx) }
+        XCTAssertFalse(FileTools.exists(library))
+        XCTAssertTrue(list.notice.isError)
+        let now = list.styles.first { $0.id == ctx.settings.settings.defaultStyleID }
+        XCTAssertNotNil(now)
+        list.notice.clear()
+        for key: KeyEvent in [.char("d"), .char("y")] { _ = list.handle(key, ctx: ctx) }
+        XCTAssertNil(list.confirming)
+        XCTAssertTrue(list.notice.isError)
     }
 
     func testEnterOnTheDrawingRowOpensSomethingToChooseADrawingWith() async {
@@ -723,7 +1107,7 @@ final class ScreenKeysTests: XCTestCase {
             )
         )
         settle(screen)
-        // Colour 1 is there already, so painting with it changes nothing.
+        // Painting with the same colour changes nothing.
         _ = screen.handle(.tab, ctx: ctx)
         _ = screen.handle(.down, ctx: ctx)
         _ = screen.handle(.tab, ctx: ctx)
@@ -761,7 +1145,7 @@ final class ScreenKeysTests: XCTestCase {
         XCTAssertTrue(making.footerHints.contains { $0.label == "cancel" }, "n should ask")
         for c in "Gamma" { _ = making.handle(.char(c), ctx: ctx) }
         XCTAssertTrue(pushed(making.handle(.enter, ctx: ctx)) is ProfileEditScreen, "n")
-        XCTAssertNotNil(settings.profiles.first { $0.name == "Gamma" })
+        XCTAssertNotNil(ProfileStore(settings).all.first { $0.name == "Gamma" })
 
         for key: Character in ["c", "r"] {
             let screen = ProfilesScreen()
@@ -790,7 +1174,7 @@ final class ScreenKeysTests: XCTestCase {
         settle(choosing)
         _ = choosing.handle(.down, ctx: ctx)
         _ = choosing.handle(.char("m"), ctx: ctx)
-        XCTAssertNotEqual(settings.currentProfile.id, "a")
+        XCTAssertNotEqual(ProfileStore(settings).current.id, "a")
     }
 
     func testTheProfileListReachesItsCommandsFromARussianLayout() async {
@@ -800,7 +1184,7 @@ final class ScreenKeysTests: XCTestCase {
         // A question, or a refusal with 1 profile.
         XCTAssertTrue(
             screen.footerHints.contains { $0.label == "keep it" }
-                || ctx.settings.profiles.count == 1
+                || ProfileStore(ctx.settings).all.count == 1
         )
     }
 
@@ -883,7 +1267,7 @@ final class ScreenKeysTests: XCTestCase {
         try FileTools.write(Data(bytes), to: source)
         addTeardownBlock { try? FileManager.default.removeItem(at: source) }
 
-        let taken = try TypLibrary.take(at: source)
+        let taken = try TypImport.take(at: source)
         return try XCTUnwrap(StyleCatalog.libraryStyle(at: taken.url))
     }
 
@@ -900,7 +1284,7 @@ final class ScreenKeysTests: XCTestCase {
     }
 
     private func installFakeSeaPack() throws {
-        Paths.ensure(Paths.tools)
+        Folders.ensure(Paths.tools)
         try FileTools.write(ZipFixture.whole(bytes: 2_000_000), to: Paths.seaData)
         addTeardownBlock { FileTools.removeIfPresent(Paths.seaData) }
     }
@@ -1012,7 +1396,7 @@ extension ScreenKeysTests {
         _ = screen.handle(.char("]"), ctx: ctx)
         let before = try XCTUnwrap(screen.grid())
         _ = screen.handle(.mouse(MouseEvent(action: .press, x: 0, y: 0, isPrimary: true)), ctx: ctx)
-        // 1 would be undone even pixel by pixel.
+        // 1 pixel would be undone even pixel by pixel.
         for column in [4, 5] {
             _ = screen.handle(
                 .mouse(MouseEvent(action: .drag, x: 2 + 3 + column * 2, y: 2 + 1 + 1 + 3, isPrimary: true)),

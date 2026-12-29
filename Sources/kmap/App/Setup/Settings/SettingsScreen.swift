@@ -1,18 +1,15 @@
 import Foundation
 
-/// Preferences that persist between builds.
 final class SettingsScreen: Screen {
     var list = ListState()
     var editing: SettingsField?
     var draft = ""
     var message: String? { didSet { messageIsError = false } }
-    /// A refusal or a failure, drawn as one.
     private(set) var messageIsError = false
-    /// The open list: its field, its options, and the cursor in it.
     var picking: (field: SettingsField, labels: [String], at: Int)?
     /// The row the open list hangs under.
     var pickerRow: Int?
-    /// Whether to empty a cache: hours of downloads go with 1 key.
+    /// The question before a cache is emptied, as 1 key deletes hours of downloads.
     var asking: Question<SettingsField>?
 
     var page: Page { Page(t("settings"), keys: keys) }
@@ -87,7 +84,7 @@ final class SettingsScreen: Screen {
         switch key {
         case .ctrl("o"):
             if let wanted = field.wants,
-                let chosen = FilePicker.choose(wanted, startingAt: Paths.expand(draft), prompt: field.label)
+                let chosen = FilePicker.choose(wanted, startingAt: PathText.expand(draft), prompt: field.label)
             {
                 draft = chosen.nativePath
             }
@@ -118,7 +115,6 @@ final class SettingsScreen: Screen {
         return .none
     }
 
-    /// Enter: edit the text, clear the cache, or open the list.
     private func open(_ field: SettingsField, _ ctx: AppContext) {
         switch field {
         case .clearCache, .clearElevation:

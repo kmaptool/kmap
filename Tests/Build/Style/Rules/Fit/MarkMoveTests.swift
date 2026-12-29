@@ -12,7 +12,7 @@ final class MarkMoveTests: RuleTestCase {
     }
 
     func testALinkMovesToANumberThatRoutes() throws {
-        XCTAssertEqual(TypAugment.routableLines, 0x01...0x16)
+        XCTAssertEqual(TypMarks.routableLines, 0x01...0x16)
         let (text, count) = try moved(link + "\na=b [0x0d]", [0x0d: 0x16])
         XCTAssertEqual(text, "kmap:repair=* [0x16 road_class=0 road_speed=0 resolution 22]\na=b [0x0d]")
         XCTAssertEqual(count, 1)

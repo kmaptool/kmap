@@ -18,6 +18,6 @@ enum StartingChoices {
 
     static func of(profile name: String?, in store: SettingsStore) -> BuildChoices? {
         guard let name else { return bare }
-        return store.profile(named: name)?.choices
+        return ProfileStore(store).profile(named: name)?.choices
     }
 }

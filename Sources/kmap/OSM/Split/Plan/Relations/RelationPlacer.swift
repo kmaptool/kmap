@@ -6,8 +6,8 @@ struct RelationPlacer {
 
     /// Fewer are not worth a thread.
     private static let leastPerLane = 2048
-    /// Relations placed at a time. Their results are held until they are named.
-    private static let window = Machine.workers * leastPerLane
+    /// Relations placed at a time, as their results are held until they are numbered.
+    private static let window = Workers.besideIO * leastPerLane
 
     let relations: [Int64: RelationRecord]
     let carriedTiles: [Int64: Set<UInt16>]
@@ -37,7 +37,7 @@ struct RelationPlacer {
 
     private func tiles(of held: [Held], sets: TileSets, incomplete: IncompleteRelations?) -> [Set<UInt16>] {
         let everyTile = Set((0..<tileCount).map { UInt16($0) })
-        let lanes = max(1, min(Machine.workers, held.count / Self.leastPerLane))
+        let lanes = max(1, min(Workers.besideIO, held.count / Self.leastPerLane))
         return Lanes.map(held.count, lanes: lanes) { at -> Set<UInt16> in
             let (id, record) = held[at]
             if !record.carriesMembers { return followed(record, sets: sets) }

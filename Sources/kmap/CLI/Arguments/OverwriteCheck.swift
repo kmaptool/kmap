@@ -19,6 +19,6 @@ enum OverwriteCheck {
         if a.sameFile(as: b) { return true }
         let folder = a.deletingLastPathComponent()
         return a.lastPathComponent.caseInsensitiveCompare(b.lastPathComponent) == .orderedSame
-            && folder.sameFile(as: b.deletingLastPathComponent()) && FileTools.foldsCase(in: folder)
+            && folder.sameFile(as: b.deletingLastPathComponent()) && Volume.foldsCase(in: folder)
     }
 }

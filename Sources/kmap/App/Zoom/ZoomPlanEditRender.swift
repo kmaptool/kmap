@@ -205,14 +205,15 @@ extension ZoomPlanEditScreen {
             column.line(family.note, tone: theme.dim)
             column.gap()
             if let survey, let spread = survey.spread(family) {
+                let label = ZoomRungLabel(rungs: survey.rungs)
                 if let now = window(family) {
-                    column.line(survey.startsAt(rung: now.rungs.upperBound))
+                    column.line(label.startsAt(rung: now.rungs.upperBound))
                     if now.rungs.lowerBound > 0 {
-                        column.line(survey.stopsAt(rung: now.rungs.lowerBound), tone: theme.dim)
+                        column.line(label.stopsAt(rung: now.rungs.lowerBound), tone: theme.dim)
                     }
                 }
                 if plan.window(family) != nil {
-                    column.line(t("as it comes: %@", survey.rungLabel(spread.coarsest)), tone: theme.faint)
+                    column.line(t("as it comes: %@", label.name(spread.coarsest)), tone: theme.faint)
                 }
                 column.line(tn("%d rule(s) in the style", spread.rules), tone: theme.faint)
             } else {

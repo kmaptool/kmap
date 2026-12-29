@@ -76,7 +76,7 @@ final class DownloadStageTests: XCTestCase {
         let said = again.log.snapshot().map(\.text)
         XCTAssertTrue(
             said.contains {
-                $0.contains("published \(LoopbackServer.Reply.modified), the cached one is from \(older)")
+                $0.contains("published \(LoopbackReply.modified), the cached one is from \(older)")
             },
             "\(said)"
         )
@@ -118,7 +118,7 @@ final class DownloadStageTests: XCTestCase {
         let published = MD5.hex(of: body)
         try await cached(
             damaged,
-            stamp: CacheStamp(size: Int64(body.count), lastModified: LoopbackServer.Reply.modified, md5: published)
+            stamp: CacheStamp(size: Int64(body.count), lastModified: LoopbackReply.modified, md5: published)
         )
         server.headFails.withLock { $0 = true }
         server.failing.withLock { $0 = true }
@@ -144,7 +144,7 @@ final class DownloadStageTests: XCTestCase {
         let published = MD5.hex(of: body)
         try await cached(
             damaged,
-            stamp: CacheStamp(size: Int64(body.count), lastModified: LoopbackServer.Reply.modified, md5: published)
+            stamp: CacheStamp(size: Int64(body.count), lastModified: LoopbackReply.modified, md5: published)
         )
         _ = SuspectExtract.putAside(extract)
         XCTAssertFalse(FileTools.exists(extract))

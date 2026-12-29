@@ -7,22 +7,6 @@ import FoundationNetworking
 #endif
 
 final class RangeSessionTests: XCTestCase {
-    func testARangeAnsweredFromElsewhereIsRefused() {
-        XCTAssertTrue(RangeSession.serves("bytes 100-199/1000", asked: "bytes=100-199"))
-        XCTAssertTrue(RangeSession.serves("bytes 100-999/1000", asked: "bytes=100-"))
-        XCTAssertFalse(RangeSession.serves("bytes 0-99/1000", asked: "bytes=100-199"))
-        XCTAssertTrue(RangeSession.serves("", asked: "bytes=100-199"), "unreadable is taken on trust")
-        // Past the end would overfill the part.
-        XCTAssertFalse(RangeSession.serves("bytes 100-999/1000", asked: "bytes=100-199"))
-        XCTAssertTrue(RangeSession.serves("bytes 100-199/*", asked: "bytes=100-199"))
-    }
-
-    func testTheWholeSizeARangeSpeaksOfIsRead() {
-        XCTAssertEqual(RangeSession.wholeSize(in: "bytes 100-199/1200"), 1200)
-        XCTAssertNil(RangeSession.wholeSize(in: "bytes 100-199/*"))
-        XCTAssertNil(RangeSession.wholeSize(in: ""))
-    }
-
     /// Before anyone waits for it, and also while the wait begins.
     func testATaskStoppedAtAnyMomentEnds() async throws {
         let folder = try scratchFolder()

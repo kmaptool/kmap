@@ -4,8 +4,8 @@ struct ProfilesAnswer {
     let store: SettingsStore
 
     func give() -> Int32 {
-        let profiles = store.profiles
-        let current = store.currentProfile.id
+        let profiles = ProfileStore(store).all
+        let current = ProfileStore(store).current.id
         let width = min(Self.nameColumnLimit, profiles.map(\.name.count).max() ?? 0)
         for profile in profiles {
             CLILog.line(

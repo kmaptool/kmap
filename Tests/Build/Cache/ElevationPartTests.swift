@@ -17,7 +17,7 @@ final class ElevationPartTests: XCTestCase {
                 ofItemAtPath: cache.appendingPathComponent(name).path
             )
         }
-        ElevationPart.removeAbandoned(among: FileTools.contents(of: cache), of: .source)
+        ElevationPart.removeAbandoned(among: FolderListing.contents(of: cache), of: .source)
         XCTAssertEqual(
             Set(try FileManager.default.contentsOfDirectory(atPath: cache.path)),
             ["N45E006.hgt", "N45E007.hgt.5e6f7a8b.part", "notes.part"]
@@ -28,10 +28,10 @@ final class ElevationPartTests: XCTestCase {
         for name in ["N45E006.hgt", HGTSeamRecord.fileName] {
             let part = ElevationPart(of: URL(fileURLWithPath: "/cache/" + name)).url.lastPathComponent
             XCTAssertEqual(ElevationPart.whole(part), name)
-            XCTAssertTrue(CacheClearing.isOwn(part, in: .source), part)
+            XCTAssertTrue(CacheNames.isOwn(part, in: .source), part)
         }
         for name in ["notes.1a2b3c4d.part", "N45E006.hgt.part", "N45E006.hgt.1a2b3c4x.part", ".1a2b3c4d.part"] {
-            XCTAssertFalse(CacheClearing.isOwn(name, in: .source), name)
+            XCTAssertFalse(CacheNames.isOwn(name, in: .source), name)
         }
     }
 }

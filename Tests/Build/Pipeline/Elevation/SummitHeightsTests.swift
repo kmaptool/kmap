@@ -39,7 +39,7 @@ final class SummitHeightsTests: ReliefTestCase {
         try hill()
         let build = try build("copernicus3"), relief = Relief(build)
         let stale = build.recipe.workDirectory.appendingPathComponent("hgt-peaks/COP1", isDirectory: true)
-        Paths.ensure(stale)
+        Folders.ensure(stale)
         SummitHeights(context: build, relief: relief).burn([try summit("1060")])
         XCTAssertFalse(FileTools.exists(stale))
     }
@@ -109,7 +109,7 @@ final class SummitHeightsTests: ReliefTestCase {
             XCTAssertEqual(tiles.count, 2)
             let root = recipe.workDirectory.appendingPathComponent("hgt-peaks", isDirectory: true)
             let summits = try SummitScan.summits(in: [url])
-            // A name as long as no file system has.
+            // Longer than any file system allows.
             let long = String(repeating: "x", count: 300)
             let burned = heights.burn(
                 summits,
@@ -119,7 +119,7 @@ final class SummitHeightsTests: ReliefTestCase {
                 }
             )
             XCTAssertEqual(burned.values.map(\.lastPathComponent), [left])
-            XCTAssertEqual(FileTools.contents(of: root).map(\.lastPathComponent), [left])
+            XCTAssertEqual(FolderListing.contents(of: root).map(\.lastPathComponent), [left])
             let texts = build.log.snapshot().map(\.text)
             XCTAssertEqual(texts.filter { $0.hasPrefix("summit heights left out: ") }.count, 1)
             XCTAssertTrue(texts.contains { $0.hasPrefix("1 summit height(s) written into 1 tile(s)") }, "\(texts)")
@@ -133,7 +133,7 @@ final class SummitHeightsTests: ReliefTestCase {
         try hill()
         let build = try build("copernicus3"), relief = Relief(build)
         let old = build.recipe.workDirectory.appendingPathComponent("hgt-peaks/COP3", isDirectory: true)
-        Paths.ensure(old)
+        Folders.ensure(old)
         try FileTools.write(Data(count: side * side * 2), to: old.appendingPathComponent("N44E034.hgt"))
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: old.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: old.path) }

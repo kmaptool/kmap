@@ -13,7 +13,7 @@ final class RegionOutlinesTests: ReliefTestCase {
         return Region(id: "test/\(name)", name: name, parentID: nil, pbfURL: url, bbox: box, boxes: [box])
     }
 
-    private let missing = LoopbackServer.Reply(status: 404, headers: [("Content-Length", "0")])
+    private let missing = LoopbackReply(status: 404, headers: [("Content-Length", "0")])
 
     /// The contours and the relief would be cut by different ground.
     func testAllTheStepsOfABuildHaveTheFirstAnswer() async throws {

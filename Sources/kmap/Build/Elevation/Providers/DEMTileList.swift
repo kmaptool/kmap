@@ -42,7 +42,7 @@ struct DEMTileList {
             if kept != nil, !Task.isCancelled { Self.postpone(file, from: Date()) }
             return kept
         }
-        Paths.ensure(file.deletingLastPathComponent())
+        Folders.ensure(file.deletingLastPathComponent())
         try? FileTools.write(data, to: file)
         return cells
     }

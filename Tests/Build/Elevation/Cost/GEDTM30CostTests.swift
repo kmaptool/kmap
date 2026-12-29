@@ -29,7 +29,7 @@ final class GEDTM30CostTests: ReliefTestCase {
         XCTAssertEqual(all.size, DownloadSize(bytes: whole, isExact: true, asked: 0))
         XCTAssertEqual(all.claimed, [cell(44, 10)], "the raster ends before 50 E")
         XCTAssertEqual(all.published, 1)
-        Paths.ensure(source.chunks.directory)
+        Folders.ensure(source.chunks.directory)
         try FileTools.write(Data(count: spans[0].count), to: source.chunks.file(spans[0]))
         let rest = await cost.cost(of: cells)
         XCTAssertEqual(rest.size?.bytes, whole - Int64(spans[0].count))
@@ -47,7 +47,7 @@ final class GEDTM30CostTests: ReliefTestCase {
         XCTAssertEqual(cost.size, .zero)
     }
 
-    /// The source is there, and another try will not help.
+    /// The source is available, and another try will not help.
     func testAFileThatDoesNotReadIsNoSilence() async throws {
         let page = Data(String(repeating: "<html>sign in</html>", count: 100).utf8)
         let server = try LoopbackServer { .serving(page, to: $0) }
@@ -64,7 +64,7 @@ final class GEDTM30CostTests: ReliefTestCase {
     func testAMarkedCellIsNotAskedFor() throws {
         let cost = GEDTM30Cost(source: source)
         XCTAssertFalse(cost.hasNothing(for: cell(44, 10)) || cost.holds(cell(44, 10)))
-        Paths.ensure(source.cacheDirectory)
+        Folders.ensure(source.cacheDirectory)
         try source.marks.leaveSea(cell(44, 10))
         XCTAssertTrue(cost.hasNothing(for: cell(44, 10)))
         try FileTools.write(Data(count: source.grid.bytes), to: source.cachedTile(cell(44, 11)))
@@ -74,7 +74,7 @@ final class GEDTM30CostTests: ReliefTestCase {
     /// It is requested from the next source.
     func testAMarkedCellIsNotWanted() async throws {
         let marked = cell(44, 34), marks = GEDTM30.v12.marks
-        Paths.ensure(marks.directory)
+        Folders.ensure(marks.directory)
         try marks.leaveOutside(marked)
         defer { FileTools.removeIfPresent(marks.outside(marked)) }
         let cost = ElevationCost(

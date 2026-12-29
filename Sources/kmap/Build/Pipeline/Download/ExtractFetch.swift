@@ -68,7 +68,11 @@ struct ExtractFetch: BuildStep {
                 )
                 // The size is not known at first.
                 if progress.total > 0 {
-                    board.detail(.download, label + progress.line(secondsLeft: left), fraction: part(progress.fraction))
+                    board.detail(
+                        .download,
+                        label + DownloadLine.text(progress, secondsLeft: left),
+                        fraction: part(progress.fraction)
+                    )
                 }
                 try? await Task.sleep(nanoseconds: StageBoard.progressTick)
             }

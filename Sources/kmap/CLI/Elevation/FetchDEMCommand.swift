@@ -21,7 +21,7 @@ struct FetchDEMCommand: CLICommand {
             return CLIOutput.refuse("--source=\(id) is not one of view1, view3")
         }
 
-        guard let inUse = await CacheClearing.holdingOff(elevation: true) else { return CLIOutput.cancelled() }
+        guard let inUse = await CacheUseLock.holdingOff(elevation: true) else { return CLIOutput.cancelled() }
         defer { withExtendedLifetime(inUse) {} }
         do {
             let file = source.cachedTile(cell)

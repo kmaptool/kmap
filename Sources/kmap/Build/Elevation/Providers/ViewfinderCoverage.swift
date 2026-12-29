@@ -8,7 +8,7 @@ enum ViewfinderCoverage {
 
     /// Whether the page came to its end. A connection may close in the middle without an error.
     static func isWhole(_ page: Data) -> Bool {
-        CodePage.latin1(page).range(of: "</html>", options: [.caseInsensitive, .backwards]) != nil
+        CodePageDecoder.latin1(page).range(of: "</html>", options: [.caseInsensitive, .backwards]) != nil
     }
 
     /// The names of the tiles by the URL of the archive.

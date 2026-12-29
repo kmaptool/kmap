@@ -38,7 +38,7 @@ final class SplitCommandTests: XCTestCase {
                 code = SplitCommand(arguments: [extract.path, "--output-dir", out.path] + flags).run()
             }
             XCTAssertEqual(code, 0, written.error)
-            return FileTools.contents(of: out, extension: "pbf").map(\.lastPathComponent).sorted()
+            return FolderListing.contents(of: out, extension: "pbf").map(\.lastPathComponent).sorted()
         }
         XCTAssertEqual(try tiles(), ["63410001.osm.pbf"])
         let cut = try tiles("--mapid=70000001", "--max-nodes=1500")

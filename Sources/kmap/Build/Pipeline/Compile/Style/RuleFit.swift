@@ -2,7 +2,7 @@ import Foundation
 
 struct RuleFit: BuildStep {
     let context: BuildContext
-    let typ: TypAugment.Result?
+    let typ: AugmentedTyp?
 
     private var ownCopy: URL? {
         let ours = workDirectory.standardizedFileURL.path + "/"
@@ -56,7 +56,7 @@ struct RuleFit: BuildStep {
             finest: recipe.levels.finest,
             borrowing: PortTwins.twinBorrowing(in: typ)
         ).apply(to: rules) { found, taken in
-            let twins = TypAugment.twinRoads(in: typ, roads: found, taken: taken)
+            let twins = TypRoadTwins.add(to: typ, roads: found, taken: taken)
             roads = Set(twins.keys)
             return twins
         }
@@ -69,7 +69,7 @@ struct RuleFit: BuildStep {
         let quiet = try PaletteFilter(palette: source, chosen: Self.handPicked()).apply(to: rules, log: log)
         // What is still drawn without a picture is made transparent.
         guard let copy = ownCopy, !quiet.left.values.allSatisfy(\.isEmpty) else { return }
-        guard let cleared = TypAugment.paintClear(quiet.left, in: copy) else {
+        guard let cleared = ClearPaint.paint(quiet.left, in: copy) else {
             log.warn("the TYP copy could not be changed: some numbers are drawn in the default style of the receiver")
             return
         }

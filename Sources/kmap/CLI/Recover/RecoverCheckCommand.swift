@@ -14,9 +14,9 @@ struct RecoverCheckCommand: CLICommand {
         guard flags.positionals.count == 2 else {
             return CLIOutput.refuse("usage: kmap recover-check <original.img> <rebuilt.img> [--extract=FILE.pbf]…")
         }
-        let original = Paths.expand(flags.positionals[0])
-        let rebuilt = Paths.expand(flags.positionals[1])
-        let extracts = flags.values("extract").map { Paths.expand($0) }
+        let original = PathText.expand(flags.positionals[0])
+        let rebuilt = PathText.expand(flags.positionals[1])
+        let extracts = flags.values("extract").map { PathText.expand($0) }
         do {
             let compared = try await compare(original, with: rebuilt, extracts: extracts)
             return TagComparisonAnswer(compared: compared).give()
@@ -42,6 +42,6 @@ struct RecoverCheckCommand: CLICommand {
     }
 
     private func typSource(of img: URL) -> TypSource? {
-        ImgContainer.typ(in: img).map { TypSource.parse(TypDecompiler.source($0)) }
+        (try? ImgTyp.decoded(in: img)).map { TypSource.parse(TypDecompiler.source($0)) }
     }
 }

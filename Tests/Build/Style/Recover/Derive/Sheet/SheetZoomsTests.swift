@@ -25,7 +25,7 @@ final class SheetZoomsTests: PortTestCase {
         }
         let folder = try folder(points: (drawn.isEmpty ? [rules] : drawn.keys.sorted()).joined(separator: "\n") + "\n")
         return SheetZooms(
-            rules: DefaultRuleBook.load(from: folder),
+            rules: DefaultRuleBookReader.book(from: folder),
             numbers: NumberLevels([dump], levels: levels),
             witnesses: try witnesses(drawn, folder)
         )

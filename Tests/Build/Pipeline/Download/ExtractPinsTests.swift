@@ -16,7 +16,7 @@ final class ExtractPinsTests: XCTestCase {
 
         let fresh = cache.appendingPathComponent("fresh")
         try FileTools.write(Data("new".utf8), to: fresh)
-        try FileTools.replace(cached, with: fresh)
+        try FileReplacement.replace(cached, with: fresh)
         XCTAssertEqual(try String(contentsOf: pinned, encoding: .utf8), "old")
 
         XCTAssertTrue(pins.pin(cached))

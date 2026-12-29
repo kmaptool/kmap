@@ -16,7 +16,7 @@ final class TifCommandTests: XCTestCase {
         fixture.samples = (0..<12).map(Float.init)
         let tif = try TIFFFixture.write(fixture, into: folder, as: "a.tif")
         XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
-        // Opened both ways, as a reader alone waits for a writer.
+        // Opened for both, as a reader alone waits for a writer.
         let reader = open(pipe.path, O_RDWR)
         defer { close(reader) }
         XCTAssertEqual(run([tif.path, "--dump", pipe.path]).code, 0)
@@ -69,6 +69,6 @@ final class TifCommandTests: XCTestCase {
         try Data(bytes).write(to: damaged)
         XCTAssertEqual(run([damaged.path, "--dump", dump.path]).code, CLIExit.failed)
         XCTAssertEqual(try Data(contentsOf: dump), samples, "the earlier one is left")
-        XCTAssertEqual(FileTools.contents(of: folder).count, 3)
+        XCTAssertEqual(FolderListing.contents(of: folder).count, 3)
     }
 }

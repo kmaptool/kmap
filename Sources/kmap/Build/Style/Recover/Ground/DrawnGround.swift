@@ -1,7 +1,7 @@
 import Foundation
 
-/// Where a map draws: a box per finest subdivision, weighed by its RGN bytes. `tiles` is the
-/// ground it covers. Both lie within -180...180, split at 180 deg.
+/// Where a map draws: a box per finest subdivision, weighed by its RGN bytes. `tiles` is the ground
+/// it covers. Both are within -180...180.
 struct DrawnGround {
     let spots: [DrawnSpot]
     let tiles: [BBox]
@@ -26,21 +26,21 @@ struct DrawnGround {
             directory.filter { $0.ext.uppercased() == "TRE" }.map { ($0.name, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        let tiles = MapCoverage.tiles(in: img)
-        let boxes = tiles.map { BBox(minLon: $0.minLon, minLat: $0.minLat, maxLon: $0.maxLon, maxLat: $0.maxLat) }
+        let tiles = MapTiles.of(img, files: directory)
+        let boxes = tiles.map(\.box)
         // A tile with no data at the detail level is 1 box weighed by its RGN size.
         var spots = Lanes.map(tiles.count) { at -> [DrawnSpot] in
             let detail = trees[tiles[at].name].map { Self.detail(of: $0, in: img, within: boxes[at]) } ?? []
             return detail.isEmpty ? [DrawnSpot(box: boxes[at], weight: sizes[tiles[at].name] ?? 0)] : detail
         }.flatMap { $0 }
-        // All weights 0: weighed by area instead, which is less exact at border tiles.
+        // All weights are 0: weighed by area, which is less exact at border tiles.
         if spots.allSatisfy({ $0.weight <= 0 }) {
             spots = spots.map { DrawnSpot(box: $0.box, weight: max($0.box.squareDegrees, 1e-9)) }
         }
         self.init(spots: spots, tiles: boxes)
     }
 
-    private static func detail(of tre: ImgContainer.SubFile, in img: URL, within tile: BBox) -> [DrawnSpot] {
+    private static func detail(of tre: ImgSubFile, in img: URL, within tile: BBox) -> [DrawnSpot] {
         guard let data = ImgContainer.read(tre, from: img), let tree = try? SubdivisionTree(data, tile: tre.name)
         else { return [] }
         let middle = (tile.minLon + tile.maxLon) / 2

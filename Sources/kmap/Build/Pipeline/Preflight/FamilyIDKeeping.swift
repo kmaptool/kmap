@@ -6,18 +6,18 @@ struct FamilyIDKeeping: BuildStep {
 
     /// One another map holds is warned of: the 2 hide each other on a device.
     func keep() {
-        let key = BuildRecipe.identityKey(recipe.regions)
+        let key = FamilyIDs.key(for: recipe.regions)
         let id = recipe.familyID
         // For this run only: stored, the next build would move it again. A pending note waits for
         // the map's own id.
-        if BuildRecipe.reservedFamilyIDs.contains(id) {
+        if FamilyID.reserved.contains(id) {
             log.warn("family id \(id) is mkgmap's own default: a map another tool built with it hides this one")
             return
         }
         // A stored reserved id was replaced in silence.
         let stored = settings.settings.familyIDs[key]
-        let replaced = stored.flatMap { BuildRecipe.reservedFamilyIDs.contains($0) && $0 != id ? $0 : nil }
-        if let old = settings.movedFamilyID(for: key) ?? replaced {
+        let replaced = stored.flatMap { FamilyID.reserved.contains($0) && $0 != id ? $0 : nil }
+        if let old = FamilyIDs(settings).moved(for: key) ?? replaced {
             log.warn(
                 "family id \(old) is mkgmap's own default, shared with maps other tools build:"
                     + " this map is \(id) from now on — remove its old copy from the device"

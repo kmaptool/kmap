@@ -48,8 +48,8 @@ struct SheetWriter {
     }
 
     mutating func write() -> [String] {
-        // 2 passes: the first learns how each code came out painted, so the second can paint a
-        // bare rule alike, whatever the rule order.
+        // 2 passes: the first records how each code is painted, and the second paints a bare rule
+        // alike, whatever the order of the rules.
         _ = claimedRuleSheet(known: SheetLadders())
         let learned = ladders
         var sheet = claimedRuleSheet(known: learned)
@@ -117,22 +117,22 @@ struct SheetWriter {
     private mutating func ruleSheet(_ entry: ClaimedRule, known: SheetLadders) -> [String] {
         guard let line = entry.lines.first else { return [] }
         let picture = picture(of: line, entry.kind)
-        let told = ClaimRanking.told(
-            ClaimRanking.claimsByCode(entry),
+        let told = ClaimEvidence.told(
+            ClaimEvidence.claimsByCode(entry),
             by: witnesses.of(line, entry.kind),
             isOwn: line.isRoad || !witnesses.own(line, entry.kind).isEmpty
         )
-        var byType = ClaimRanking.led(
+        var byType = ClaimEvidence.led(
             by: picture,
             line.isRoad ? routed(line, entry.kind, told) : told,
             among: witnesses.own(line, entry.kind)
         )
         if undrawn.isLeftOutClosest(line, entry.kind) {
-            byType = ClaimRanking.furtherOut(byType, than: closest, picture: picture?.type)
+            byType = ClaimEvidence.furtherOut(byType, than: closest, picture: picture?.type)
         }
         // Without evidence from its objects its pictures decide.
-        let ends = undrawn.endsFurtherOut(line, entry.kind) ?? !ClaimRanking.isSeen(byType, at: closest)
-        let further = ends ? ClaimRanking.furtherOut(byType, than: closest, picture: picture?.type) : [:]
+        let ends = undrawn.endsFurtherOut(line, entry.kind) ?? !ClaimEvidence.isSeen(byType, at: closest)
+        let further = ends ? ClaimEvidence.furtherOut(byType, than: closest, picture: picture?.type) : [:]
         guard let highest = further.values.flatMap(\.resolutions.keys).max() else {
             let sheet = ruleSheet(line, entry.kind, byType, known: known)
             let kept = sheet.isEmpty ? SheetRuleText.keptWhole(line) : sheet
@@ -241,7 +241,7 @@ struct SheetWriter {
         _ kind: ElementKind,
         _ claims: [Int: CodeClaim]
     ) -> [Int: CodeClaim] {
-        ClaimRanking.telling(claims, bare: bare(claims, kind), among: witnesses.own(line, kind))
+        ClaimEvidence.telling(claims, bare: bare(claims, kind), among: witnesses.own(line, kind))
     }
 
     /// The codes without a picture.
@@ -257,8 +257,10 @@ struct SheetWriter {
         _ claims: [Int: CodeClaim],
         known: SheetLadders
     ) -> [String]? {
-        guard !line.isRoad, let head = line.wildcardHead(), let number = line.number else { return nil }
-        let shared = ClaimRanking.shared(claims, among: undrawn.drawnKinds(of: line, kind))
+        guard !line.isRoad, let head = RuleNarrowing.wildcardHead(of: line.text), let number = line.number else {
+            return nil
+        }
+        let shared = ClaimEvidence.shared(claims, among: undrawn.drawnKinds(of: line, kind))
         guard !shared.own.isEmpty else { return nil }
         var sheet: [String] = []
         for (kinds, claims) in shared.own {
@@ -290,7 +292,7 @@ struct SheetWriter {
         guard let most, claims[most.key] == nil else { return claims }
         // Those over few of its objects are of another road. Zoomed out few are recognized.
         let finest = most.value.zooms.keys.max() ?? 0
-        var told = ClaimRanking.told(claims, by: own).filter {
+        var told = ClaimEvidence.told(claims, by: own).filter {
             Double($0.value.weight) >= DeriveThresholds.sameElements * Double(most.value.count)
                 || ($0.value.resolutions.keys.max() ?? finest) < finest
         }

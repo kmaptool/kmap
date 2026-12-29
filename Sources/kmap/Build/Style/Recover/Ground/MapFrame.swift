@@ -1,24 +1,15 @@
 import Foundation
 
 enum MapFrame {
-    /// From the tiles' headers alone. Tiles either side of 180 deg give a frame across it, its
-    /// east edge past 180.
+    /// From the headers of the tiles. Across 180 deg the east edge is past 180.
     static func of(_ img: URL) -> BBox {
-        around(
-            MapCoverage.tiles(in: img).map {
-                BBox(minLon: $0.minLon, minLat: $0.minLat, maxLon: $0.maxLon, maxLat: $0.maxLat)
-            }
-        )
+        around(MapTiles.of(img).map(\.box))
     }
 
     static func around(_ tiles: [BBox]) -> BBox {
         let sides = tiles.flatMap(\.sidesOf180).filter(\.isValid)
-        var frame = BBox.empty
-        for side in sides {
-            frame.extend(lon: side.minLon, lat: side.minLat)
-            frame.extend(lon: side.maxLon, lat: side.maxLat)
-        }
-        // The widest gap between the tiles: the map is the rest of the circle, through 180 deg.
+        var frame = sides.reduce(BBox.empty) { $0.union($1) }
+        // The widest gap between the tiles. The map is the rest of the circle.
         if let gap = LongitudeCircle.gapInside(sides.map { ($0.minLon, $0.maxLon) }) {
             frame.minLon = gap.east
             frame.maxLon = gap.west + 360

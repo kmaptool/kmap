@@ -31,7 +31,7 @@ final class GEDTM30ChunksTests: XCTestCase {
             chunks.appendingPathComponent("1-2.deflate"),
             to: Date().addingTimeInterval(-30 * 86400)
         )
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         var other = HeldLock(trying: DownloadLock.file(for: chunks))
         XCTAssertNotNil(other)
         XCTAssertEqual(GEDTM30Chunks().dropStale(), 0, "another kmap converts from them")
@@ -50,11 +50,11 @@ final class GEDTM30ChunksTests: XCTestCase {
         let chunks = GEDTM30Chunks(), old = chunks.file(GEDTM30Span(offset: 88, count: 3))
         let lock = DownloadLock.file(for: chunks.directory)
         addTeardownBlock { for file in [old, lock] { FileTools.removeIfPresent(file) } }
-        try Paths.make(chunks.directory)
+        try Folders.make(chunks.directory)
         try Data(count: 3).write(to: old)
         try FileDates.setModified(old, to: Date().addingTimeInterval(-30 * 86400))
         FileTools.removeIfPresent(lock)
-        try Paths.make(lock)
+        try Folders.make(lock)
         XCTAssertEqual(chunks.dropStale(), 0)
         XCTAssertTrue(FileTools.exists(old))
         FileTools.removeIfPresent(lock)
@@ -66,7 +66,7 @@ final class GEDTM30ChunksTests: XCTestCase {
         let chunks = GEDTM30Chunks(), span = GEDTM30Span(offset: 77, count: 10)
         addTeardownBlock { FileTools.removeIfPresent(chunks.file(span)) }
         XCTAssertFalse(chunks.has(span))
-        try Paths.make(chunks.directory)
+        try Folders.make(chunks.directory)
         for (size, isWhole) in [(0, false), (9, false), (10, true)] {
             try FileTools.write(Data(count: size), to: chunks.file(span))
             XCTAssertEqual(chunks.has(span), isWhole, "\(size)")

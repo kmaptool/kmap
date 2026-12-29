@@ -9,7 +9,7 @@ final class TiledCostTests: ReliefTestCase {
     func testADownloadNotYetConvertedIsHeld() throws {
         let cost = TiledCost(source: source, sizes: DownloadSizes { _ in 1 }, list: { nil })
         XCTAssertFalse(cost.holds(cell(44, 34)))
-        Paths.ensure(source.tifCacheDirectory)
+        Folders.ensure(source.tifCacheDirectory)
         addTeardownBlock { [source] in FileTools.removeIfPresent(source.tifCacheDirectory) }
         try FileTools.write(Data(), to: source.downloadedTif(cell(44, 34)))
         XCTAssertTrue(cost.holds(cell(44, 34)))
@@ -17,7 +17,7 @@ final class TiledCostTests: ReliefTestCase {
         XCTAssertTrue(cost.holds(cell(44, 35)))
     }
 
-    /// The tiles get thinner to the pole. In the order given a sample would be of 1 parallel.
+    /// Towards the pole there are fewer tiles. In the given order a sample would be of 1 parallel.
     func testASampleIsSpreadOverTheLatitudes() async {
         let cells = (0..<16).flatMap { lon in (0..<10).map { cell(10 * $0 - 50, lon) } }
         let source = source, bytes = Dictionary(uniqueKeysWithValues: cells.map { (source.tileURL($0), $0.lat + 51) })

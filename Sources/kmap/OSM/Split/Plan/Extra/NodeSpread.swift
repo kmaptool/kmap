@@ -1,7 +1,7 @@
 import Foundation
 
-/// Spreads the tiles of ways onto their nodes. Each range of ids is sorted apart, so that the pairs
-/// of a node and a set, which take gigabytes, are in memory once.
+/// Spreads the tiles of ways onto their nodes. Each range of ids is sorted separately, so that the
+/// pairs of a node and a set, gigabytes of them, are in memory once.
 struct NodeSpread {
     private enum Step { case gather, settle, join }
 
@@ -22,9 +22,9 @@ struct NodeSpread {
     private init(_ claims: [[NodeClaim]]) {
         self.claims = claims
         let nodes = claims.joined().reduce(0) { $0 + $1.nodes.count }
-        let ranges = IDRanges(Machine.workers * Self.rangesPerWorker, over: claims, nodes: nodes)
+        let ranges = IDRanges(Workers.besideIO * Self.rangesPerWorker, over: claims, nodes: nodes)
         self.ranges = ranges
-        var places = Lanes.map(claims.count, lanes: Machine.workers) { part in
+        var places = Lanes.map(claims.count, lanes: Workers.besideIO) { part in
             var counts = [Int](repeating: 0, count: ranges.count)
             var range = 0
             for claim in claims[part] {
@@ -52,7 +52,7 @@ struct NodeSpread {
 
     private var count: Int { bounds.last?.upperBound ?? 0 }
 
-    /// `members` have tiles by themselves, not by a way.
+    /// `members` have tiles of their own, not by a way.
     static func spread(
         _ wayTiles: [Int64: Int32],
         refs: [Int64: [Int64]],
@@ -68,8 +68,8 @@ struct NodeSpread {
 
     private static func claims(of wayTiles: [Int64: Int32], refs: [Int64: [Int64]]) -> [[NodeClaim]] {
         let ways = Array(wayTiles)
-        let parts = Machine.workers * rangesPerWorker
-        return Lanes.map(parts, lanes: Machine.workers) { part in
+        let parts = Workers.besideIO * rangesPerWorker
+        return Lanes.map(parts, lanes: Workers.besideIO) { part in
             ways[part * ways.count / parts..<(part + 1) * ways.count / parts].compactMap { way, set in
                 refs[way].map { NodeClaim(nodes: $0, set: set) }
             }
@@ -101,7 +101,7 @@ struct NodeSpread {
     private func lay(into ids: UnsafeMutableBufferPointer<Int64>, _ numbers: UnsafeMutableBufferPointer<Int32>) {
         // Each part has its own places.
         nonisolated(unsafe) let ids = ids, numbers = numbers
-        _ = Lanes.map(claims.count, lanes: Machine.workers) { part in
+        _ = Lanes.map(claims.count, lanes: Workers.besideIO) { part in
             var places = places[part]
             var range = 0
             for claim in claims[part] {
@@ -121,7 +121,7 @@ struct NodeSpread {
     ) -> [(kept: Int, joins: [Join])] {
         // The ranges do not overlap.
         nonisolated(unsafe) let ids = ids, numbers = numbers
-        return Lanes.map(bounds.count, lanes: Machine.workers) { Self.settle(bounds[$0], of: ids, numbers) }
+        return Lanes.map(bounds.count, lanes: Workers.besideIO) { Self.settle(bounds[$0], of: ids, numbers) }
     }
 
     /// Sorts 1 range and keeps each node once, at the start of the range.

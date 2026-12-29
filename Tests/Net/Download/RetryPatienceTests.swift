@@ -27,8 +27,6 @@ final class RetryPatienceTests: XCTestCase {
             XCTAssertTrue(next.goesOn(after: dropped, at: after(longest)))
         }
         XCTAssertFalse(next.goesOn(after: dropped, at: after(longest)))
-        next.bytesCame(at: after(longest))
-        XCTAssertTrue(server.hasAnswered(url))
     }
 
     func testAServerThatAnswersToTheLastIsNotAway() {
@@ -57,7 +55,7 @@ final class RetryPatienceTests: XCTestCase {
         XCTAssertFalse(patience.goesOn(after: dropped, at: after(1000 + longest)))
     }
 
-    /// It is not away. The failures between are of the network.
+    /// The server is available. The failures between are of the network.
     func testAServerThatAnswersWithErrorsIsNotWaitedFor() {
         for most in [RetryPatience.tries, 3] {
             var patience = RetryPatience(with: answering, of: url, refusals: most, at: after(0))
@@ -81,7 +79,7 @@ final class RetryPatienceTests: XCTestCase {
         }
     }
 
-    /// It takes a minute for each try.
+    /// Each try takes a minute.
     func testAServerThatHangsIsNotWaitedForLongerThanOneThatIsAway() {
         var patience = RetryPatience(with: answering, of: url, at: after(0))
         for index in 1...4 { XCTAssertTrue(patience.goesOn(after: dropped, at: after(index * 60))) }
@@ -96,7 +94,6 @@ final class RetryPatienceTests: XCTestCase {
             patience.bytesWereLost(at: now)
             XCTAssertTrue(patience.goesOn(after: dropped, at: now), "\(index)")
         }
-        XCTAssertTrue(server.hasAnswered(url))
         patience.bytesWereLost(at: after(9000))
         XCTAssertFalse(patience.goesOn(after: dropped, at: after(9000)))
     }
@@ -127,4 +124,93 @@ final class RetryPatienceTests: XCTestCase {
     }
 
     private func after(_ seconds: Int) -> SuspendingClock.Instant { start + .seconds(seconds) }
+
+    /// Otherwise each file of a build would take the time of 4 requests.
+    func testATryThatHangsIsTheLastOfAServerGivenUp() {
+        let server = answering
+        server.wasGivenUp(url)
+        server.answerCame(from: url)
+        var hanging = RetryPatience(with: server, of: url, at: after(0))
+        XCTAssertFalse(hanging.goesOn(after: dropped, at: after(60)))
+        var quick = RetryPatience(with: server, of: url, at: after(0))
+        for second in [0, 2, 6] { XCTAssertTrue(quick.goesOn(after: dropped, at: after(second))) }
+        XCTAssertFalse(quick.goesOn(after: dropped, at: after(14)))
+    }
+
+    /// Only this file does not come.
+    func testAServerThatSendsOtherFilesIsNotGivenUp() {
+        let server = answering
+        var patience = RetryPatience(with: server, of: url, at: after(0))
+        for second in [180, 240] {
+            XCTAssertTrue(patience.goesOn(after: dropped, at: after(second)))
+            server.bytesCame(from: url, at: after(second + 10))
+        }
+        XCTAssertFalse(patience.goesOn(after: dropped, at: after(longest)))
+        XCTAssertFalse(server.isGivenUp(url))
+        XCTAssertTrue(server.isLost(only: url, by: dropped))
+    }
+
+    /// The try had begun before the end of the outage.
+    func testATryAfterAnOutageDecidesWhetherTheFileIsLost() {
+        for isSending in [true, false] {
+            let server = answering
+            var patience = RetryPatience(with: server, of: url, at: after(0))
+            XCTAssertTrue(patience.goesOn(after: dropped, at: after(240)))
+            server.bytesCame(from: url, at: after(250))
+            XCTAssertTrue(patience.goesOn(after: dropped, at: after(longest)))
+            XCTAssertFalse(server.isLost(only: url, by: dropped))
+            if isSending { server.bytesCame(from: url, at: after(longest + 10)) }
+            XCTAssertFalse(patience.goesOn(after: dropped, at: after(longest + 60)))
+            XCTAssertEqual(server.isLost(only: url, by: dropped), isSending)
+            XCTAssertEqual(server.isGivenUp(url), !isSending)
+        }
+    }
+
+    /// Those at 5 are its own, and those at 7 of another file, so 1 more try decides.
+    func testBytesOfTheFileItselfAreNoOtherFile() {
+        let server = answering
+        var patience = RetryPatience(with: server, of: url, at: after(0))
+        XCTAssertTrue(patience.goesOn(after: dropped, at: after(1)))
+        server.bytesCame(from: url, at: after(5))
+        patience.bytesCame(at: after(5))
+        XCTAssertTrue(patience.goesOn(after: dropped, at: after(6)))
+        server.bytesCame(from: url, at: after(7))
+        XCTAssertTrue(patience.goesOn(after: dropped, at: after(5 + longest)))
+        XCTAssertFalse(server.isLost(only: url, by: dropped))
+    }
+
+    /// All the files stop, but not at the same moment.
+    func testAnOutageIsNoFailureOfOneFile() {
+        let server = answering
+        server.bytesCame(from: url, at: after(0))
+        var first = RetryPatience(with: server, of: url, at: after(0))
+        server.bytesCame(from: url, at: after(1))
+        for second in stride(from: 1, to: longest, by: 60) {
+            XCTAssertTrue(first.goesOn(after: dropped, at: after(second)))
+        }
+        XCTAssertFalse(first.goesOn(after: dropped, at: after(longest)))
+        XCTAssertTrue(server.isGivenUp(url))
+    }
+
+    func testThePauseThatTheServerAsksForIsKept() {
+        var patience = RetryPatience(with: answering, of: url, at: after(0))
+        XCTAssertTrue(patience.goesOn(after: DownloadError.badStatus(503, retryAfter: 60), at: after(1)))
+        XCTAssertEqual(patience.pause, 60)
+        XCTAssertTrue(patience.goesOn(after: DownloadError.badStatus(503, retryAfter: 1), at: after(61)))
+        XCTAssertEqual(patience.pause, Retry.pause(after: 2), "no shorter than its own")
+        XCTAssertTrue(patience.goesOn(after: dropped, at: after(62)))
+        XCTAssertEqual(patience.pause, Retry.pause(after: 3))
+    }
+
+    /// The server may answer before that.
+    func testAPauseLongerThanThePatienceDoesNotEndTheDownload() {
+        var patience = RetryPatience(with: answering, of: url, at: after(0))
+        XCTAssertTrue(patience.goesOn(after: DownloadError.badStatus(429, retryAfter: 3600), at: after(1)))
+        XCTAssertEqual(patience.pause, Retry.pause(after: 1))
+        XCTAssertTrue(patience.goesOn(after: DownloadError.badStatus(429, retryAfter: 100), at: after(longest - 100)))
+        XCTAssertEqual(patience.pause, Retry.pause(after: 2))
+        XCTAssertTrue(patience.goesOn(after: DownloadError.badStatus(429, retryAfter: .max), at: after(longest - 99)))
+        XCTAssertTrue(patience.goesOn(after: DownloadError.badStatus(429, retryAfter: 90), at: after(longest - 98)))
+        XCTAssertEqual(patience.pause, 90)
+    }
 }

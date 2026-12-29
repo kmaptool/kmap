@@ -10,8 +10,8 @@ enum ExactMatch {
         let cores = RecoverPace.cores
         let span = (dump.count + cores - 1) / cores
         guard span > 0 else { return Evidence() }
-        // Each core's part goes to its own slot: see `ExtractLocator.newestAnswering`. Merged in
-        // core order, so a sum over parts is the same every run.
+        // Each core has its own slot, see `ExtractWave`. Merged in core order, so a sum is the same
+        // in every run.
         let parts = Locked([Evidence?](repeating: nil, count: cores))
         // Each core writes only its own span: nothing is shared.
         nonisolated(unsafe) let matches = matches
@@ -27,8 +27,8 @@ enum ExactMatch {
                             try Task.checkCancellation()
                             progress?.advance(RecoverPace.progressStride)
                         }
-                        // Matched in an earlier extract: where extracts overlap it would be
-                        // counted again.
+                        // Matched in an earlier extract. Where extracts overlap it would be counted
+                        // again.
                         if matches[at] == EvidenceMatch.matched.rawValue { continue }
                         let outcome = mine.record(
                             dump.elements[at],

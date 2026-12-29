@@ -1,6 +1,6 @@
 import Foundation
 
-/// The options `kmap build` and `kmap profiles` share. A reader returns nil where its flag is
+/// The options that `kmap build` and `kmap profiles` share. A reader returns nil where its flag is
 /// absent or refused.
 struct BuildOptions {
     static let heapGB = 1...512
@@ -9,7 +9,7 @@ struct BuildOptions {
     static let parts = 1...SplitMode.mostParts
     static let contourInterval = 1...1000
     static let nodesPerTile = 100_000...20_000_000
-    static let familyID = BuildRecipe.familyIDRange
+    static let familyID = FamilyID.range
     static let overlap = 0...BuildChoices.overlapCeiling
     static let repairRadiusMetres = 0.0...50.0
     static let splitModes = ["fit", "region", "country", "custom"]
@@ -113,12 +113,12 @@ struct BuildOptions {
         return nil
     }
 
-    mutating func descriptions() -> BuildRecipe.DescriptionCarrier? {
+    mutating func descriptions() -> DescriptionCarrier? {
         guard flags.has("descriptions") else { return nil }
         guard flags.value("descriptions") != nil else { return .phone }
         let carriers =
-            BuildRecipe.DescriptionCarrier.allCases.map { ($0.rawValue, $0) }
-            + [(Self.inNameSpelling, BuildRecipe.DescriptionCarrier.inName)]
+            DescriptionCarrier.allCases.map { ($0.rawValue, $0) }
+            + [(Self.inNameSpelling, DescriptionCarrier.inName)]
         return word("descriptions", among: carriers)
     }
 
@@ -138,8 +138,8 @@ struct BuildOptions {
 
     mutating func productName() -> String? {
         guard let raw = flags.value("map-name") else { return nil }
-        let name = BuildRecipe.storedProductName(raw)
-        if let refusal = BuildRecipe.productNameRefusal(name) {
+        let name = ProductName.stored(raw)
+        if let refusal = ProductName.refusal(of: name) {
             refused.append("--map-name \(refusal)")
             return nil
         }

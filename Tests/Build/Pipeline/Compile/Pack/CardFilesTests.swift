@@ -49,7 +49,7 @@ final class CardFilesTests: WholeBuildTestCase {
         }
     }
 
-    /// A file with a hole at its end is as long without taking the room.
+    /// A sparse file has the length without the disk space.
     func testAFilePastTheLimitOfACardIsPackedAgainWithMoreRoom() async throws {
         let long = """
             cp "$D/map.img" "$OUT/gmapsupp.img"
@@ -85,7 +85,7 @@ final class CardFilesTests: WholeBuildTestCase {
         let files = try await write(build, tiles)
         XCTAssertEqual(mkgmap.runs(.card).count, 2 + files.count, "a first attempt of 2 files, then these")
         let root = build.recipe.workDirectory.appendingPathComponent("build", isDirectory: true)
-        let left = Set(FileTools.contents(of: root).map(\.lastPathComponent)).subtracting(["tiles"])
+        let left = Set(FolderListing.contents(of: root).map(\.lastPathComponent)).subtracting(["tiles"])
         XCTAssertEqual(left, Set(files.map { $0.deletingLastPathComponent().lastPathComponent }))
     }
 
@@ -106,7 +106,7 @@ final class CardFilesTests: WholeBuildTestCase {
 
     private func compiled(_ build: BuildContext, _ count: Int = 2) throws -> [CompiledTile] {
         let root = build.recipe.workDirectory.appendingPathComponent("build/tiles", isDirectory: true)
-        Paths.ensure(root)
+        Folders.ensure(root)
         return try (0..<count).map { index in
             let id = "\(build.recipe.mapIDBase + index)", url = root.appendingPathComponent("\(id).img")
             FileTools.removeIfPresent(url)

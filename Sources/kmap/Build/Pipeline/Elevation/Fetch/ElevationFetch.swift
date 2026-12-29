@@ -1,17 +1,16 @@
 import Foundation
 
 struct ElevationFetch: BuildStep {
-    static let lanes = max(2, min(6, Machine.workers))
+    static let lanes = max(2, min(6, Workers.besideIO))
 
     let context: BuildContext
     let relief: Relief
     let progress: ElevationProgress
     let lists: DEMTileLists
 
-    /// The cells a source could not give are left to the others. Where none has them, a source cut
-    /// short fails the build, and the next one goes on from there. A tile that the source refuses,
-    /// or that came and does not read, is a hole with a warning. So is land that no source
-    /// publishes.
+    /// Cells that a source lacks are left to the others. Where none has them, a source cut short
+    /// fails the build, and the next build goes on from there. A tile that is refused or does not
+    /// read is a hole with a warning, and so is land that no source has.
     func run() async throws {
         let sources = relief.store.sources.steps
         let work = await FetchWeights(relief: relief, lists: lists).of(sources)

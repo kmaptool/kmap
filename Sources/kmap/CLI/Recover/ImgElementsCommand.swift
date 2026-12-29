@@ -23,8 +23,8 @@ struct ImgElementsCommand: CLICommand {
         }
         if let refusal = OverwriteCheck.refusal(
             "img-elements",
-            writing: [Paths.expand(out)],
-            reading: [Paths.expand(path)]
+            writing: [PathText.expand(out)],
+            reading: [PathText.expand(path)]
         ) {
             return CLIOutput.refuse(refusal)
         }
@@ -38,17 +38,17 @@ struct ImgElementsCommand: CLICommand {
         else {
             return CLIOutput.refuse("--res must be a resolution, 0 to \(GarminGrid.fullResolution)")
         }
-        guard FileTools.exists(Paths.expand(path)) else { return CLIOutput.failure("file not found: \(path)") }
+        guard FileTools.exists(PathText.expand(path)) else { return CLIOutput.failure("file not found: \(path)") }
         do {
             let started = Date()
             let dump = try ElementDumper(
-                img: Paths.expand(path),
+                img: PathText.expand(path),
                 grounds: Self.grounds(of: boxes.compactMap { $0 }).map { ImgGround($0) },
                 extendedAreasAndPoints: flags.has("extended"),
                 coarserLevels: flags.has("coarse"),
                 resolution: flags.int("res")
             ).dump()
-            try ElementDumpFile(url: Paths.expand(out)).write(dump)
+            try ElementDumpFile(url: PathText.expand(out)).write(dump)
             let seconds = Date().timeIntervalSince(started)
             CLILog.line(
                 "\(dump.count) element(s), \(dump.cells.count) vertices in "

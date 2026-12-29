@@ -4,16 +4,16 @@ kmap's own code is MIT (see `LICENSE`). Two kinds of things in this repository a
 `Assets/hideable.txt`, `Assets/mkgmap/redirects.txt` and `Assets/mkgmap/contour_lines`
 quote rule lines from mkgmap's default style and are GPL v2, because a substitution has to
 name the line it replaces exactly; and the built-in styles in `Assets/styles/` carry their
-sources' terms — `osm-carto` from openstreetmap-carto (CC0; icons it lacks from Maki and Temaki, CC0), `opentopomap` from
+sources' terms - `osm-carto` from openstreetmap-carto (CC0; icons it lacks from Maki and Temaki, CC0), `opentopomap` from
 OpenTopoMap's web style, its Mapnik stylesheet and symbols (CC-BY-SA; its icons drawn from
 openstreetmap-carto, Maki and Temaki vectors, CC0), `cyclosm` from CyclOSM (BSD-3-Clause,
 its ground colours from the Hydda style under Apache 2.0) and `liberty-topo`
 from OSM Liberty Topo (BSD, look and feel CC-BY 3.0, schema © OpenMapTiles
 CC-BY 4.0, icons from OSM Liberty, Maki CC0; glyphs it lacks from Maki, Temaki and
 openstreetmap-carto, CC0). Each style folder carries a
-LICENSE.md — upstream's own where the project publishes one, otherwise one that quotes what
-it does say — beside a PROVENANCE.md recording what was taken and what was changed. The
-attribution also rides in each file's header and — where the licence asks to be credited —
+LICENSE.md - upstream's own where the project publishes one, otherwise one that quotes what
+it does say - beside a PROVENANCE.md recording what was taken and what was changed. The
+attribution also rides in each file's header and - where the licence asks to be credited -
 in every map built with that style. Vendored code:
 stb_image (public domain) and libdeflate 1.26 (MIT). `Assets/sport-ru.txt` holds the
 Russian names of sport values from the iD editor's preset schema (ISC), quoted below. Each folder's

@@ -1,7 +1,8 @@
 import Foundation
 
-/// Decodes blocks ahead on several threads. Block `i` has slot `i % slots` once the one before it
-/// there was used, so there is no lock. Arrays would share their reference counts between threads.
+/// Decodes blocks ahead on several threads. Block `i` has slot `i % slots` once the block before it
+/// there was used, so there is no lock. Not in arrays, whose reference counts the threads would
+/// share.
 final class BlockRing<Sink: OSMSink>: @unchecked Sendable {
     private let slots: Int
     private let sinks: UnsafeMutablePointer<Sink>
@@ -10,13 +11,13 @@ final class BlockRing<Sink: OSMSink>: @unchecked Sendable {
     private let failures: UnsafeMutablePointer<Error?>
     private let ready: [DispatchSemaphore]
     private let room: DispatchSemaphore
-    private let claimed = Locked(0)
+    private let claimed = Counter()
     private let isOver = Locked(false)
     private let running = DispatchGroup()
 
     init(make: () -> Sink) {
-        // So far may the decoding be ahead of the use.
-        slots = 2 * Machine.readers
+        // The most blocks decoded ahead.
+        slots = 2 * Workers.forReading
         sinks = .allocate(capacity: slots)
         inflated = .allocate(capacity: slots)
         buffers = .allocate(capacity: slots)
@@ -46,7 +47,7 @@ final class BlockRing<Sink: OSMSink>: @unchecked Sendable {
         notes: BlobNotes?,
         apply: (inout Sink) throws -> Void
     ) throws {
-        let workers = min(Machine.readers, blobs.count)
+        let workers = min(Workers.forReading, blobs.count)
         start(blobs, workers: workers, notes: notes)
         // The file is unmapped after a throw.
         defer { stop(workers: workers) }
@@ -99,7 +100,7 @@ final class BlockRing<Sink: OSMSink>: @unchecked Sendable {
         ready[slot].signal()
     }
 
-    /// Frees the waiting threads. libdispatch traps on a semaphore left lower than at the start.
+    /// Frees the waiting threads. libdispatch traps on a semaphore lower than at its start.
     private func stop(workers: Int) {
         isOver.withLock { $0 = true }
         for _ in 0..<(slots + workers) { room.signal() }

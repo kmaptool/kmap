@@ -15,15 +15,15 @@ final class CollectStageTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    /// On a card the newer file replaces the earlier.
+    /// On a card the newer file replaces the older one.
     func testABuildAgainTakesAFolderOfItsOwnAndTheSameFileNames() throws {
         let build = self.build()
-        let first = build.recipe.destinationDirectory
+        let first = build.recipe.outputFolder.url
         try collect(compiled(build, groups: ["a"], holding: "first"), build)
         let outputs = try collect(compiled(build, groups: ["a"], holding: "second"), build)
 
         let second = first.deletingLastPathComponent().appendingPathComponent(first.lastPathComponent + "-2")
-        let file = build.recipe.fileName()
+        let file = build.recipe.names.file()
         XCTAssertEqual(names(in: first), ["build-info.txt", file])
         XCTAssertEqual(names(in: second), ["build-info.txt", file])
         XCTAssertEqual(try Data(contentsOf: first.appendingPathComponent(file)), Data("first".utf8))
@@ -35,53 +35,53 @@ final class CollectStageTests: XCTestCase {
         let build = self.build()
         try collect(compiled(build, groups: ["a", "b", "c"], holding: "3 parts"), build)
         try collect(compiled(build, groups: ["a", "b"], holding: "2 parts"), build)
-        let first = build.recipe.destinationDirectory
+        let first = build.recipe.outputFolder.url
         XCTAssertEqual(names(in: first).filter { $0.hasSuffix(".img") }.count, 3)
         let second = first.deletingLastPathComponent().appendingPathComponent(first.lastPathComponent + "-2")
         XCTAssertEqual(
             names(in: second).filter { $0.hasSuffix(".img") },
-            [build.recipe.fileName(ordinal: 1, of: 2), build.recipe.fileName(ordinal: 2, of: 2)]
+            [build.recipe.names.file(ordinal: 1, of: 2), build.recipe.names.file(ordinal: 2, of: 2)]
         )
     }
 
-    /// A hidden file counts too, and a file of that name.
+    /// A hidden file counts too, and so does a file of that name.
     func testOnlyAFolderThatHoldsSomethingIsTaken() throws {
         let recipe = build().recipe
-        let first = recipe.destinationDirectory
+        let first = recipe.outputFolder.url
         let second = first.lastPathComponent + "-2"
-        XCTAssertEqual(recipe.freeDestinationOnDisk, first, "nothing there yet")
+        XCTAssertEqual(recipe.outputFolder.free(), first, "nothing there yet")
         try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
-        XCTAssertEqual(recipe.freeDestinationOnDisk, first, "empty")
+        XCTAssertEqual(recipe.outputFolder.free(), first, "empty")
         try Data().write(to: first.appendingPathComponent(".hidden"))
-        XCTAssertEqual(recipe.freeDestinationOnDisk.lastPathComponent, second, "a hidden file is a file")
+        XCTAssertEqual(recipe.outputFolder.free().lastPathComponent, second, "a hidden file is a file")
         try FileManager.default.removeItem(at: first)
         try Data().write(to: first)
-        XCTAssertEqual(recipe.freeDestinationOnDisk.lastPathComponent, second, "a file of that name")
+        XCTAssertEqual(recipe.outputFolder.free().lastPathComponent, second, "a file of that name")
     }
 
     /// Of another computer, or of a kmap with its own locks.
     func testTheFolderThatAnotherKmapCopiesIntoIsTaken() throws {
-        let build = self.build(), folder = build.recipe.destinationDirectory
-        Paths.ensure(folder)
-        let copy = FileTools.copy(of: folder.appendingPathComponent("map.img"))
+        let build = self.build(), folder = build.recipe.outputFolder.url
+        Folders.ensure(folder)
+        let copy = SideNames.copy(of: folder.appendingPathComponent("map.img"))
         try Data().write(to: copy)
         try collect(compiled(build, groups: ["a"], holding: "img"), build)
         XCTAssertEqual(names(in: folder), [copy.lastPathComponent])
         XCTAssertEqual(
             names(in: URL(fileURLWithPath: folder.path + "-2")),
-            ["build-info.txt", build.recipe.fileName()]
+            ["build-info.txt", build.recipe.names.file()]
         )
     }
 
     /// It was too young when this build began.
     func testAnAbandonedCopyDoesNotTakeTheFolder() throws {
-        let build = self.build(), folder = build.recipe.destinationDirectory
-        Paths.ensure(folder)
-        let copy = FileTools.copy(of: folder.appendingPathComponent("map.img"))
+        let build = self.build(), folder = build.recipe.outputFolder.url
+        Folders.ensure(folder)
+        let copy = SideNames.copy(of: folder.appendingPathComponent("map.img"))
         try Data().write(to: copy)
         try FileDates.setModified(copy, to: Date().addingTimeInterval(-.day))
         try collect(compiled(build, groups: ["a"], holding: "img"), build)
-        XCTAssertEqual(names(in: folder), ["build-info.txt", build.recipe.fileName()])
+        XCTAssertEqual(names(in: folder), ["build-info.txt", build.recipe.names.file()])
     }
 
     func testTheBaseCampFolderLandsWithTheCardFile() throws {
@@ -93,24 +93,27 @@ final class CollectStageTests: XCTestCase {
         map.gmap = bundle
         try collect(map, build)
         XCTAssertEqual(
-            names(in: build.recipe.destinationDirectory),
-            ["build-info.txt", build.recipe.gmapName, build.recipe.fileName()].sorted()
+            names(in: build.recipe.outputFolder.url),
+            ["build-info.txt", build.recipe.names.gmap, build.recipe.names.file()].sorted()
         )
     }
 
-    /// It may be the folder of a build running now.
+    /// It may be the folder of a running build.
     func testAFolderAnotherBuildHoldsIsLeftToIt() throws {
         let build = self.build()
-        let first = build.recipe.destinationDirectory
+        let first = build.recipe.outputFolder.url
         try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
         try Data().write(to: first.appendingPathComponent("earlier.img"))
         let second = first.deletingLastPathComponent().appendingPathComponent(first.lastPathComponent + "-2")
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let held = try XCTUnwrap(HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: second)))
         try collect(compiled(build, groups: ["a"], holding: "img"), build)
         withExtendedLifetime(held) {}
         XCTAssertEqual(names(in: second), [], "left to the build that holds it")
-        XCTAssertEqual(names(in: URL(fileURLWithPath: first.path + "-3")), ["build-info.txt", build.recipe.fileName()])
+        XCTAssertEqual(
+            names(in: URL(fileURLWithPath: first.path + "-3")),
+            ["build-info.txt", build.recipe.names.file()]
+        )
     }
 
     func testAFailedPlacingLeavesNoEmptyFolder() throws {
@@ -121,7 +124,7 @@ final class CollectStageTests: XCTestCase {
         )
         map.gmap = build.recipe.workDirectory.appendingPathComponent("build/never-made.gmap")
         XCTAssertThrowsError(try collect(map, build))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: build.recipe.destinationDirectory.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: build.recipe.outputFolder.url.path))
     }
 
     func testABuildWithNoOutputLeavesNoFolder() throws {
@@ -129,8 +132,8 @@ final class CollectStageTests: XCTestCase {
         XCTAssertThrowsError(try collect(CompiledMap(), build)) {
             guard case BuildError.noOutput = $0 else { return XCTFail("\($0)") }
         }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: build.recipe.destinationDirectory.path))
-        XCTAssertEqual(build.recipe.freeDestinationOnDisk, build.recipe.destinationDirectory)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: build.recipe.outputFolder.url.path))
+        XCTAssertEqual(build.recipe.outputFolder.free(), build.recipe.outputFolder.url)
     }
 
     private func build() -> BuildContext {

@@ -16,7 +16,7 @@ final class ToolSwapTests: XCTestCase {
     }
 
     func testToolsABuildHoldsAreNotSwapped() throws {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         var build: HeldLock? = try XCTUnwrap(HeldLock(trying: ToolSwap.inUseLock, shared: true))
         XCTAssertThrowsError(try ToolSwap.refuseWhileBuilding())
         let fresh = directory.appendingPathComponent("fresh")
@@ -32,7 +32,7 @@ final class ToolSwapTests: XCTestCase {
     }
 
     func testAnotherInstallsSwapIsWaitedFor() throws {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let swap = Locked<[HeldLock]>([
             try XCTUnwrap(HeldLock(trying: ToolSwap.inUseLock)),
             try XCTUnwrap(HeldLock(trying: ToolSwap.swapsLock))
@@ -50,7 +50,7 @@ final class ToolSwapTests: XCTestCase {
 
     /// It may run for an hour.
     func testABuildIsRefusedAtOnce() throws {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         var build: HeldLock? = try XCTUnwrap(HeldLock(trying: ToolSwap.inUseLock, shared: true))
         let started = Date()
         XCTAssertThrowsError(try ToolSwap.refuseWhileBuilding())
@@ -60,7 +60,7 @@ final class ToolSwapTests: XCTestCase {
     }
 
     func testAToolThatIsNotThereYetGoesInUnderABuild() throws {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let build = try XCTUnwrap(HeldLock(trying: ToolSwap.inUseLock, shared: true))
         let (tool, fresh) = (directory.appendingPathComponent("tool"), directory.appendingPathComponent("fresh"))
         try FileTools.write("first", to: fresh)
@@ -72,7 +72,7 @@ final class ToolSwapTests: XCTestCase {
     }
 
     func testReplacementsAreMadeOneAtATime() throws {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let other = Locked<HeldLock?>(try XCTUnwrap(HeldLock(trying: ToolSwap.swapsLock)))
         let done = expectation(description: "made")
         let made = Locked(false)

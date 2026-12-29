@@ -18,8 +18,8 @@ final class TypdumpAnswerTests: XCTestCase {
         )
     }
 
-    private func element(_ kind: MapElementKind, _ type: Int, _ colour: String) -> TypBinary.Element {
-        TypBinary.Element(
+    private func element(_ kind: MapElementKind, _ type: Int, _ colour: String) -> TypElement {
+        TypElement(
             kind: kind,
             type: type,
             subtype: 0,

@@ -39,7 +39,7 @@ struct ProfilesCommand: CLICommand {
             return CLIOutput.refuse("usage: kmap profiles \(verb) \(usage)")
         }
         if verb == "new" { return new(rest[0], options(rest)) }
-        guard let profile = store.profile(named: rest[0]) else {
+        guard let profile = ProfileStore(store).profile(named: rest[0]) else {
             return CLIOutput.refuse(ProfileNames.notFound(rest[0]))
         }
         switch verb {
@@ -61,7 +61,7 @@ struct ProfilesCommand: CLICommand {
 
     private func new(_ given: String, _ flags: CLIFlags) -> Int32 {
         let name = given.trimmingCharacters(in: .whitespaces)
-        guard store.profile(named: name) == nil else {
+        guard ProfileStore(store).profile(named: name) == nil else {
             return CLIOutput.refuse(
                 "profile \"\(name)\" already exists — `kmap profiles set` changes it,"
                     + " `kmap profiles copy` makes another from it"
@@ -72,7 +72,7 @@ struct ProfilesCommand: CLICommand {
         choices.styleID = store.settings.defaultStyleID
         let refused = ProfileChange(flags: flags, settings: store.settings).apply(to: &choices)
         guard refused.isEmpty else { return CLIOutput.refuse(refused) }
-        let made = store.addProfile(named: name, choices: choices)
+        let made = ProfileStore(store).add(named: name, choices: choices)
         return unsaved() ?? answer(with: made, saying: "\(made.name): \(ProfileText.line(made.choices))")
     }
 
@@ -86,8 +86,9 @@ struct ProfilesCommand: CLICommand {
         var choices = profile.choices
         var refused = ProfileChange(flags: flags, settings: store.settings).apply(to: &choices)
         guard refused.isEmpty else { return CLIOutput.refuse(refused) }
-        // Another kmap may have changed the profile since: the options are laid over what it has now.
-        let changed = store.changeProfile(profile.id) { now, settings in
+        // Another kmap may have changed the profile since: the options are applied to its current
+        // state.
+        let changed = ProfileStore(store).change(profile.id) { now, settings in
             refused = ProfileChange(flags: flags, settings: settings).apply(to: &now.choices)
         }
         guard let changed else { return CLIOutput.refuse(ProfileNames.notFound(profile.name)) }
@@ -98,22 +99,24 @@ struct ProfilesCommand: CLICommand {
     private func copy(_ source: BuildProfile, to new: String) -> Int32 {
         let name = new.trimmingCharacters(in: .whitespaces)
         if let refusal = names.refusal(ofNew: name) { return CLIOutput.refuse(refusal) }
-        let made = store.addProfile(named: name, choices: source.choices)
+        let made = ProfileStore(store).add(named: name, choices: source.choices)
         return unsaved() ?? answer(with: made, saying: "\(source.name) → \(made.name)")
     }
 
     private func rename(_ profile: BuildProfile, to new: String) -> Int32 {
         let name = new.trimmingCharacters(in: .whitespaces)
         if let refusal = names.refusal(ofNew: name, for: profile) { return CLIOutput.refuse(refusal) }
-        store.renameProfile(profile.id, to: name)
-        let renamed = store.profile(profile.id) ?? profile
+        ProfileStore(store).rename(profile.id, to: name)
+        let renamed = ProfileStore(store).profile(profile.id) ?? profile
         return unsaved() ?? answer(with: renamed, saying: "\(profile.name) → \(renamed.name)")
     }
 
     private func delete(_ profile: BuildProfile) -> Int32 {
-        guard store.deleteProfile(profile.id) else {
+        guard ProfileStore(store).delete(profile.id) else {
             // Another kmap deleted it first.
-            if store.profile(profile.id) == nil { return CLIOutput.refuse(ProfileNames.notFound(profile.name)) }
+            if ProfileStore(store).profile(profile.id) == nil {
+                return CLIOutput.refuse(ProfileNames.notFound(profile.name))
+            }
             return CLIOutput.refuse(
                 "\"\(profile.name)\" is the last profile — the build form needs one, so"
                     + " make another before deleting it"
@@ -126,7 +129,7 @@ struct ProfilesCommand: CLICommand {
     }
 
     private func use(_ profile: BuildProfile) -> Int32 {
-        store.useProfile(profile.id)
+        ProfileStore(store).use(profile.id)
         return unsaved()
             ?? answer(with: profile, saying: "\(profile.name) is now the profile selected when the interface starts")
     }

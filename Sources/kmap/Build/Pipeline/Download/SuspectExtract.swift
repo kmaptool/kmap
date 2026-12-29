@@ -19,9 +19,9 @@ enum SuspectExtract {
         }
     }
 
-    /// Outside a build, for one that did not decode.
-    /// - Returns: false for a file that kmap did not download, and for one that is as it was
-    /// published: another would be the same.
+    /// For one that did not decode outside a build.
+    /// - Returns: false for a file that kmap did not download, and for one that matches its
+    ///   published checksum.
     static func putAsideDamaged(_ extract: URL) -> Bool {
         guard let stamp = CacheStamp.read(besides: extract) else { return false }
         if let recorded = stamp.md5 {
@@ -32,13 +32,13 @@ enum SuspectExtract {
         return !FileTools.exists(extract)
     }
 
-    /// Dropped where a fresh extract stands, put back where none came, with an undated stamp so
-    /// the next build checks it.
+    /// Dropped where there is a fresh extract, else put back with an undated stamp, so that the
+    /// next build checks it.
     static func settle(besides extract: URL) {
         holding(extract) {
             let kept = kept(of: extract)
             let stamp = keptStamp(besides: extract)
-            FileTools.settleSetAside(of: [extract])
+            FileReplacement.settle([extract])
             guard FileTools.exists(kept) else { return FileTools.removeIfPresent(stamp) }
             if FileTools.exists(extract) {
                 FileTools.removeIfPresent(kept)
@@ -58,11 +58,10 @@ enum SuspectExtract {
         CacheStamp(size: old?.size ?? -1, lastModified: nil, md5: old?.md5).write(besides: extract)
     }
 
-    /// So another kmap never meets a copy half moved. Not a download lock, as those are swept when
-    /// old.
+    /// So that another kmap never finds a copy half moved. Not a download lock, as those are swept.
     static func holding<T>(_ extract: URL, _ body: () throws -> T) rethrows -> T {
-        Paths.ensure(Paths.locks)
-        let name = "suspect-\(FileTools.slugify(extract.lastPathComponent)).lock"
+        Folders.ensure(Paths.locks)
+        let name = "suspect-\(Slug.of(extract.lastPathComponent)).lock"
         return try FileLock.holding(Paths.locks.appendingPathComponent(name), body)
     }
 

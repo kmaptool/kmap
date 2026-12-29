@@ -23,6 +23,16 @@ struct BBox: Codable, Equatable {
         maxLat = Swift.max(maxLat, lat)
     }
 
+    /// Edge by edge, so an empty or a damaged box moves no other edge.
+    func union(_ other: BBox) -> BBox {
+        BBox(
+            minLon: Swift.min(minLon, other.minLon),
+            minLat: Swift.min(minLat, other.minLat),
+            maxLon: Swift.max(maxLon, other.maxLon),
+            maxLat: Swift.max(maxLat, other.maxLat)
+        )
+    }
+
     /// Grown by `margin` and snapped to whole degrees, the size of a DEM tile.
     func snappedOutward(margin: Double = 0.0) -> BBox {
         BBox(

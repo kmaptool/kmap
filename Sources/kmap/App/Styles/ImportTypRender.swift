@@ -1,6 +1,5 @@
 import Foundation
 
-/// Drawing the import screen: the path entry, or the TYPs found on the drives.
 extension ImportTypScreen {
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
@@ -87,7 +86,7 @@ extension ImportTypScreen {
     private func draw(_ candidate: TypCandidate, into s: Surface, rect: Rect, y: Int, theme: Theme, selected: Bool) {
         let trailing: String
         var alreadyHeld = false
-        switch TypLibrary.holding(of: candidate, in: held) {
+        switch held.holding(of: candidate) {
         case .exact:
             trailing = t("in library")
             alreadyHeld = true

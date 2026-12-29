@@ -80,8 +80,8 @@ extension StyleDetailScreen {
             y += 1
         }
 
-        // A TYP with another family id than the map is ignored by the device, so mkgmap rewrites
-        // it. The summary of a library TYP says it already.
+        // mkgmap rewrites a TYP with another family id, as a device ignores it. The summary of a
+        // library TYP has that already.
         let summarised = if case .importedTYP = style.origin { true } else { false }
         var facts = summarised ? [] : [t("family %d", document.familyID)]
         facts.append(t("product %d", document.productID))
@@ -99,7 +99,7 @@ extension StyleDetailScreen {
         )
 
         if let url = document.sourceURL {
-            s.text(rect.x, y, truncate(Paths.display(url), to: rect.w), Style(fg: theme.faint, bg: theme.appBg))
+            s.text(rect.x, y, truncate(PathText.display(url), to: rect.w), Style(fg: theme.faint, bg: theme.appBg))
             y += 1
         }
         if let img = recoverableMap {

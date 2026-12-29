@@ -11,7 +11,7 @@ struct ElevationOverview {
         return ElevationOverview(
             tiles: found.files,
             bytes: found.bytes,
-            sources: CacheClearing.sourcesHoldingTiles(root),
+            sources: CacheInventory.sourcesHoldingTiles(root),
             any: found.any
         )
     }

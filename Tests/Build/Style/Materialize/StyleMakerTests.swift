@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// With the mkgmap of this machine, so a rule that moved in a new one is noticed.
+/// With the mkgmap of this machine, so that a rule moved in a new version is noticed.
 final class StyleMakerTests: XCTestCase {
     private struct Prepared {
         let maker: StyleMaker
@@ -55,7 +55,7 @@ final class StyleMakerTests: XCTestCase {
         }
     }
 
-    /// Passes that spare a person's choices would pass it over.
+    /// Passes that keep the user's choices would skip it.
     func testNoRuleOfKmapsOwnReadsAsAimedByHand() async throws {
         let it = try prepared()
         try await it.maker.prepare(it.plain, log: it.log, runner: it.runner)
@@ -129,7 +129,7 @@ final class StyleMakerTests: XCTestCase {
         let jar = try XCTUnwrap(Toolchain(settings: SettingsStore()).findMkgmap()?.url)
         let style = try XCTUnwrap(it.plain.styleDirectory)
         let everything = Set(HideableFeatures.all.map(\.id))
-        for carrier in BuildRecipe.DescriptionCarrier.allCases {
+        for carrier in DescriptionCarrier.allCases {
             for cyrillic in [false, true] {
                 for hidden in [Set<String>(), everything] {
                     try await it.maker.prepare(
@@ -226,8 +226,8 @@ final class StyleMakerTests: XCTestCase {
     private func recovered(_ sheet: Data) throws -> MapStyle {
         let name = "maker-\(UUID().uuidString.prefix(8))".lowercased()
         let typ = TypLibrary.directory.appendingPathComponent(name + ".txt")
-        let kept = TypLibrary.sheetsDirectory().appendingPathComponent(name + ".txt")
-        Paths.ensure(kept.deletingLastPathComponent())
+        let kept = TypKeptFiles.sheetsDirectory().appendingPathComponent(name + ".txt")
+        Folders.ensure(kept.deletingLastPathComponent())
         try FileTools.write("[_id]\nFID=6324\nProductCode=1\n[end]\n", to: typ)
         try FileTools.write(sheet, to: kept)
         let style = try XCTUnwrap(StyleCatalog.libraryStyle(at: typ))

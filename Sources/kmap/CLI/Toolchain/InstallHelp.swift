@@ -12,7 +12,7 @@ enum InstallHelp {
 
           java and unzip are packages of the system package manager. Where it requires
           a root password, the command is printed instead. Without a package manager a
-          JDK is downloaded into \(Paths.display(Paths.tools)).
+          JDK is downloaded into \(PathText.display(Paths.tools)).
 
         options
           --download                  for java: fetch that JDK even where the package

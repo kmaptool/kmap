@@ -9,7 +9,7 @@ final class MeaningReaderTests: DeriveTestCase {
             "place=suburb & area!=no [0x02 resolution 18]\nbuilding=* & building!=no [0x13 resolution 24]\n",
             to: folder.appendingPathComponent("polygons")
         )
-        var reader = MeaningReader(rules: DefaultRuleBook.load(from: folder), kind: .area)
+        var reader = MeaningReader(rules: DefaultRuleBookReader.book(from: folder), kind: .area)
         let suburb = ["boundary": "administrative", "place": "suburb"]
         for (tags, tag, code) in [
             (suburb, "place=suburb", "2"),
@@ -36,7 +36,7 @@ final class MeaningReaderTests: DeriveTestCase {
                 to: folder.appendingPathComponent(file)
             )
         }
-        let rules = DefaultRuleBook.load(from: folder)
+        let rules = DefaultRuleBookReader.book(from: folder)
         for (kind, code) in [(ElementKind.point, "2"), (.line, "1")] {
             var reader = MeaningReader(rules: rules, kind: kind)
             XCTAssertEqual(reader.meaning(of: ["railway": "halt"])?.opened?.code, code)

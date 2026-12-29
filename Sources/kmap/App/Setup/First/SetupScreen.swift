@@ -5,7 +5,7 @@ final class SetupScreen: Screen {
         t(
             "A map is compiled by mkgmap, which is a Java program, so both have to be on"
                 + " this machine. kmap fetches them into %@ and changes nothing else.",
-            Paths.display(Paths.root)
+            PathText.display(Paths.root)
         )
     }
 

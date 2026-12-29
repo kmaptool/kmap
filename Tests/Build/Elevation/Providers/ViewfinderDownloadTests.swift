@@ -20,7 +20,7 @@ final class ViewfinderDownloadTests: ReliefTestCase {
         defer { server.stop() }
         let archive = server.url("/L36.zip").absoluteString, said = Locked<[String]>([]), record = ServerRecord()
         let index = ViewfinderIndex(entries: [archive: ["N44E034", "N44E035"]])
-        Paths.ensure(Paths.hgtCache)
+        Folders.ensure(Paths.hgtCache)
         var download = ViewfinderDownload(
             source: source,
             index: index,
@@ -44,7 +44,7 @@ final class ViewfinderDownloadTests: ReliefTestCase {
         XCTAssertTrue(source.has(wanted) && source.has(cell(45, 34)))
         XCTAssertEqual(index.entries, [archive: ["N44E034", "N45E034"]])
         XCTAssertEqual(ViewfinderIndex(contentsOf: source.indexFile)?.entries, index.entries)
-        XCTAssertEqual(FileTools.contents(of: source.cacheDirectory).count, 2, "nothing else is left")
+        XCTAssertEqual(FolderListing.contents(of: source.cacheDirectory).count, 2, "nothing else is left")
     }
 
     func testATileTheArchiveLacksIsInNoArchive() async throws {
@@ -53,7 +53,7 @@ final class ViewfinderDownloadTests: ReliefTestCase {
         XCTAssertEqual(index.entries, [archive: ["N44E035"]])
     }
 
-    /// Taken for sea, it would never be requested again.
+    /// As sea, it would never be requested again.
     func testATileOfAnotherSizeIsNotSea() async throws {
         let zip = ZipFixture.archive([("N44E034.hgt", Data(count: 1000)), ("N44E035.hgt", tile(1))])
         let (said, index, archive) = try await fetch(zip)
@@ -63,7 +63,7 @@ final class ViewfinderDownloadTests: ReliefTestCase {
         XCTAssertTrue(source.has(cell(44, 35)))
     }
 
-    /// It may have the cell: the index stays, and the cell is not taken for sea.
+    /// It may have the cell, so the index stays, and the cell does not count as sea.
     func testAnArchiveUnpackedInPartIsNoAnswer() async throws {
         let zip = ZipFixture.archive([("N44E035.hgt", tile(1)), ("N44E034.hgt", tile(2))], broken: "N44E034.hgt")
         let (said, index, archive) = try await fetch(zip.prefix(source.grid.bytes + 1000))
@@ -71,13 +71,13 @@ final class ViewfinderDownloadTests: ReliefTestCase {
         XCTAssertEqual(index.entries, [archive: ["N44E034", "N44E035"]])
     }
 
-    /// Kept, it would be taken for whole in each later build.
+    /// Otherwise every later build would use it as whole.
     func testATileThatFailsItsCheckIsNotKept() async throws {
         let files = ["L36/N44E034.hgt", "L36/N44E035.hgt", "L36/N45E034.hgt"].map { ($0, tile(1)) }
         let (said, index, archive) = try await fetch(ZipFixture.archive(files, broken: "L36/N44E034.hgt"))
         XCTAssertTrue(said.last?.hasPrefix("N44E034 could not be obtained from the archive") ?? false, "\(said)")
         XCTAssertEqual(
-            FileTools.contents(of: source.cacheDirectory).map(\.lastPathComponent).sorted(),
+            FolderListing.contents(of: source.cacheDirectory).map(\.lastPathComponent).sorted(),
             ["N44E035.hgt", "N45E034.hgt"]
         )
         XCTAssertEqual(index.entries, [archive: ["N44E034", "N44E035"]])
@@ -177,7 +177,7 @@ final class ViewfinderDownloadTests: ReliefTestCase {
         }
     }
 
-    /// Or each build would download it again.
+    /// Otherwise each build would download it again.
     func testAnArchiveWithoutATileIsRemembered() async throws {
         let (_, index, archive) = try await fetch(ZipFixture.archive([("readme.txt", Data("sea".utf8))]))
         XCTAssertEqual(index.entries, [archive: []])
@@ -208,11 +208,11 @@ final class ViewfinderDownloadTests: ReliefTestCase {
         XCTAssertEqual(begun.value, 1)
     }
 
-    /// Its name reads as a glob, and does not match itself.
+    /// The name is a glob that does not match itself.
     func testTheGoodTilesOfAFolderInBracketsAreKept() async throws {
         let files = ["[L36]/N44E034.hgt", "[L36]/N44E035.hgt"].map { ($0, tile(1)) }
         _ = try await fetch(ZipFixture.archive(files, broken: "[L36]/N44E034.hgt"))
-        XCTAssertEqual(FileTools.contents(of: source.cacheDirectory).map(\.lastPathComponent), ["N44E035.hgt"])
+        XCTAssertEqual(FolderListing.contents(of: source.cacheDirectory).map(\.lastPathComponent), ["N44E035.hgt"])
     }
 
     /// Another kmap was stopped with 1 of the 2 tiles moved in.
@@ -221,7 +221,7 @@ final class ViewfinderDownloadTests: ReliefTestCase {
         let server = try LoopbackServer { .serving(zip, to: $0) }
         defer { server.stop() }
         let index = ViewfinderIndex(entries: [server.url("/L36.zip").absoluteString: ["N44E034", "N44E035"]])
-        Paths.ensure(source.cacheDirectory)
+        Folders.ensure(source.cacheDirectory)
         var held: HeldLock? = try await Downloader(log: Log()).holdingDownload(
             of: source.cacheDirectory.appendingPathComponent("L36.zip")
         )
@@ -250,7 +250,7 @@ final class ViewfinderDownloadTests: ReliefTestCase {
     /// Another kmap had the archive meanwhile, and the cell was not in it.
     func testTheIndexIsReadAgainAfterTheWait() async throws {
         let archive = "http://127.0.0.1:9/L36.zip", source = source, wanted = wanted
-        Paths.ensure(source.cacheDirectory)
+        Folders.ensure(source.cacheDirectory)
         let other = Downloader(log: Log())
         var held: HeldLock? = try await other.holdingDownload(
             of: source.cacheDirectory.appendingPathComponent("L36.zip")

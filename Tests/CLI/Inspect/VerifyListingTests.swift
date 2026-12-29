@@ -4,9 +4,9 @@ import XCTest
 
 final class VerifyListingTests: XCTestCase {
     func testEachFindingIsALineMarkedByItsLevel() {
-        var report = MapVerifier.Report(url: URL(fileURLWithPath: "/a.img"))
+        var report = MapReport(url: URL(fileURLWithPath: "/a.img"))
         report.findings = [(.ok, "size"), (.warn, "label"), (.fail, "tiles")].map {
-            MapVerifier.Finding(level: $0, label: $1, detail: "detail")
+            MapFinding($0, $1, "detail")
         }
         var data = JSONValue.null
         let out = CLICapture.of { data = VerifyListing(report: report).give() }.out

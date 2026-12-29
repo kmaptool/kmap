@@ -1,12 +1,12 @@
 import Foundation
 
-/// Road meanings a ported style draws as another road, written into the TYP as `; kmap:twin-as
-/// 0x08 highway=secondary_link 0x04` for the build's road twins.
+/// Road meanings that a ported style draws as another road, written into the TYP as `; kmap:twin-as
+/// 0x08 highway=secondary_link 0x04` for the road twins of a build.
 enum PortTwins {
     static let twinAs = "kmap:twin-as"
 
-    /// Road meanings their map draws on another number of ours: a secondary link wears their
-    /// secondary road.
+    /// Those the source map draws on another number: a secondary link looks like its secondary
+    /// road.
     static func twinsAs(_ ported: [PortedCode], rules: RuleSetIndex) -> [(ours: Int, meaning: String, as: Int)] {
         let lines = ported.filter { $0.kind == .line }
         func road(_ code: Int) -> Bool {
@@ -27,7 +27,7 @@ enum PortTwins {
     }
 
     static func twinBorrowing(in typ: URL) -> [Int: [(tag: String, as: Int)]] {
-        guard let text = TypSource.text(of: typ) else { return [:] }
+        guard let text = TypText.read(typ)?.text else { return [:] }
         var out: [Int: [(tag: String, as: Int)]] = [:]
         for line in TextLines.of(text) {
             let words = line.split(separator: " ")

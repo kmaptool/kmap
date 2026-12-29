@@ -3,7 +3,7 @@
 One folder per shipped style. A style that ships lives INSIDE the binary
 (`make assets` embeds it); nothing is unpacked into the user's folders. During
 a build the TYP text is written into that build's own scratch directory and
-dies with it. In the interface a shipped style cannot be edited or deleted —
+dies with it. In the interface a shipped style cannot be edited or deleted -
 only cloned into the user's library (`~/.kmap/typ/`), where the clone is
 theirs. The same rule as zoom plans, for the same reason: what ships must be
 impossible to lose.
@@ -21,10 +21,10 @@ Residents:
   opentopomap/   the opentopomap.org look       (der-stefan/OpenTopoMap, its web style,
                  CC-BY-SA; icons from openstreetmap-carto, Maki and Temaki, CC0)
   cyclosm/       an outdoor palette             (CyclOSM, BSD-3-Clause; ground
-                 colours from Hydda, Apache 2.0 — its LICENSE.md is kept in the
+                 colours from Hydda, Apache 2.0 - its LICENSE.md is kept in the
                  folder beside PROVENANCE.md)
   liberty-topo/  a minimal topographic look     (nst-guide/osm-liberty-topo, BSD
                  and CC-BY 3.0; schema © OpenMapTiles, CC-BY 4.0; OSM Liberty's
                  Maki icons, CC0, glyphs it lacks from Maki, Temaki and
-                 openstreetmap-carto, CC0 — its licences are kept in the folder)
+                 openstreetmap-carto, CC0 - its licences are kept in the folder)
   kmap/          kmap's own look, one day

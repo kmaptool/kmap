@@ -12,7 +12,7 @@ struct PBFRewriter {
     var labels = LabelRules()
     /// In the order of their ids.
     var contours: [URL] = []
-    /// True ends the rewrite. The cancellation of a task is not seen on other threads.
+    /// True ends the rewrite. Other threads do not see the cancellation of a task.
     var shouldStop: @Sendable () -> Bool = { false }
     var progress = ProgressReport.silent
 
@@ -38,7 +38,7 @@ struct PBFRewriter {
             contours: contours,
             shouldStop: shouldStop
         )
-        var batch = RewriteBatch(width: Machine.readers)
+        var batch = RewriteBatch(width: Workers.forReading)
         try Data(contentsOf: url, options: .alwaysMapped).withUnsafeBytes { file in
             try PBFBlobs.forEach(in: file) { header, kind, blob in
                 batch.add((header, blob, kind == PBFSchema.dataBlob))

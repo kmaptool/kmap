@@ -16,11 +16,11 @@ class WholeBuildTestCase: ReliefTestCase {
         try super.setUpWithError()
         folder = try scratchFolder()
         let tools = folder.appendingPathComponent("tools", isDirectory: true)
-        Paths.ensure(tools)
+        Folders.ensure(tools)
         mkgmap = try StandInMkgmap(in: tools)
         server = try ExtractServer(try extractBytes())
         let style = folder.appendingPathComponent("style", isDirectory: true)
-        Paths.ensure(style)
+        Folders.ensure(style)
         try FileTools.write("highway=track [0x0a resolution 22]\n", to: style.appendingPathComponent("lines"))
         addTeardownBlock { [cachedExtract] in
             FileTools.removeIfPresent(cachedExtract)
@@ -74,7 +74,7 @@ class WholeBuildTestCase: ReliefTestCase {
             toolchain: mkgmap.toolchain,
             log: Log()
         )
-        Paths.ensure(context.recipe.workDirectory)
+        Folders.ensure(context.recipe.workDirectory)
         return context
     }
 

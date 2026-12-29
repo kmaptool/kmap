@@ -301,7 +301,7 @@ final class CodeResolverTests: DeriveTestCase {
         ] {
             try FileTools.write(rule, to: folder.appendingPathComponent(file))
         }
-        let rules = DefaultRuleBook.load(from: folder)
+        let rules = DefaultRuleBookReader.book(from: folder)
         for (tag, kind, own, kept, claimed) in [
             ("landuse=forest", ElementKind.area, 0x50, 49, [0x52]), ("landuse=forest", .area, 0x50, 50, []),
             ("landuse=grass", .area, 0x2a, 9, [0x52]), ("landuse=grass", .area, 0x2a, 10, []),
@@ -348,7 +348,7 @@ final class CodeResolverTests: DeriveTestCase {
         for (file, rule) in [("lines", rows), ("polygons", ""), ("points", "")] {
             try FileTools.write(rule, to: folder.appendingPathComponent(file))
         }
-        let rules = DefaultRuleBook.load(from: folder), lines = rules.allLines(forKind: "lines")
+        let rules = DefaultRuleBookReader.book(from: folder), lines = rules.allLines(forKind: "lines")
         let line = try XCTUnwrap(lines.first { $0.emits(0x1e) }),
             district = try XCTUnwrap(lines.first { $0.emits(0x1c) })
         let tags = ["boundary": "national"]

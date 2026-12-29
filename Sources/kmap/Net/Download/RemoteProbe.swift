@@ -6,14 +6,14 @@ import FoundationNetworking
 
 /// The HEAD request of a file.
 enum RemoteProbe {
-    /// The file as it is. A compressed answer has another size and other bytes.
+    /// Without compression, which changes the size and the bytes.
     static let identity = "identity"
 
-    /// A healthy server answers in under a second. One that hangs is a broken proxy, and the next
-    /// try may reach a good one, so 4 short waits are better than 1 long.
+    /// A healthy server answers in under a second. A silent one is a broken proxy, and the next try
+    /// may reach a good one, so 4 short waits are better than 1 long.
     private static let timeout: TimeInterval = 15
 
-    /// `info`, retried with backoff for the errors `NetworkFault.isPassing` accepts.
+    /// `info` with retries for the errors that `NetworkFault.isPassing` accepts.
     static func infoRetrying(of url: URL) async throws -> RemoteInfo {
         try await Retry.repeating { try await info(of: url) }
     }
@@ -27,7 +27,7 @@ enum RemoteProbe {
     static func info(of url: URL, timeout: TimeInterval) async throws -> RemoteInfo {
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
-        // A page kept from an earlier answer would give its own size.
+        // A cached answer would have the old size.
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = timeout
         request.setValue(identity, forHTTPHeaderField: "Accept-Encoding")
@@ -36,7 +36,7 @@ enum RemoteProbe {
             throw DownloadError.io("no HTTP response")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw DownloadError.badStatus(http.statusCode)
+            throw DownloadError.badStatus(of: http)
         }
         let size = http.expectedContentLength
         guard size > 0 else { throw DownloadError.noContentLength }

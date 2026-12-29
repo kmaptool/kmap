@@ -9,7 +9,7 @@ extension MapStyle {
             origin: .builtin,
             styleDirectory: StyleFolders.base,
             typURL: nil,
-            familyID: BuildRecipe.defaultFamilyID,
+            familyID: FamilyID.first,
             productID: 1
         )
     }

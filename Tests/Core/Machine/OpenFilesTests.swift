@@ -23,13 +23,13 @@ final class OpenFilesTests: XCTestCase {
         low.rlim_cur = 128
         XCTAssertEqual(setrlimit(resource, &low), 0)
 
-        Machine.allowOpenFiles(400)
+        OpenFiles.allow(400)
         var now = rlimit()
         XCTAssertEqual(getrlimit(resource, &now), 0)
         XCTAssertEqual(now.rlim_cur, 400)
 
         // Never lowered.
-        Machine.allowOpenFiles(200)
+        OpenFiles.allow(200)
         XCTAssertEqual(getrlimit(resource, &now), 0)
         XCTAssertEqual(now.rlim_cur, 400)
     }

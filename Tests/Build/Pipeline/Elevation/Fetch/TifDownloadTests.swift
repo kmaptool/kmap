@@ -26,7 +26,7 @@ final class TifDownloadTests: XCTestCase {
         XCTAssertTrue(build.log.snapshot().contains { $0.text.hasPrefix("N44E035: not received from the source") })
     }
 
-    /// Another kmap may bring it while this one waits.
+    /// Another kmap may bring it during the wait.
     func testATileThatIsThereIsNotAskedFor() async throws {
         let source = try source()
         try FileTools.write(Data("here".utf8), to: source.downloadedTif(cell(44, 34)))
@@ -36,7 +36,7 @@ final class TifDownloadTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source.downloadedTif(cell(44, 34))), Data("here".utf8))
     }
 
-    /// The person's folder of tiles may be gone.
+    /// The user's folder of tiles may be gone.
     func testALinkToNothingGivesWayToTheTile() async throws {
         let source = try source(), tif = source.downloadedTif(cell(44, 34))
         try FileManager.default.createSymbolicLink(at: tif, withDestinationURL: tif.appendingPathExtension("gone"))
@@ -47,18 +47,18 @@ final class TifDownloadTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: tif), body)
     }
 
-    /// To be in the cache is the mark of a whole file.
+    /// A file in the cache counts as whole.
     func testNothingHalfMadeStaysBeside() async throws {
         let source = try source()
         _ = try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
             .run(cells, report: .silent)
         XCTAssertEqual(
-            Set(FileTools.contents(of: source.tifCacheDirectory).map(\.lastPathComponent)),
+            Set(FolderListing.contents(of: source.tifCacheDirectory).map(\.lastPathComponent)),
             ["N44E034.tif", "N45E034.tif"]
         )
     }
 
-    /// Of the file, so the others come.
+    /// The refusal is of the file, so the others are downloaded.
     func testARefusedTileDoesNotStopTheOthers() async throws {
         let source = try source(status: 403)
         let arrivals = try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
@@ -71,7 +71,7 @@ final class TifDownloadTests: XCTestCase {
         XCTAssertEqual(unreached.map(\.isCutShort), [false])
     }
 
-    /// What came before the failure is kept, and nothing is requested after it.
+    /// Earlier tiles are kept, and nothing is requested after the failure.
     func testAServerThatFailsEndsTheDownload() async throws {
         let source = try source(status: 501)
         let arrivals = try await TifDownload(context: PipelineFixture.context(), source: source, listed: false)
@@ -81,7 +81,7 @@ final class TifDownloadTests: XCTestCase {
         XCTAssertEqual(arrivals.absent, [])
     }
 
-    /// Taken for a failure of the server, it would leave the tiles to the other sources.
+    /// As a failure of the server, it would leave the tiles to the other sources.
     func testAStopIsNoFailureOfTheServer() async throws {
         let isAsked = Locked(false), (body, wanted) = (body, cells)
         let source = try source { request in
@@ -147,14 +147,33 @@ final class TifDownloadTests: XCTestCase {
         XCTAssertEqual(arrivals.fetched, [cell(44, 34), cell(45, 34)])
     }
 
-    /// N44E035 is not there.
+    /// Its connections drop. The source goes on only where a single tile is known to be lost.
+    func testOnlyATileLostAloneIsRefusedForItsConnection() async throws {
+        let wanted = cell(44, 35)
+        @Sendable func arrivals(isLost: Bool) async throws -> TileArrivals {
+            let source = try source { _ in .init(status: 200, isDropped: true) }
+            let build = PipelineFixture.context(), url = try XCTUnwrap(source.tileURL(wanted))
+            // Few tries.
+            build.control.servers.wasGivenUp(url)
+            if isLost { build.control.servers.wasLost(only: url) }
+            return try await TifDownload(context: build, source: source, listed: false).run([wanted], report: .silent)
+        }
+        async let cut = arrivals(isLost: false), lost = arrivals(isLost: true)
+        let (ended, whole) = try await (cut, lost)
+        XCTAssertNotNil(ended.trouble)
+        XCTAssertEqual(ended.unsettled, [wanted])
+        XCTAssertNil(whole.trouble)
+        XCTAssertEqual(whole.refused, [wanted])
+    }
+
+    /// N44E035 is missing.
     private func source(status: Int = 404) throws -> TifTestSource {
         try source { _ in .init(status: status, headers: [("Content-Length", "0")]) }
     }
 
     /// - Parameter odd: the answer for N44E035.
     private func source(
-        odd: @escaping @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply
+        odd: @escaping @Sendable (LoopbackRequest) -> LoopbackReply
     ) throws -> TifTestSource {
         let (body, asked) = (body, asked)
         let server = try LoopbackServer { request in
@@ -163,7 +182,7 @@ final class TifDownloadTests: XCTestCase {
             return .serving(body, to: request)
         }
         let source = TifTestSource(server: server)
-        Paths.ensure(source.tifCacheDirectory)
+        Folders.ensure(source.tifCacheDirectory)
         addTeardownBlock {
             server.stop()
             FileTools.removeIfPresent(source.tifCacheDirectory)
@@ -171,7 +190,7 @@ final class TifDownloadTests: XCTestCase {
         return source
     }
 
-    /// Another kmap converted it meanwhile, and let the download go.
+    /// Another kmap converted it meanwhile and removed the download.
     func testATileConvertedDuringTheWaitIsNotAskedFor() async throws {
         let source = try source(), wanted = cell(44, 34), build = PipelineFixture.context()
         let assembling = source.tifCacheDirectory.appendingPathComponent("N44E034.assembling")
@@ -180,7 +199,7 @@ final class TifDownloadTests: XCTestCase {
             try await TifDownload(context: build, source: source, listed: false).run([wanted], report: .silent)
         }
         try await eventually("the wait", within: 10) { !build.log.snapshot().isEmpty }
-        Paths.ensure(source.cacheDirectory)
+        Folders.ensure(source.cacheDirectory)
         addTeardownBlock { FileTools.removeIfPresent(source.cacheDirectory) }
         try FileTools.write(Data(count: source.grid.bytes), to: source.cachedTile(wanted))
         withExtendedLifetime(held) {}

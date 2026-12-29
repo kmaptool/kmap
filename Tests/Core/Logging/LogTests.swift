@@ -2,8 +2,16 @@ import XCTest
 
 @testable import kmap
 
-/// The log of a run, for the build screen, the file and any other sink.
+/// The log of a run, for the build screen, the file and other sinks.
 final class LogTests: XCTestCase {
+    private final class Relay: LogSink {
+        private let body: (LogEvent) -> Void
+
+        init(_ body: @escaping (LogEvent) -> Void) { self.body = body }
+
+        func receive(_ event: LogEvent) { body(event) }
+    }
+
     func testLinesComeBackInTheOrderTheyWereWritten() {
         let log = Log()
         log.step("splitting")
@@ -58,7 +66,7 @@ final class LogTests: XCTestCase {
     }
 
     func testAnEventCarriesTheFactsAsWellAsTheSentence() {
-        // The tile count without parsing English.
+        // The tile count without parsing the text.
         let log = Log()
         log.ok("7 tile(s)", stage: "split", fields: ["tiles": 7])
         let event = log.snapshot()[0]
@@ -149,7 +157,7 @@ final class LogTests: XCTestCase {
         )
     }
 
-    /// Or the second would empty the log of the first.
+    /// Otherwise the second would empty the log of the first.
     func testRunsOfTheSameSecondHaveLogsOfTheirOwn() throws {
         let folder = try scratchFolder().appendingPathComponent("logs")
         let names = Locked<[String]>([])
@@ -200,5 +208,41 @@ final class LogTests: XCTestCase {
         XCTAssertEqual(log.count, 3)
         log.append("line 8")
         XCTAssertEqual(log.snapshot().map(\.text), ["line 6", "line 7", "line 8"])
+    }
+
+    /// Of many threads, and with a sink that is slow now and then.
+    func testASinkGetsTheEventsInTheOrderOfTheirNumbers() {
+        let log = Log(), got = Locked<[Int]>([])
+        log.attach(
+            Relay { event in
+                if event.seq % 7 == 0 { Thread.sleep(forTimeInterval: 0.0001) }
+                got.withLock { $0.append(event.seq) }
+            },
+            showing: .info
+        )
+        DispatchQueue.concurrentPerform(iterations: 8) { _ in
+            for number in 0..<200 { number % 5 == 0 ? log.debug("d") : log.append("x") }
+        }
+        XCTAssertEqual(got.withLock { $0 }, Array(1...1280))
+    }
+
+    /// A log file may be on a disk that hangs.
+    func testASlowSinkHoldsUpOnlyTheThreadsThatWrite() async throws {
+        let log = Log(), isWriting = Locked(false), mayEnd = Locked(false)
+        log.attach(
+            Relay { _ in
+                isWriting.withLock { $0 = true }
+                while !mayEnd.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.001) }
+            }
+        )
+        for _ in 1...2 { Thread.detachNewThread { log.append("x") } }
+        try await eventually("both events", within: 10) { log.count == 2 && isWriting.withLock { $0 } }
+        let seen = Locked<Int?>(nil)
+        Thread.detachNewThread {
+            let last = log.lastSeq
+            seen.withLock { $0 = last }
+        }
+        defer { mayEnd.withLock { $0 = true } }
+        try await eventually("the number of the last event", within: 10) { seen.withLock { $0 } == 2 }
     }
 }

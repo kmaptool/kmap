@@ -2,10 +2,10 @@ import XCTest
 
 @testable import kmap
 
-/// The interface translates; nothing that reaches the built map does: map names, label
-/// tags, file names and format tokens are identical whichever language is in use.
-/// `@MainActor` because the screens are, and every test is `async` because Linux's
-/// generated test list cannot name a synchronous main-actor method.
+/// The interface is translated, but nothing in the built map depends on its language: map names,
+/// label tags, file names and format tokens.
+/// `@MainActor` because of the screens, and every test is `async` because the generated test list
+/// on Linux cannot name a synchronous main-actor method.
 @MainActor
 final class LanguageTests: XCTestCase {
     private var ctx: AppContext!
@@ -13,15 +13,14 @@ final class LanguageTests: XCTestCase {
     private var storedBefore: String!
 
     override func setUp() {
-        // XCTest calls this on the main thread on both platforms, but on Linux `setUp`
-        // and `tearDown` are nonisolated, so the isolation has to be stated to reach
-        // this class's own properties.
+        // XCTest calls this on the main thread, but on Linux `setUp` and `tearDown` are
+        // nonisolated.
         MainActor.assumeIsolated {
             super.setUp()
             ctx = AppContext()
             languageBefore = L10n.current
-            // These tests drive the real settings screen, which writes the real settings
-            // file; the stored choice is put back in `tearDown`.
+            // The settings screen writes the real settings file. The stored choice is put back in
+            // `tearDown`.
             storedBefore = ctx.settings.settings.uiLanguage
         }
     }
@@ -36,7 +35,7 @@ final class LanguageTests: XCTestCase {
         }
     }
 
-    /// A screen has to be drawn once before what it draws can be read back.
+    /// A screen has to be drawn once before its text can be read.
     private func frame(_ screen: Screen, width: Int = 120, height: Int = 44) -> String {
         let surface = Surface()
         surface.resize(width, height)
@@ -57,7 +56,7 @@ final class LanguageTests: XCTestCase {
         L10n.use(.en, in: ctx.settings)
         _ = frame(screen)
 
-        // The cursor starts on the language field, which is the first one.
+        // The cursor starts on the language field.
         XCTAssertTrue(frame(screen).contains("Language"))
         XCTAssertTrue(frame(screen).contains("English"))
 
@@ -69,19 +68,17 @@ final class LanguageTests: XCTestCase {
             "a language chosen has to survive the next launch"
         )
 
-        // The field's own label is drawn in the language being chosen.
+        // The label of the field is in the chosen language.
         let russian = frame(screen)
         XCTAssertTrue(russian.contains("Язык"))
         XCTAssertTrue(russian.contains("Русский"))
 
-        // Back again, the other way round the list.
         _ = screen.handle(.left, ctx: ctx)
         XCTAssertEqual(L10n.current, .en)
         XCTAssertEqual(ctx.settings.settings.uiLanguage, "en")
     }
 
-    /// Everything a screen puts into words: title, footer hints and rendered body. The
-    /// body alone can be all data, with no interface text on it.
+    /// The texts of a screen: title, footer hints and body. The body alone may be only data.
     private func words(_ screen: Screen) -> String {
         let hints = screen.footerHints.map { "\($0.key) \($0.label)" }.joined(separator: " ")
         return screen.title + "\n" + hints + "\n" + frame(screen)
@@ -126,8 +123,8 @@ final class LanguageTests: XCTestCase {
     // MARK: The keys stay where they are
 
     func testKeyNamesAreNeverTranslated_onlyWhatTheyDo() async {
-        // A key name is a place on the keyboard, not a word: it is the same in every
-        // language, while the label beside it is translated.
+        // A key name is a place on the keyboard and is the same in every language. The label beside
+        // it is translated.
         let screens: [Screen] = [
             MainMenuScreen(), LibraryScreen(),
             ToolchainScreen(), SettingsScreen(), StyleListScreen(),
@@ -199,16 +196,16 @@ final class LanguageTests: XCTestCase {
         return made
     }
 
-    /// Everything the recipe decides that ends up written into the map or onto the disk.
+    /// Everything in the recipe that is written into the map or to the disk.
     private func whatReachesTheMap(_ made: BuildRecipe) -> [String] {
         [
-            made.mapName, made.familyName, made.seriesName, made.headerDescription,
-            made.slug, made.outputFolderName, made.effectiveNameTagList,
+            made.names.regions, made.names.title, made.names.title, made.names.title,
+            made.slug, made.outputFolder.name, made.effectiveNameTagList,
             made.levels.levels, made.levels.overviewLevels,
             made.descriptions.tag ?? "-",
-            made.partNames(count: 2, axis: .longitude).joined(separator: ","),
+            made.names.parts(count: 2, axis: .longitude).joined(separator: ","),
             "\(made.familyID)", "\(made.codePage)", "\(made.mapIDBase)",
-            made.fileName(), made.regionsLine
+            made.names.file(), made.names.regionsLine
         ]
     }
 
@@ -224,8 +221,7 @@ final class LanguageTests: XCTestCase {
             russian,
             "something the interface says is being written into the map"
         )
-        // The map's own name, spelled out rather than implied.
-        XCTAssertEqual(made.mapName, "Parent Region and Child Region")
+        XCTAssertEqual(made.names.regions, "Parent Region and Child Region")
     }
 
     func testTheLabelLanguageOfTheMapIsNotTheLanguageOfTheInterface() async {
@@ -234,7 +230,7 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(LabelLanguage.local.tagList, "")
         XCTAssertEqual(LabelLanguage.russian.tagList, "name:ru,name,int_name")
         XCTAssertEqual(LabelLanguage.english.tagList, "name:en,int_name,name")
-        // The name is a word on screen and is translated; the tag list is not.
+        // The name on the screen is translated, the tag list is not.
         XCTAssertEqual(LabelLanguage.russian.name, "Русские")
         L10n.use(.en)
         XCTAssertEqual(LabelLanguage.russian.name, "Russian")
@@ -242,24 +238,22 @@ final class LanguageTests: XCTestCase {
     }
 
     func testTheFormatsOwnWordsAreLeftAlone() async {
-        // Section headers, rule-file names and mkgmap tags are tokens written into files,
-        // and are the same in every language.
+        // Section headers, rule-file names and mkgmap tags are the same in every language.
         for language in Lang.allCases {
             L10n.use(language)
             XCTAssertEqual(MapElementKind.line.typSection, "[_line]")
             XCTAssertEqual(MapElementKind.point.ruleFile, "points")
             XCTAssertEqual(MapElementKind.polygon.ruleFile, "polygons")
-            XCTAssertEqual(BuildRecipe.DescriptionCarrier.phone.tag, "mkgmap:phone")
+            XCTAssertEqual(DescriptionCarrier.phone.tag, "mkgmap:phone")
         }
-        // What is on screen for the same thing does change.
         L10n.use(.ru)
         XCTAssertEqual(MapElementKind.line.plural, "линии")
         L10n.use(.en)
         XCTAssertEqual(MapElementKind.line.plural, "lines")
     }
 
-    /// kmap's own words follow the labels asked for: a 1251 map with English labels gets
-    /// English repair signs, captions and POI names, not a mix.
+    /// The words of kmap follow the labels: a 1251 map with English labels has English repair
+    /// signs, captions and POI names.
     func testAnEnglishMapInTheCyrillicCodePageSpeaksEnglish() async {
         var recipe = BuildRecipe(
             region: Region(id: "r", name: "R", parentID: nil, pbfURL: nil, bbox: .empty, boxes: []),

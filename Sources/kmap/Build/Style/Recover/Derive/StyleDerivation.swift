@@ -3,7 +3,7 @@ import Foundation
 /// From evidence to a sheet.
 struct StyleDerivation {
     let evidence: Evidence
-    var rules: DefaultRuleBook = .load()
+    var rules: DefaultRuleBook = DefaultRuleBookReader.book()
     /// The codes their TYP paints, per kind.
     var typDefined: [ElementKind: Set<Int>] = [:]
     var typ: TypSource?

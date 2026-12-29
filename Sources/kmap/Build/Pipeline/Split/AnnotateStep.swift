@@ -1,7 +1,6 @@
 import Foundation
 
-/// What mkgmap's rules cannot do, done to each extract before the split: barriers sorted by the way
-/// they stand on, road ends repaired, contours folded in.
+/// What mkgmap's rules cannot do: barriers sorted by their way, road ends repaired, contours added.
 struct AnnotateStep: BuildStep {
     /// A pass holds about this many times its extract's size.
     private static let memoryPerByte = 14.0
@@ -65,10 +64,10 @@ struct AnnotateStep: BuildStep {
 
     /// - Parameter largest: the bytes of the largest extract.
     private func lanes(holding largest: Int64) -> Int {
-        let lanes = Machine.lanes(Self.mostAtOnce, holdingEach: Double(largest) * Self.memoryPerByte / 1_073_741_824)
+        let lanes = Workers.fitting(Self.mostAtOnce, holdingEach: Double(largest) * Self.memoryPerByte / 1_073_741_824)
         if lanes < min(Self.mostAtOnce, recipe.regions.count) {
             log.append(
-                "\(Machine.memoryGB) GB of memory — annotating"
+                "\(MachineMemory.gigabytes) GB of memory — annotating"
                     + " \(lanes == 1 ? "one region" : "\(lanes) regions") at a time"
             )
         }
@@ -81,7 +80,7 @@ struct AnnotateStep: BuildStep {
         atOnce lanes: Int,
         _ work: @escaping @Sendable (RegionAnnotation) async throws -> Made
     ) async throws -> [Made] {
-        // Not returned through the group: see `ExtractLocator.newestAnswering`.
+        // Not returned through the group: see `ExtractWave`.
         let made = Locked([Made?](repeating: nil, count: regions.count))
         try await withThrowingTaskGroup(of: Void.self) { group in
             var next = 0

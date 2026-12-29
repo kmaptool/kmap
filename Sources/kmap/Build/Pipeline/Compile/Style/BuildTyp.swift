@@ -4,7 +4,7 @@ import Foundation
 struct BuildTyp: BuildStep {
     let context: BuildContext
 
-    func prepare() -> TypAugment.Result? {
+    func prepare() -> AugmentedTyp? {
         let typ = TypAugment.prepare(
             recipe.style.typURL,
             theme: recipe.theme,
@@ -14,8 +14,7 @@ struct BuildTyp: BuildStep {
             liftingOpenGround: toolchain.mkgmapIsPatched
         )
         guard let typ else { return nil }
-        // A receiver reads names in the TYP's code page. mkgmap compiles a text TYP in the map's;
-        // a compiled one keeps its own.
+        // mkgmap compiles a text TYP in the map's code page. A compiled one keeps its own.
         if let info = TypInfo.read(typ.url), info.isBinary, let page = info.codePage, page != recipe.codePage {
             log.warn(
                 "\(typ.url.lastPathComponent) is written in code page \(page), the map in"

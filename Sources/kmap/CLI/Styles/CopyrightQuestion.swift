@@ -7,7 +7,7 @@ struct CopyrightQuestion {
         CLILog.line("Important")
         CLILog.line("")
         for path in paths {
-            CLILog.line("  file  \(Paths.expand(path).lastPathComponent)")
+            CLILog.line("  file  \(PathText.expand(path).lastPathComponent)")
         }
         CLILog.line("")
         CLILog.line(

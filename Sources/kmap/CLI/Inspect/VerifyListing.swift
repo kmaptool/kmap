@@ -3,7 +3,7 @@ import Foundation
 struct VerifyListing {
     private static let labelColumn = 14
 
-    let report: MapVerifier.Report
+    let report: MapReport
 
     func give() -> JSONValue {
         CLILog.line("\n\(report.url.lastPathComponent)")
@@ -27,7 +27,7 @@ struct VerifyListing {
         ]
     }
 
-    private func mark(_ level: MapVerifier.Finding.Level) -> String {
+    private func mark(_ level: MapFindingLevel) -> String {
         switch level {
         case .ok: return "ok  "
         case .warn: return "warn"

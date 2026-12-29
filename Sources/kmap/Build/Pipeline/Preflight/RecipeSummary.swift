@@ -4,7 +4,7 @@ struct RecipeSummary: BuildStep {
     let context: BuildContext
 
     func run() {
-        log.append("region:  \(recipe.mapName)  [\(recipe.regions.map(\.id).joined(separator: ", "))]")
+        log.append("region:  \(recipe.names.regions)  [\(recipe.regions.map(\.id).joined(separator: ", "))]")
         log.append("bbox:    \(recipe.coverage.display)")
         log.append(
             "style:   \(recipe.style.name) · code page \(recipe.codePage)"
@@ -21,7 +21,7 @@ struct RecipeSummary: BuildStep {
         if recipe.customPOIs, !CodePage.hasTable(recipe.codePage) {
             log.warn("no custom POIs: code page \(recipe.codePage) is not supported in .gpi files")
         }
-        log.append("product: \(recipe.deviceTitle) · tiles from \(recipe.mapIDBase)")
+        log.append("product: \(recipe.names.title) · tiles from \(recipe.mapIDBase)")
         log.append(
             "options: contours=\(recipe.contours ? "\(recipe.contourInterval) m" : "off")"
                 + "  dem=\(recipe.demLayer ? "on" : "off")"
@@ -31,7 +31,7 @@ struct RecipeSummary: BuildStep {
             log.append("house numbers left out: they are found only through the search index, which is off")
         }
         log.append("levels:  \(recipe.levels.name) — \(recipe.levels.levels)")
-        log.append("work:    \(Paths.display(workDirectory))")
-        log.append("output:  \(recipe.splitMode.label) → \(Paths.display(recipe.freeDestinationOnDisk))")
+        log.append("work:    \(PathText.display(workDirectory))")
+        log.append("output:  \(recipe.splitMode.label) → \(PathText.display(recipe.outputFolder.free()))")
     }
 }

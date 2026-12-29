@@ -1,7 +1,7 @@
 import Foundation
 
-/// Draws a TYP picture pixel by pixel, two cells to a pixel. Painting points a pixel at a
-/// palette entry; changing the entry repaints every pixel using it. Saved on ^S.
+/// Draws a TYP picture pixel by pixel, 2 cells to a pixel. A change of a palette entry repaints
+/// every pixel with it.
 final class PixelEditorScreen: Screen {
     var page: Page {
         Page(
@@ -76,7 +76,7 @@ final class PixelEditorScreen: Screen {
     private static let patternWidth = 32
     private static let patternHeight = 32
     private static let deepestLine = 7
-    /// Deep enough to undo a stroke, shallow enough not to hold many copies of the picture.
+    /// Each step is a copy of the picture.
     private static let historyDepth = 64
 
     private let style: MapStyle
@@ -88,24 +88,21 @@ final class PixelEditorScreen: Screen {
     private var block: XpmBlock
     private var saved: XpmBlock
 
-    /// A point's night picture shares the day pixels and differs only in palette, so
-    /// painting is refused while night is showing.
+    /// The night picture of a point has the pixels of the day, so it is not painted on.
     private var nightBlock: XpmBlock?
     private var savedNight: XpmBlock?
-    /// A night whose pixels are not the day's, as a third-party file may hold: kept as
-    /// drawn rather than rebuilt from the day.
+    /// A night with pixels of its own, as in a third-party file, is kept as drawn.
     private var nightApart = false
     var showingNight = false
     /// Whether the mouse stroke under way has its undo step yet.
     var strokeRemembered = false
 
-    /// Which half the arrow keys drive; tab moves between them.
     enum Focus { case canvas, palette }
 
     var focus: Focus = .canvas
     var cursor = (x: 0, y: 0)
     var selected = 0
-    /// Both halves and which was showing, so an undo restores what it recorded.
+    /// With the half on screen, which an undo restores.
     private var history: [(day: XpmBlock, night: XpmBlock?, wasNight: Bool)] = []
     var prompt: Prompt?
     var draft = ""
@@ -120,22 +117,20 @@ final class PixelEditorScreen: Screen {
     var message: String?
     var messageIsError = false
 
-    /// Where the canvas was drawn last frame, so a click can be turned into a pixel.
+    /// As drawn last, to turn a click into a pixel.
     var canvasOrigin = (x: 0, y: 0)
-    /// The first pixel on screen: a picture larger than the terminal shows a window that
-    /// follows the cursor.
+    /// The first pixel on screen: the window follows the cursor.
     var canvasScroll = (x: 0, y: 0)
-    /// How many pixels across and down the window showed last frame.
+    /// Pixels in the window at the last drawing.
     var canvasShown = (across: 0, down: 0)
-    /// The first palette entry on screen, and how many are: a long palette is a window
-    /// that keeps the colour painted with in sight.
+    /// The first palette entry on screen, and how many. The window follows the colour in use.
     var paletteScroll = 0
     var paletteShown = 0
     var paletteOrigin = (x: 0, y: 0)
 
     var dirty: Bool { block != saved || nightBlock != savedNight }
 
-    /// The picture on screen, which is the night one while night is showing.
+    /// The night one while night is showing.
     var shown: XpmBlock {
         get { showingNight ? (nightBlock ?? block) : block }
         set { if showingNight { nightBlock = newValue } else { block = newValue } }
@@ -159,7 +154,8 @@ final class PixelEditorScreen: Screen {
         guard let section = document.source?.section(kind, code) else { return nil }
         guard
             let picture = section.picture
-                ?? PixelEditorScreen.pattern(startingFrom: section)
+                ?? PixelEditorScreen.pattern(startingFrom: section),
+            picture.hasValidSize
         else { return nil }
         self.style = style
         self.kind = kind
@@ -168,7 +164,7 @@ final class PixelEditorScreen: Screen {
         self.document = document
         self.block = picture
         self.saved = section.picture ?? picture
-        if let night = section.nightXpm {
+        if let night = section.nightXpm, night.hasValidSize {
             let aligned = Self.aligned(night, to: picture)
             self.nightBlock = aligned ?? night
             self.savedNight = aligned ?? night
@@ -179,8 +175,8 @@ final class PixelEditorScreen: Screen {
         }
     }
 
-    /// A pattern for a section that has none: every pixel the colour the type is drawn
-    /// in, so saving it without a stroke changes nothing.
+    /// For a section without a pattern, in its colour, so that saving it without a stroke changes
+    /// nothing.
     private static func pattern(startingFrom section: TypSection) -> XpmBlock? {
         let slots = section.colourSlots
         guard let day = slots.day.first?.colour ?? section.colours.compactMap({ $0 }).first else { return nil }
@@ -195,8 +191,8 @@ final class PixelEditorScreen: Screen {
         case .point: return nil
         }
 
-        // Day ink, day background, night ink, night background: the order the format
-        // stores them in. The backgrounds are clear.
+        // Day ink, day background, night ink, night background, as the format stores them. The
+        // backgrounds are clear.
         let palette: [(key: String, colour: String?)] = [
             (key: "!", colour: day), (key: ".", colour: nil),
             (key: "3", colour: night), (key: "4", colour: nil)
@@ -214,8 +210,8 @@ final class PixelEditorScreen: Screen {
 
     // MARK: Editing
 
-    /// - Parameter remembering: false for the rest of a dragged stroke, which is undone
-    ///   as one with its first change.
+    /// - Parameter remembering: false for the rest of a dragged stroke, undone with its first
+    ///   change.
     /// - Returns: whether a pixel changed.
     @discardableResult
     func paint(x: Int, y: Int, with index: Int, remembering: Bool = true) -> Bool {
@@ -241,7 +237,6 @@ final class PixelEditorScreen: Screen {
         return true
     }
 
-    /// The picture as palette indices.
     func grid() -> [[Int]]? { Self.indices(of: shown) }
 
     static func indices(of picture: XpmBlock) -> [[Int]] {
@@ -269,8 +264,7 @@ final class PixelEditorScreen: Screen {
         return out
     }
 
-    /// `rows` as a picture shaped as `picture`: a night drawn apart has a size and a key
-    /// width of its own.
+    /// `rows` in the size and the key width of `picture`.
     private func rebuild(rows: [[Int]], like picture: XpmBlock) -> XpmBlock {
         let palette = picture.palette
         let text = rows.map { line in
@@ -305,8 +299,7 @@ final class PixelEditorScreen: Screen {
         message = nil
     }
 
-    /// Adds a colour and selects it. Keys keep their width, so the palette stops at the
-    /// key alphabet.
+    /// Adds a colour and selects it. The key width is fixed, so the alphabet limits the palette.
     func addColour(_ text: String) {
         guard kind == .point else {
             message = t("a pattern has an ink and a background, by day and by night — change one with c")
@@ -359,10 +352,10 @@ final class PixelEditorScreen: Screen {
         }
         let changed = shown.replacingColour(
             at: index,
-            with: colour.flatMap { TypEdit.keepingAlpha($0, typed: text, of: shown.palette[index].colour) }
+            with: colour.flatMap { TypColourEdit.keepingAlpha($0, typed: text, of: shown.palette[index].colour) }
         )
-        // What mkgmap would refuse at the next build, refused now.
-        if kind != .point, let refused = TypEdit.refusal(ofSimple: changed.palette.map(\.colour)) {
+        // What mkgmap would refuse at the next build.
+        if kind != .point, let refused = TypColourRules.refusal(of: changed.palette.map(\.colour)) {
             message = refused.localizedDescription
             messageIsError = true
             return
@@ -372,7 +365,7 @@ final class PixelEditorScreen: Screen {
         message = nil
     }
 
-    /// `20x20`, or one number for a square.
+    /// `20x20`, or 1 number for a square.
     func resize(_ text: String) {
         let parts = text.lowercased()
             .split(whereSeparator: { $0 == "x" || $0 == "×" || $0 == " " })
@@ -396,9 +389,8 @@ final class PixelEditorScreen: Screen {
         guard width != block.width || height != block.height else { return }
 
         let shrinking = width < block.width || height < block.height
-        // Night follows, or the 2 halves of 1 icon would differ in shape. Sharing the
-        // day's drawing, it pads with the day's keys: with one clear at night as well, or
-        // the new ground shows in the night colour of the day's clear.
+        // Night follows, or the 2 halves would differ in shape. On the day's drawing it is padded
+        // with the day's keys, so the new ground needs a key that is clear in both.
         var source = block
         var clearAt: Int?
         var shared = nightBlock.map { nightApart ? $0 : Self.night($0, onTheDrawingOf: block) }
@@ -408,7 +400,7 @@ final class PixelEditorScreen: Screen {
             }
             let used = Set(source.palette.map(\.key))
             if clearAt == nil, source.palette.count < XpmBlock.mostColours,
-                let key = (0...source.palette.count).lazy.map({ XpmBlock.key($0, width: max(1, source.charsPerPixel)) })
+                let key = (0...source.palette.count).lazy.map({ XpmKey.key($0, width: max(1, source.charsPerPixel)) })
                     .first(where: { !used.contains($0) })
             {
                 source = source.adding((key: key, colour: nil))
@@ -421,8 +413,7 @@ final class PixelEditorScreen: Screen {
         let night = shared.map {
             nightApart ? $0.resized(width: width, height: height) : Self.night($0, onTheDrawingOf: day)
         }
-        // Grown, a picture needs a clear colour for the new ground, and a full palette has
-        // no key left for one.
+        // The new ground needs a clear colour, and a full palette has no key left.
         guard day.width == width, day.height == height, night.map({ $0.width == width && $0.height == height }) ?? true
         else {
             message =
@@ -445,15 +436,14 @@ final class PixelEditorScreen: Screen {
 
     private func normalise(_ text: String) -> String?? {
         let value = text.trimmingCharacters(in: .whitespaces)
-        if meansNone(value) { return String?.none as String?? }
+        if ColourWord.isNone(value) { return String?.none as String?? }
         guard Color.hex(value) != nil else { return nil }
-        return XpmBlock.withAlpha(nil, on: "#" + value.replacingOccurrences(of: "#", with: "").uppercased())
+        return XpmAlpha.laid(nil, on: "#" + value.replacingOccurrences(of: "#", with: "").uppercased())
     }
 
-    private static let alphabet = XpmBlock.keyAlphabet
+    private static let alphabet = XpmKey.alphabet
 
-    /// Switches between day and night, starting a night version from the day where
-    /// there is none.
+    /// A missing night starts as a copy of the day.
     func toggleNight() {
         if showingNight {
             showingNight = false
@@ -462,7 +452,7 @@ final class PixelEditorScreen: Screen {
             return
         }
         guard let night = nightBlock else {
-            // From the day as it is on screen, edits not yet saved and size included.
+            // From the day with its unsaved edits.
             remember()
             nightBlock = block
             showingNight = true
@@ -471,7 +461,7 @@ final class PixelEditorScreen: Screen {
             messageIsError = false
             return
         }
-        // The night is the day's drawing in its own colours: brought onto the day's pixels.
+        // The night gets the day's pixels, in its own colours.
         if !nightApart { nightBlock = Self.night(night, onTheDrawingOf: block) }
         cursor = (min(cursor.x, block.width - 1), min(cursor.y, block.height - 1))
         showingNight = true
@@ -483,9 +473,8 @@ final class PixelEditorScreen: Screen {
         messageIsError = false
     }
 
-    /// `night` re-keyed onto the day's palette, each day colour taking the night colour
-    /// found under its pixels; nil where the 2 are drawn apart: a size of their own,
-    /// or 1 day colour under 2 night ones.
+    /// `night` with the day's palette keys. Nil where the 2 are drawn apart: another size, or 1 day
+    /// colour under 2 night ones.
     static func aligned(_ night: XpmBlock, to day: XpmBlock) -> XpmBlock? {
         guard night.width == day.width, night.height == day.height else { return nil }
         let dayGrid = indices(of: day)
@@ -517,8 +506,7 @@ final class PixelEditorScreen: Screen {
         return Self.night(keyed, onTheDrawingOf: day)
     }
 
-    /// `night` on the pixels of `day`: each entry in its night colour, or its day colour
-    /// where the night has none.
+    /// `night` on the pixels of `day`. A colour missing at night is that of the day.
     static func night(_ night: XpmBlock, onTheDrawingOf day: XpmBlock) -> XpmBlock {
         let palette = day.palette.enumerated().map { at, entry in
             (key: entry.key, colour: at < night.palette.count ? night.palette[at].colour : entry.colour)
@@ -536,30 +524,30 @@ final class PixelEditorScreen: Screen {
     // MARK: Saving
 
     func save() {
-        guard let source = document.source, let url = document.sourceURL else { return }
+        guard let url = document.sourceURL else { return }
         guard document.isEditable else {
             message = t("this style is read-only — take an editable copy first")
             messageIsError = true
             return
         }
         do {
-            var edited = try TypEdit.setPicture(
-                in: source,
-                kind: kind,
-                code: code,
-                to: block,
-                // The block the file has: a point may carry a plain `Xpm=`.
-                tag: kind == .point && document.source?.section(.point, code)?.dayXpm != nil ? "DayXpm" : nil
-            )
             let written = nightBlock.map { nightApart ? $0 : Self.night($0, onTheDrawingOf: block) }
-            if let nightBlock = written {
-                // Added to the file first where it is not there yet; both halves land in one save.
+            try TypLibrary.edit(url) { source in
+                let edited = try TypPictureEdit.setPicture(
+                    in: source,
+                    kind: kind,
+                    code: code,
+                    to: block,
+                    // The block in the file: a point may have a plain `Xpm=`.
+                    tag: kind == .point && source.section(.point, code)?.dayXpm != nil ? "DayXpm" : nil
+                )
+                guard let nightBlock = written else { return edited }
+                // A missing section is added first, so both halves are saved at once.
                 var next = TypSource.parse(edited)
                 if next.section(.point, code)?.nightXpm == nil {
-                    edited = try TypEdit.addNightPicture(in: next, code: code)
-                    next = TypSource.parse(edited)
+                    next = TypSource.parse(try TypNightEdit.addNightPicture(in: next, code: code))
                 }
-                edited = try TypEdit.setPicture(
+                return try TypPictureEdit.setPicture(
                     in: next,
                     kind: kind,
                     code: code,
@@ -567,7 +555,6 @@ final class PixelEditorScreen: Screen {
                     tag: "NightXpm"
                 )
             }
-            try TypLibrary.save(edited, to: url)
             document = StyleDocument.load(style)
             saved = block
             nightBlock = written

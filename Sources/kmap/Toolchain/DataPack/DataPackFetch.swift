@@ -5,7 +5,7 @@ struct DataPackFetch {
     let downloader: Downloader
     var connections = Downloader.connections
 
-    /// A pack on another disk stays there. A link to nothing leads to itself, and is replaced.
+    /// A pack on another disk stays there. A link to nothing is replaced.
     private var destination: URL {
         FileTools.type(of: pack.file) == .typeSymbolicLink ? pack.target : pack.file
     }
@@ -17,7 +17,7 @@ struct DataPackFetch {
 
     static func staging(for destination: URL) -> URL { destination.appendingPathExtension("new") }
 
-    /// - Parameter lastModified: of the update wanted; nil for an install.
+    /// - Parameter lastModified: of the available update; nil for an install.
     func run(lastModified: String? = nil) async throws {
         let destination = destination
         let staging = Self.staging(for: destination)
@@ -41,10 +41,10 @@ struct DataPackFetch {
             FileTools.removeIfPresent(staging)
             throw DownloadError.wrongKind(pack.url.lastPathComponent)
         }
-        try Paths.make(destination.deletingLastPathComponent())
-        // Without one the pack goes by its own date; by an old one it would be out of date.
+        try Folders.make(destination.deletingLastPathComponent())
+        // Without a stamp the pack goes by its own date. An old stamp would make it out of date.
         CacheStamp.remove(besides: pack.file)
-        try ToolSwap.alone { try FileTools.replace(destination, with: staging) }
+        try ToolSwap.alone { try FileReplacement.replace(destination, with: staging) }
         CacheStamp(size: fetched.size, lastModified: fetched.lastModified, md5: nil).write(besides: pack.file)
     }
 }

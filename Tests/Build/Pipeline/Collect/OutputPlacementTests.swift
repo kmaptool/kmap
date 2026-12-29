@@ -101,19 +101,19 @@ final class OutputPlacementTests: XCTestCase {
     func testTheOnlyCopyOfAMapHasNoNameThatIsSwept() throws {
         let folder = try scratchFolder(), work = folder.appendingPathComponent("work")
         let build = PipelineFixture.context()
-        Paths.ensure(work)
+        Folders.ensure(work)
         let fresh = work.appendingPathComponent("fresh.img"), gone = work.appendingPathComponent("gone.img")
         try FileTools.write("map", to: fresh)
         let placement = OutputPlacement(context: build) { source, _ in
-            // The first is moved by now, and has nowhere to go back to.
+            // The first is moved by now and cannot be moved back.
             if source == gone { FileTools.removeIfPresent(work) }
             return true
         }
         let outputs = ["p1.img", "p2.img"].map { folder.appendingPathComponent($0) }
         XCTAssertThrowsError(try placement.place([(fresh, outputs[0]), (gone, outputs[1])]))
-        let left = try XCTUnwrap(try FileTools.entries(of: folder).first)
+        let left = try XCTUnwrap(try FolderListing.entries(of: folder).first)
         XCTAssertEqual(try String(contentsOf: left, encoding: .utf8), "map")
-        XCTAssertFalse(FileTools.isCopy(left.lastPathComponent))
+        XCTAssertFalse(SideNames.isCopy(left.lastPathComponent))
         XCTAssertTrue(build.log.snapshot().contains { $0.text.contains(left.lastPathComponent) })
     }
 
@@ -139,7 +139,7 @@ final class OutputPlacementTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["fresh.img"])
     }
 
-    /// Its copy is removed by whoever ends the program.
+    /// Its copy is removed by the code that ends the program.
     func testASetTheProgramEndsUnderIsNotPutIn() throws {
         let folder = try scratchFolder(), unfinished = UnfinishedFiles()
         let sources = ["a.img", "b.img"].map { folder.appendingPathComponent($0) }

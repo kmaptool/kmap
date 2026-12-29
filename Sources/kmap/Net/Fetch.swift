@@ -4,8 +4,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Small requests: a GET, a timeout, the body on a 2xx and an error otherwise. For indexes, lists,
-/// checksums and outlines; files go through `Downloader`.
+/// Small requests, as indexes, lists, checksums and outlines. Large files go through `Downloader`.
 enum Fetch {
     static let timeout: TimeInterval = 30
     private static let briefTimeout: TimeInterval = 10
@@ -15,14 +14,14 @@ enum Fetch {
 
     /// Throws `DownloadError.badStatus` outside 2xx.
     static func data(_ url: URL, timeout: TimeInterval = timeout) async throws -> Data {
-        // Not from the local cache: a checksum requested again would be the same answer.
+        // A cached answer would repeat an old checksum.
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = timeout
         return try await data(request)
     }
 
-    /// A small file that a build can do without: requested twice, as a server that hangs on it must
-    /// not hold the build for minutes.
+    /// For an optional small file: only 2 tries, as a server that hangs must not hold the build for
+    /// minutes.
     static func briefly(_ url: URL) async throws -> Data {
         try await Retry.repeating(attempts: 1) { try await data(url, timeout: briefTimeout) }
     }
@@ -30,7 +29,7 @@ enum Fetch {
     static func data(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await answer(to: request)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw DownloadError.badStatus(http.statusCode)
+            throw DownloadError.badStatus(of: http)
         }
         return data
     }
@@ -40,7 +39,7 @@ enum Fetch {
     static func answer(to request: URLRequest) async throws -> (Data, URLResponse) {
         try Network.ensureOpen(request.url)
         try await lanes.enter(request.url, timeout: request.timeoutInterval)
-        // The place is the connection's: after a stop it may go on for a while.
+        // The slot belongs to the connection, which may go on for a while after a stop.
         let answer = FetchAnswer { lanes.leave(request.url, after: $0) }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { answer.wait($0, for: request) }

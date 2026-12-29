@@ -31,7 +31,7 @@ enum RecoverSuggestions {
             CLILog.line("pass an extract of the map's region with --extract=<file.osm.pbf>")
             return CLIOutput.failure(why + ", and the list of regions did not load: \(ErrorWords.of(error))")
         }
-        let drawn = DrawnGround(of: Paths.expand(path))
+        let drawn = DrawnGround(of: PathText.expand(path))
         let choice = GroundChoice(drawn: drawn, index: index)
         let holding = choice.toRead() + choice.toName()
         let wanted = suggested(of: holding.filter { !CachedExtracts.holds($0.region) })

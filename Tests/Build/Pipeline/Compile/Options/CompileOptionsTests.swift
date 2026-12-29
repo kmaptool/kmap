@@ -38,10 +38,10 @@ final class CompileOptionsTests: MapOptionsTestCase {
         }
     }
 
-    /// mkgmap refuses an option its help does not list, even one it reads.
+    /// mkgmap refuses an option missing in its help, even one it reads.
     func testEveryOptionPassedIsOneMkgmapKnows() throws {
         let flat = context(), high = context { $0.demLayer = true }, relief = Relief(high)
-        Paths.ensure(high.recipe.workDirectory)
+        Folders.ensure(high.recipe.workDirectory)
         try FileTools.write(Data(), to: relief.outline.file)
         var passed = compile(flat) + compile(high)
         passed += DEMOptions(recipe: high.recipe, relief: relief).all([scratch], runIn: scratch)
@@ -106,7 +106,7 @@ final class CompileOptionsTests: MapOptionsTestCase {
 
     #if !os(Windows)
     func testTheOptionsOfThePatchGoToAPatchedMkgmapAlone() throws {
-        let typ = TypAugment.Result(
+        let typ = AugmentedTyp(
             url: scratch.appendingPathComponent("none.typ"),
             added: [],
             refusal: nil,

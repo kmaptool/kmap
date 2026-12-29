@@ -1,22 +1,20 @@
 import Foundation
 
-/// Drawing the type editor: the pictures, the field rows, the pickers.
 extension TypeEditScreen {
     /// Room for the longest Russian field name, 21 letters, and 2 spaces after it.
     private static let labelWidth = 23
     private static let halfWidth = 18
-    /// A colour slot at its narrowest: the pointer, the swatch, a space, `#RRGGBB`, a space.
+    /// The pointer, the swatch, a space, `#RRGGBB` and a space.
     private static let leastHalf = 13
 
-    /// Label and colour slot widths for rows `width` wide: the slots narrow first, then the
-    /// label, so the colour this screen edits stays whole.
+    /// The slots narrow first, then the label, so the colour in edit stays whole.
     static func columns(_ width: Int) -> (label: Int, half: Int) {
         // The pointer, and the column between the 2 slots.
         let room = width - 2 - 1
         let half = min(halfWidth, max(leastHalf, (room - labelWidth) / 2))
         return (min(labelWidth, max(8, room - 2 * half)), half)
     }
-    /// Rows kept for the scrolling list below the pictures.
+    /// Below the pictures.
     private static let leastListRows = 8
     private static let mostColourRows = 6
     private static let sampleWidth = 12...40
@@ -38,7 +36,7 @@ extension TypeEditScreen {
             return
         }
         let fields = self.fields
-        // The drawings first, at one row per pixel where there is room.
+        // The drawings first, at 1 row per pixel where there is room.
         let wanted = (section.picture?.height ?? 0) + 3
         var y = drawPictures(
             section,
@@ -109,8 +107,7 @@ extension TypeEditScreen {
         picker?.render(into: s, rect: rect, theme: theme)
     }
 
-    /// Day beside night. A drawing taller than the pane is reduced by a whole factor,
-    /// and the size line says by how much.
+    /// A drawing taller than the pane is reduced by a whole factor, shown in the size line.
     private func drawPictures(
         _ section: TypSection,
         into s: Surface,
@@ -169,7 +166,7 @@ extension TypeEditScreen {
         return y + used + 3
     }
 
-    /// A line at its own thickness with its casing, or a fill as a block of itself.
+    /// A line at its own width with its casing, or a block of a fill.
     private func drawColours(
         _ section: TypSection,
         into s: Surface,
@@ -192,7 +189,7 @@ extension TypeEditScreen {
             s.text(nightX, y, t("night"), Style(fg: theme.faint, bg: theme.appBg))
         }
 
-        func draw(_ pair: [TypSection.ColourSlot], at x: Int) {
+        func draw(_ pair: [TypColourSlot], at x: Int) {
             guard let fill = pair.first?.colour else { return }
             if section.kind == .line {
                 Widgets.lineSample(
@@ -232,7 +229,7 @@ extension TypeEditScreen {
         return y + rows + 3
     }
 
-    /// The drawing with the change being typed, before it is saved.
+    /// With the change being typed.
     private func preview(of section: TypSection) -> XpmBlock? {
         guard let picture = section.picture else { return nil }
         guard case .colourPair(_, let day, let night)? = editing else { return picture }
@@ -240,7 +237,7 @@ extension TypeEditScreen {
         guard let slot = onNight ? night : day, slot.tag != "NightXpm" else { return picture }
 
         let value = draft.trimmingCharacters(in: .whitespaces)
-        if meansNone(value) {
+        if ColourWord.isNone(value) {
             return picture.replacingColour(at: slot.index, with: nil)
         }
         guard Color.hex(value) != nil else { return picture }
@@ -278,8 +275,7 @@ extension TypeEditScreen {
             )
         }
 
-        /// The row's value, cut short of the key hint at the right edge, which goes where
-        /// there is no room for both.
+        /// Cut short of the key hint, which gives way where there is no room for both.
         func value(_ text: String, _ style: Style, hint: String) {
             let hint = "⏎ " + hint
             let room = rect.maxX - x - hint.count - 2
@@ -352,10 +348,10 @@ extension TypeEditScreen {
             label(t("Label colour"))
             let editingThis = selected && editing != nil
             let day = section.dayLabelColour.map {
-                TypSection.ColourSlot(role: "day", tag: "DayCustomColor", index: 0, colour: $0)
+                TypColourSlot(role: "day", tag: "DayCustomColor", index: 0, colour: $0)
             }
             let night = section.nightLabelColour.map {
-                TypSection.ColourSlot(
+                TypColourSlot(
                     role: "night",
                     tag: "NightCustomColor",
                     index: 0,
@@ -369,7 +365,7 @@ extension TypeEditScreen {
                 maxX: rect.maxX,
                 width: columns.half,
                 slot: day
-                    ?? TypSection.ColourSlot(
+                    ?? TypColourSlot(
                         role: "day",
                         tag: "DayCustomColor",
                         index: 0,
@@ -388,7 +384,7 @@ extension TypeEditScreen {
                 maxX: rect.maxX,
                 width: columns.half,
                 slot: night
-                    ?? TypSection.ColourSlot(
+                    ?? TypColourSlot(
                         role: "night",
                         tag: "NightCustomColor",
                         index: 0,
@@ -414,8 +410,7 @@ extension TypeEditScreen {
         }
     }
 
-    /// One half of a colour pair: a swatch, then the value beside it, cut at `maxX`. A slot
-    /// the file says nothing about is a dash.
+    /// A swatch and its value, cut at `maxX`. A dash for a slot that the file does not have.
     @discardableResult
     private func half(
         _ s: Surface,
@@ -423,7 +418,7 @@ extension TypeEditScreen {
         y: Int,
         maxX: Int,
         width: Int,
-        slot: TypSection.ColourSlot?,
+        slot: TypColourSlot?,
         focused: Bool,
         draft: String?,
         theme: Theme,

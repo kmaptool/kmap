@@ -1,7 +1,7 @@
 import Foundation
 
-/// A look kmap carries in the binary. Its TYP is written out for every build, so an edit does not
-/// last.
+/// A look built into the binary. Its TYP is written again for every build, so an edit of it is
+/// lost.
 struct ShippedPalette {
     static let all = [
         ShippedPalette(
@@ -58,7 +58,7 @@ struct ShippedPalette {
     let palette: String
     let points: String
     var graphics = ""
-    /// Asked for by the licence, in every map.
+    /// Required by the licence, in every map.
     var credit = ""
 
     var typURL: URL { Paths.styles.appendingPathComponent("\(id).typ.txt") }
@@ -81,7 +81,7 @@ struct ShippedPalette {
     func writeTyp() throws {
         let text = try typText()
         guard (try? String(contentsOf: typURL, encoding: .utf8)) != text else { return }
-        Paths.ensure(Paths.styles)
+        Folders.ensure(Paths.styles)
         try FileTools.write(text, to: typURL)
     }
 }

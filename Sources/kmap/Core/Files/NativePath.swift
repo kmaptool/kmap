@@ -1,17 +1,10 @@
 import Foundation
 
-/// A path in the platform's own spelling: on Windows `URL.path` gives `E:/dir/file` with
-/// forward slashes; on the Unixes this equals `.path`.
 extension URL {
-    /// This file's path in the platform's file-system spelling.
-    ///
-    /// Required wherever a path leaves kmap: child-process arguments, files other tools
-    /// read back, text shown to a person. `.path` remains correct inside Foundation.
+    /// The path as the system writes it, for child processes and for display. `path` on Windows is
+    /// `E:/dir/file`.
     var nativePath: String {
-        withUnsafeFileSystemRepresentation { pointer in
-            // Nil only for a non-file URL.
-            guard let pointer else { return path }
-            return String(cString: pointer)
-        }
+        // Nil only for a URL that is not of a file.
+        withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } ?? path }
     }
 }

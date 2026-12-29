@@ -33,7 +33,7 @@ final class ProfilesCommandTests: XCTestCase {
         let made = run(["new", "Watch", "--interval=25", "--no-dem", "--labels=ru"])
         XCTAssertEqual(made.code, 0, made.error)
         let fresh = SettingsStore()
-        let watch = try? XCTUnwrap(fresh.profiles.first { $0.name == "Watch" })
+        let watch = try? XCTUnwrap(ProfileStore(fresh).all.first { $0.name == "Watch" })
         XCTAssertEqual(watch?.choices.contourInterval, 25)
         XCTAssertEqual(watch?.choices.demLayer, false)
         XCTAssertEqual(watch?.choices.labelLanguageID, "ru")
@@ -49,7 +49,7 @@ final class ProfilesCommandTests: XCTestCase {
 
     func testSetChangesOnlyWhatItIsGiven() {
         _ = run(["set", "Handheld", "--interval=50", "--format=gmap"])
-        let held = SettingsStore().profiles.first { $0.name == "Handheld" }
+        let held = ProfileStore(SettingsStore()).all.first { $0.name == "Handheld" }
         XCTAssertEqual(held?.choices.contourInterval, 50)
         XCTAssertEqual(held?.choices.format, "gmap")
         XCTAssertEqual(
@@ -63,7 +63,7 @@ final class ProfilesCommandTests: XCTestCase {
     func test2ChangesAtOnceAreBothKept() {
         let commands = ["--interval=40", "--no-dem"].map { ProfilesCommand(arguments: ["set", "Handheld", $0]) }
         for command in commands { _ = CLICapture.of { XCTAssertEqual(command.run(), 0) } }
-        let choices = SettingsStore().profile("one")?.choices
+        let choices = ProfileStore(SettingsStore()).profile("one")?.choices
         XCTAssertEqual(choices?.contourInterval, 40)
         XCTAssertEqual(choices?.demLayer, false)
     }
@@ -74,7 +74,7 @@ final class ProfilesCommandTests: XCTestCase {
         XCTAssertEqual(run(["delete", "Watch"]).code, 0)
         let written = CLICapture.of { XCTAssertEqual(late.run(), CLIExit.refused) }
         XCTAssertEqual(written.error, "profile not found: \"Watch\" — see `kmap profiles`\n")
-        XCTAssertEqual(SettingsStore().profiles.map(\.name), ["Handheld"])
+        XCTAssertEqual(ProfileStore(SettingsStore()).all.map(\.name), ["Handheld"])
     }
 
     func testATypoRefusesTheWholeChange() {
@@ -82,7 +82,7 @@ final class ProfilesCommandTests: XCTestCase {
         XCTAssertEqual(refused.code, 2)
         XCTAssertTrue(refused.error.contains("--intreval"), refused.error)
         XCTAssertEqual(
-            SettingsStore().profiles.first { $0.name == "Handheld" }?
+            ProfileStore(SettingsStore()).all.first { $0.name == "Handheld" }?
                 .choices.contourInterval,
             BuildChoices().contourInterval,
             "nothing may change when anything was refused"
@@ -99,23 +99,23 @@ final class ProfilesCommandTests: XCTestCase {
         XCTAssertEqual(run(["copy", "Handheld", "Bike"]).code, 0)
         XCTAssertEqual(run(["rename", "Bike", "Edge"]).code, 0)
         var fresh = SettingsStore()
-        XCTAssertTrue(fresh.profiles.contains { $0.name == "Edge" })
+        XCTAssertTrue(ProfileStore(fresh).all.contains { $0.name == "Edge" })
         XCTAssertEqual(run(["delete", "Edge"]).code, 0)
         fresh = SettingsStore()
-        XCTAssertFalse(fresh.profiles.contains { $0.name == "Edge" })
+        XCTAssertFalse(ProfileStore(fresh).all.contains { $0.name == "Edge" })
     }
 
     func testTheLastProfileCannotBeDeleted() {
         let refused = run(["delete", "Handheld"])
         XCTAssertEqual(refused.code, 2)
         XCTAssertTrue(refused.error.contains("last profile"), refused.error)
-        XCTAssertEqual(SettingsStore().profiles.count, 1)
+        XCTAssertEqual(ProfileStore(SettingsStore()).all.count, 1)
     }
 
     func testUseDecidesWhatTheInterfaceOpensOn() {
         _ = run(["new", "Watch"])
         XCTAssertEqual(run(["use", "Watch"]).code, 0)
-        XCTAssertEqual(SettingsStore().currentProfile.name, "Watch")
+        XCTAssertEqual(ProfileStore(SettingsStore()).current.name, "Watch")
     }
 
     func testShowAndAnUnknownVerbAndAMissingName() {
@@ -130,7 +130,7 @@ final class ProfilesCommandTests: XCTestCase {
             0,
             "a clash with itself is no clash"
         )
-        XCTAssertEqual(SettingsStore().profiles.first?.name, "handheld")
+        XCTAssertEqual(ProfileStore(SettingsStore()).all.first?.name, "handheld")
     }
 
     func testHideValidatesItsIds() {
@@ -139,7 +139,7 @@ final class ProfilesCommandTests: XCTestCase {
         XCTAssertTrue(refused.error.contains("nonsense-id"), refused.error)
         XCTAssertEqual(run(["set", "Handheld", "--hide=power-tower"]).code, 0)
         XCTAssertEqual(
-            SettingsStore().profiles.first { $0.name == "Handheld" }?
+            ProfileStore(SettingsStore()).all.first { $0.name == "Handheld" }?
                 .choices.hiddenFeatures,
             ["power-tower"]
         )
@@ -169,7 +169,7 @@ final class ProfilesCommandTests: XCTestCase {
             XCTAssertTrue(made.error.hasPrefix("unexpected argument for kmap profiles \(line[0]): "), made.error)
         }
         XCTAssertEqual(run(["--bogus"]).error, "unknown option for kmap profiles: --bogus\n")
-        XCTAssertEqual(SettingsStore().profiles.map(\.name), ["Handheld"])
+        XCTAssertEqual(ProfileStore(SettingsStore()).all.map(\.name), ["Handheld"])
     }
 
     func testABlankNameIsRefusedAndSpacesAroundOneAreCut() {
@@ -181,7 +181,7 @@ final class ProfilesCommandTests: XCTestCase {
         }
         XCTAssertEqual(run(["new", " handheld "]).code, CLIExit.refused, "taken, spaces or not")
         XCTAssertEqual(run(["new", " Watch "]).code, 0)
-        XCTAssertNotNil(SettingsStore().profile(named: "watch"))
+        XCTAssertNotNil(ProfileStore(SettingsStore()).profile(named: "watch"))
     }
 
     func testANewProfileHasTheDefaultStyle() {
@@ -189,7 +189,7 @@ final class ProfilesCommandTests: XCTestCase {
         addTeardownBlock { [store] in store?.update { $0.defaultStyleID = stored } }
         store.update { $0.defaultStyleID = "opentopomap" }
         XCTAssertEqual(run(["new", "Watch"]).code, 0)
-        XCTAssertEqual(SettingsStore().profile(named: "Watch")?.choices.styleID, "opentopomap")
+        XCTAssertEqual(ProfileStore(SettingsStore()).profile(named: "Watch")?.choices.styleID, "opentopomap")
     }
 
     func testAChangeThatIsNotSavedIsAFailure() throws {

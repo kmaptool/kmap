@@ -5,8 +5,8 @@ struct RemovedNodes {
     let blobs: [UnsafeRawBufferPointer]
     let checkStop: () throws -> Void
 
-    /// Whether the ways lack nodes and have no untagged ones but members of relations, which may
-    /// be kept. A cut lacks nodes too, but has untagged ones. The first block with ways is enough.
+    /// Whether the ways lack nodes, and the only untagged nodes are members of relations. A cut
+    /// extract lacks nodes too, but has untagged ones. The first block with ways is enough.
     func areFound() throws -> Bool {
         let wanted = Set(try firstWays().joined())
         guard !wanted.isEmpty else { return false }
@@ -25,7 +25,7 @@ struct RemovedNodes {
     }
 
     private func firstWays() throws -> [[Int64]] {
-        let width = Machine.readers
+        let width = Workers.forReading
         var batch = InflatedBatch(width: width)
         var buffers = DecodeBuffers()
         var found = WayRefs()

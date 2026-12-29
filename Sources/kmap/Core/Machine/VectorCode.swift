@@ -1,9 +1,10 @@
 import CVector
 
-/// The vector code this binary runs on this processor, named as the instruction set is.
-/// `kmap doctor` shows it, so a timing sent from another machine says which path ran.
+/// The vector instructions in use on this processor, for `kmap doctor`.
 enum VectorCode {
-    /// The instruction set of a tier `kmap_vector_tier` answers.
+    static var name: String { name(ofTier: Int(kmap_vector_tier())) }
+
+    /// - Parameter tier: as `kmap_vector_tier` returns it.
     static func name(ofTier tier: Int) -> String {
         switch tier {
         case 1:
@@ -18,7 +19,4 @@ enum VectorCode {
         default: return "none"
         }
     }
-
-    /// The instruction set in use here.
-    static var name: String { name(ofTier: Int(kmap_vector_tier())) }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 struct PBFReader {
     let url: URL
-    /// True ends the pass. The cancellation of a task is not seen on other threads.
+    /// True ends the pass. Other threads do not see the cancellation of a task.
     var shouldStop: () -> Bool = { false }
     var progress = ProgressReport.silent
 
@@ -24,7 +24,7 @@ struct PBFReader {
 
     /// In file order, on this thread.
     func read<Sink: OSMSink>(into sink: inout Sink) throws {
-        let width = Machine.readers
+        let width = Workers.forReading
         var batch = InflatedBatch(width: width)
         var buffers = DecodeBuffers()
         try mapped { file in
@@ -44,7 +44,7 @@ struct PBFReader {
         }
     }
 
-    /// In file order. `apply` is to empty the sink, which is used again.
+    /// In file order. `apply` must empty the sink, which is used again.
     func readInOrder<Sink: OSMSink>(make: () -> Sink, apply: (inout Sink) throws -> Void) throws {
         try readNumbered(make: make) { sink, _ in try apply(&sink) }
     }
@@ -74,9 +74,9 @@ struct PBFReader {
         }
     }
 
-    /// A sink per thread. Its blocks differ from run to run.
+    /// A sink per thread, with other blocks at each run.
     func readConcurrently<Sink: OSMSink>(make: () -> Sink) throws -> [Sink] {
-        var sinks = (0..<Machine.readers).map { _ in make() }
+        var sinks = (0..<Workers.forReading).map { _ in make() }
         try mapped { file in
             let all = try dataBlobs(in: file)
             guard !all.isEmpty else { return }

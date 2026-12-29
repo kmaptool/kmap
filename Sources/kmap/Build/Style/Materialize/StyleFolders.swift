@@ -1,7 +1,7 @@
 import Foundation
 
-/// kmap's folders beside a person's styles. All but the finished rule sets are hidden, so the
-/// style list does not offer them.
+/// kmap's folders beside a person's styles. All but the finished rule sets are hidden from the
+/// style list.
 enum StyleFolders {
     /// What the rule set was made of.
     static let marker = "kmap-version"
@@ -11,7 +11,7 @@ enum StyleFolders {
     static var base: URL { Paths.styles.appendingPathComponent("kmap-base", isDirectory: true) }
 
     static func recovered(for typ: URL) -> URL {
-        let name = FileTools.slugify(typ.deletingPathExtension().lastPathComponent)
+        let name = Slug.of(typ.deletingPathExtension().lastPathComponent)
         return Paths.styles.appendingPathComponent(recoveredPrefix + name, isDirectory: true)
     }
 
@@ -40,8 +40,8 @@ enum StyleFolders {
             || name.hasPrefix(".hideable-")
     }
 
-    /// A `recovered-` folder is kmap's only with its marker. By the dot too, as Windows does not hide
-    /// by it.
+    /// A `recovered-` folder is kmap's only with its marker. The dot is checked too, as Windows
+    /// does not hide by it.
     static func isKmaps(_ folder: URL) -> Bool {
         let name = folder.lastPathComponent
         return name == base.lastPathComponent || name.hasPrefix(".") || isOldUnpacking(name)
@@ -55,7 +55,7 @@ enum StyleFolders {
     }
 
     private static func hidden(_ prefix: String) -> URL {
-        Paths.ensure(Paths.styles)
+        Folders.ensure(Paths.styles)
         return Paths.styles.appendingPathComponent(".\(prefix)\(UUID().uuidString.prefix(8))", isDirectory: true)
     }
 }

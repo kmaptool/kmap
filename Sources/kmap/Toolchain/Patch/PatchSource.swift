@@ -29,7 +29,7 @@ struct PatchSource {
         return src
     }
 
-    /// The zip is kept beside the jar: the next patch needs no network.
+    /// The zip is kept beside the jar, so that the next patch needs no network.
     private func fetch() async throws -> (zip: URL, kept: URL) {
         guard let pinned = releases[revision] else {
             throw InstallError(
@@ -59,7 +59,7 @@ struct PatchSource {
     private func unpack(_ source: (zip: URL, kept: URL)) async throws -> URL {
         try await context.unpack(source.zip, into: staging)
         if !FileTools.exists(source.kept) {
-            Paths.ensure(source.kept.deletingLastPathComponent())
+            Folders.ensure(source.kept.deletingLastPathComponent())
             try? FileTools.copy(source.zip, to: source.kept)
         }
         let entries = (try? FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil)) ?? []

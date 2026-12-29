@@ -1,7 +1,7 @@
 import Foundation
 
 /// The rules a person moved, in the format of the shipped substitutions and applied by the same
-/// code, so one that no longer matches is said in the log.
+/// code. One that no longer matches is logged.
 enum RuleReassignments {
     private static let header = """
         # Type reassignments you have made.
@@ -36,28 +36,40 @@ enum RuleReassignments {
     static func fingerprint(in file: URL = RuleReassignments.file) -> String {
         let list = entries(in: file)
         guard !list.isEmpty else { return "" }
-        var hash: UInt64 = 0xcbf29ce484222325
-        for byte in list.map({ "\($0.file)\($0.old.joined())\($0.new.joined())" })
-            .joined().utf8
-        {
-            hash = (hash ^ UInt64(byte)) &* 0x100000001b3
-        }
-        return "+reassign-\(list.count)-" + String(hash & 0xFFFFFF, radix: 16)
+        let text = list.map { $0.file + $0.old.joined() + $0.new.joined() }.joined()
+        return "+reassign-\(list.count)-" + String(FNV1a.hash(text.utf8) & 0xFF_FFFF, radix: 16)
     }
 
     static func add(
         _ reassignment: RuleReassignment,
         to file: URL = RuleReassignments.file
     ) throws {
-        // Of 2 entries with the same `-` line the second would find nothing.
+        try alone(with: file) { try append(reassignment, to: file) }
+    }
+
+    /// Only its own lines: the comments are the user's.
+    static func remove(_ entry: SubstitutionEntry, from file: URL = RuleReassignments.file) throws {
+        try alone(with: file) { try takeOut(entry, of: file) }
+    }
+
+    /// Keeps other runs out while the file is read and written.
+    private static func alone(with file: URL, _ body: () throws -> Void) throws {
+        Folders.ensure(Paths.locks)
+        try FileLock.holding(FolderLock.url("reassignments-", for: file), body)
+    }
+
+    private static func append(_ reassignment: RuleReassignment, to file: URL) throws {
+        // Of 2 entries of a rule file with the same `-` line the second would find nothing.
         let old = reassignment.oldLines
-        guard !entries(in: file).contains(where: { $0.old == old }) else {
+        guard !entries(in: file).contains(where: { $0.file == reassignment.file && $0.old == old }) else {
             throw RuleReassignmentError.alreadyMoved(old.first ?? "")
         }
 
-        // Written over, every entry in it would go.
+        // Overwriting it would lose every entry.
         if FileTools.exists(file), (try? String(contentsOf: file, encoding: .utf8)) == nil {
-            throw RuleReassignmentError.failed(t("%@ is not UTF-8 text, so it is left as it is", Paths.display(file)))
+            throw RuleReassignmentError.failed(
+                t("%@ is not UTF-8 text, so it is left as it is", PathText.display(file))
+            )
         }
         var body = text(in: file)
         if body.isEmpty { body = header }
@@ -70,8 +82,7 @@ enum RuleReassignments {
         try write(body, to: file)
     }
 
-    /// Only its own lines go: the comments are the user's.
-    static func remove(_ entry: SubstitutionEntry, from file: URL = RuleReassignments.file) throws {
+    private static func takeOut(_ entry: SubstitutionEntry, of file: URL) throws {
         guard let text = try? String(contentsOf: file, encoding: .utf8) else { return }
         var lines = TextLines.keepingTrailingBlank(text)
         let located = SubstitutionSheet.located(in: lines)
@@ -88,7 +99,7 @@ enum RuleReassignments {
     }
 
     private static func write(_ body: String, to file: URL) throws {
-        Paths.ensure(file.deletingLastPathComponent())
+        Folders.ensure(file.deletingLastPathComponent())
         do {
             try FileTools.write(body, to: file)
         } catch {

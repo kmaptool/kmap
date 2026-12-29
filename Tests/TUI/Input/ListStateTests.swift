@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// The keys every list moves by, kept in 1 place.
+/// Moving through a list: the keys, the selection and the rows on screen.
 final class ListStateTests: XCTestCase {
     func testEveryListMovesByTheSameKeys() {
         var list = ListState()
@@ -44,5 +44,98 @@ final class ListStateTests: XCTestCase {
         XCTAssertEqual(list.selected, 0)
         XCTAssertTrue(list.navigate(.pageDown, count: 5, letters: false))
         XCTAssertEqual(list.selected, 4)
+    }
+
+    // Which row is selected and which rows are on screen are separate questions; the selection
+    // must stay inside the window.
+
+    func testMovingWrapsRoundTheEndsBecauseTheFarEndIsWhatYouAreReachingFor() {
+        var list = ListState()
+        list.move(-1, count: 10)
+        XCTAssertEqual(list.selected, 9)
+        list.move(1, count: 10)
+        XCTAssertEqual(list.selected, 0)
+        list.move(3, count: 10)
+        XCTAssertEqual(list.selected, 3)
+    }
+
+    func testAPageJumpStopsAtTheEndRatherThanWrappingPastIt() {
+        var list = ListState()
+        list.jump(to: 2, count: 100)
+        list.move(-20, count: 100, wrap: false)
+        XCTAssertEqual(list.selected, 0)
+        list.move(200, count: 100, wrap: false)
+        XCTAssertEqual(list.selected, 99)
+    }
+
+    func testAnEmptyListSelectsNothingRatherThanRowMinusOne() {
+        // A search with no hits, or a region with no children.
+        var list = ListState()
+        list.jump(to: 5, count: 10)
+        list.move(0, count: 0)
+        XCTAssertEqual(list.selected, 0)
+        XCTAssertEqual(list.offset, 0)
+        list.jump(to: 3, count: 0)
+        XCTAssertEqual(list.selected, 0)
+        list.clamp(count: 0, visible: 10)
+        XCTAssertEqual(list.offset, 0)
+    }
+
+    func testJumpingIsHeldInsideTheList() {
+        var list = ListState()
+        list.jump(to: 999, count: 10)
+        XCTAssertEqual(list.selected, 9)
+        list.jump(to: -5, count: 10)
+        XCTAssertEqual(list.selected, 0)
+    }
+
+    func testTheWindowFollowsTheSelectionDownAndBackUp() {
+        var list = ListState()
+        list.jump(to: 20, count: 100)
+        list.clamp(count: 100, visible: 10)
+        XCTAssertEqual(list.offset, 11)  // the selected row is the last shown
+        XCTAssertTrue((list.offset..<(list.offset + 10)).contains(list.selected))
+        list.jump(to: 5, count: 100)
+        list.clamp(count: 100, visible: 10)
+        XCTAssertEqual(list.offset, 5)
+    }
+
+    func testTheWindowNeverShowsPastTheEndOfTheList() {
+        // Otherwise the last screenful is drawn half empty.
+        var list = ListState()
+        list.jump(to: 99, count: 100)
+        list.clamp(count: 100, visible: 10)
+        XCTAssertEqual(list.offset, 90)
+        XCTAssertEqual(list.offset + 10, 100)
+    }
+
+    func testAListShorterThanTheWindowStartsAtTheTop() {
+        var list = ListState()
+        list.jump(to: 2, count: 3)
+        list.clamp(count: 3, visible: 20)
+        XCTAssertEqual(list.offset, 0)
+    }
+
+    func testAListThatShrankUnderTheSelectionIsPulledBackIn() {
+        // Typing into the search box narrows the list while a far row is selected.
+        var list = ListState()
+        list.jump(to: 90, count: 100)
+        list.clamp(count: 100, visible: 10)
+        list.clamp(count: 4, visible: 10)
+        XCTAssertEqual(list.selected, 3)
+        XCTAssertEqual(list.offset, 0)
+    }
+
+    func testWalkingTheWholeListKeepsTheSelectionOnScreenAtEveryStep() {
+        var list = ListState()
+        for _ in 0..<250 {
+            list.move(1, count: 200)
+            list.clamp(count: 200, visible: 12)
+            XCTAssertTrue(
+                (list.offset..<(list.offset + 12)).contains(list.selected),
+                "selected \(list.selected) outside \(list.offset)…"
+            )
+            XCTAssertLessThanOrEqual(list.offset + 12, 200)
+        }
     }
 }

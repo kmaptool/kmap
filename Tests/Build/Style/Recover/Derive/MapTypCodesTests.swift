@@ -23,8 +23,8 @@ final class MapTypCodesTests: XCTestCase {
         XCTAssertEqual(MapTypCodes.of(nil), [:])
     }
 
-    private func element(_ kind: MapElementKind, type: Int, subtype: Int = 0) -> TypBinary.Element {
-        TypBinary.Element(
+    private func element(_ kind: MapElementKind, type: Int, subtype: Int = 0) -> TypElement {
+        TypElement(
             kind: kind,
             type: type,
             subtype: subtype,

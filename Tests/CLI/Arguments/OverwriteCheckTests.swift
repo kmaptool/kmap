@@ -59,7 +59,7 @@ final class OverwriteCheckTests: XCTestCase {
         }
     }
 
-    /// Both are part of the input, beside the palette.
+    /// Both are part of the input, as is the palette.
     func testAPaletteKeepsItsIconsAndPatterns() throws {
         let palette = folder.appendingPathComponent("palette.txt").path
         for name in ["points.txt", "graphics.txt"] {
@@ -70,7 +70,7 @@ final class OverwriteCheckTests: XCTestCase {
     }
 
     func testTheAssetsAreNotWrittenOver() throws {
-        let asset = try XCTUnwrap(AssetEmbedder.assets.first).path
+        let asset = try XCTUnwrap(EmbeddedAssets.all.first).path
         var code: Int32 = 0
         _ = CLICapture.of {
             code = EmbedAssetsCommand(arguments: ["--assets", folder.path, "--out", folder.path + "/" + asset]).run()
@@ -105,7 +105,7 @@ final class OverwriteCheckTests: XCTestCase {
             var code: Int32 = 0
             let written = await CLICapture.awaiting { code = await CLI.run(line) }
             XCTAssertEqual(code, CLIExit.refused, line[0])
-            let why = t("%@ is a folder — name a file in it", Paths.display(inside))
+            let why = t("%@ is a folder — name a file in it", PathText.display(inside))
             XCTAssertEqual(written.error, "\(line[0]): \(why)\n")
         }
         XCTAssertTrue(FileTools.isDirectory(inside))

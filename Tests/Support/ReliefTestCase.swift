@@ -4,7 +4,7 @@ import XCTest
 
 /// A map of 4 degree cells, N44E034 to N45E035, with an elevation cache of its own.
 class ReliefTestCase: XCTestCase {
-    /// The caches of a root given by hand are somebody's.
+    /// A root given by hand may have the user's caches.
     private static let ownsTheRoot = ProcessInfo.processInfo.environment["KMAP_ROOT"] == nil
 
     override func setUpWithError() throws { try XCTSkipUnless(Self.ownsTheRoot, "KMAP_ROOT names a real cache") }
@@ -28,7 +28,7 @@ class ReliefTestCase: XCTestCase {
     /// Whole tiles that begin with the name of their source.
     func plant(_ source: String, _ cells: [String]) throws {
         let folder = Paths.hgtCache.appendingPathComponent(source, isDirectory: true)
-        Paths.ensure(folder)
+        Folders.ensure(folder)
         for cell in cells {
             let tile = folder.appendingPathComponent(cell + ".hgt")
             try FileTools.write(Data(source.utf8), to: tile)
@@ -40,17 +40,17 @@ class ReliefTestCase: XCTestCase {
     }
 
     func outline(_ points: [(lon: Double, lat: Double)]) throws {
-        Paths.ensure(Paths.polyCache)
+        Folders.ensure(Paths.polyCache)
         try FileTools.write(
             PolyFile.text(name: "here", rings: [points]),
             to: Paths.polyCache.appendingPathComponent("test-here.poly")
         )
     }
 
-    /// A whole tile, northmost row first. Its heights are given for `side` samples a side.
+    /// A whole tile, the north row first, with heights for `side` samples a side.
     func plant(_ source: String, _ cell: String, side: Int, _ height: (_ row: Int, _ column: Int) -> Int16) throws {
         let folder = Paths.hgtCache.appendingPathComponent(source, isDirectory: true)
-        Paths.ensure(folder)
+        Folders.ensure(folder)
         let whole = grid(of: source)?.side ?? side
         let nearest = (0..<whole).map { $0 * (side - 1) / (whole - 1) }
         let rows = (0..<side).map { row in

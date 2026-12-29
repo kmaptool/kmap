@@ -43,11 +43,11 @@ struct RegionAnswer {
         for box in region.boxes {
             CLILog.line("    \(box.display)   \(box.demTileCount) cell(s)")
         }
-        // 2 boxes: the region crosses 180 degrees.
+        // A box per ring of the outline. For a region over 180 deg, 1 around all goes round the globe.
         if region.boxes.count > 1 {
             CLILog.line(
-                "    \(region.demTileCount) cell(s) in all — the box around both"
-                    + " would be \(region.bbox.demTileCount)"
+                "    \(region.demTileCount) cell(s) in all boxes"
+                    + " — \(region.bbox.demTileCount) in 1 box around all pieces"
             )
         }
     }

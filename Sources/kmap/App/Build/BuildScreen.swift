@@ -28,7 +28,7 @@ final class BuildScreen: Screen {
         if snapshot.finished {
             var hints = [Hint(key: Glyph.enter, label: t("done"))]
             if !Self.succeeded(snapshot) { hints.append(Hint(key: "esc", label: t("back to the map's settings"))) }
-            if Platform.canReveal { hints.append(Hint(key: "o", label: Platform.revealLabel())) }
+            if FileReveal.isAvailable { hints.append(Hint(key: "o", label: FileReveal.label())) }
             hints += [Hint(key: "l", label: t("library")), Hint(key: "↑↓", label: t("scroll log")), detail]
             return hints
         }
@@ -239,7 +239,7 @@ final class BuildScreen: Screen {
             s.text(
                 rect.x,
                 y,
-                truncateMiddle(Paths.display(landedIn), to: rect.w),
+                truncateMiddle(PathText.display(landedIn), to: rect.w),
                 Style(fg: theme.faint, bg: theme.appBg)
             )
             y += 2

@@ -16,11 +16,11 @@ struct MapOptions {
         [
             "--family-id=\(recipe.familyID)",
             "--product-id=1",
-            "--product-version=\(recipe.productVersion)",
-            "--family-name=\(recipe.familyName)",
-            "--series-name=\(recipe.seriesName)",
+            "--product-version=\(recipe.names.version)",
+            "--family-name=\(recipe.names.title)",
+            "--series-name=\(recipe.names.title)",
             "--area-name=\(areaName)",
-            "--description=\(recipe.headerDescription)",
+            "--description=\(recipe.names.title)",
             "--code-page=\(recipe.codePage)"
         ]
     }

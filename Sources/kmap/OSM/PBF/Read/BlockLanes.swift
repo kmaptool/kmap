@@ -1,13 +1,13 @@
 import Foundation
 
-/// Decodes blocks in any order, each into the sink that is free.
+/// Decodes blocks in any order, each into a free sink.
 struct BlockLanes {
     let blobs: [UnsafeRawBufferPointer]
     let notes: BlobNotes?
     let shouldStop: () -> Bool
     let progress: ProgressReport
 
-    private let claimed = Locked(0)
+    private let claimed = Counter()
     private let hasFailed = Locked(false)
 
     func decode<Sink: OSMSink>(into sinks: inout [Sink]) throws {

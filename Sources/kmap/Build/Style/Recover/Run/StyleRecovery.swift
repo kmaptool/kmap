@@ -1,32 +1,32 @@
 import Foundation
 
-/// Recovers what a foreign map's codes mean. Geometry sits on a 2.4 m grid, so an element's
-/// vertices name the OSM way it was made from, and its tags the rule.
+/// Recovers the meaning of the codes of a foreign map. Geometry is on a 2.4 m grid, so the vertices
+/// of an element identify its OSM way, and the tags of the way the rule.
 struct StyleRecovery {
-    /// kmap makes these without an OSM way: contours, the sea, the background. Not the land, as a
-    /// borrowed style may paint 0x27 as something else.
+    /// Made without an OSM way: contours, the sea, the background. Not the land, as a borrowed
+    /// style may paint 0x27 as something else.
     private static let generated: [ElementKind: Set<Int>] = [.line: [0x20, 0x21, 0x22], .area: [0x32, 0x4a, 0x4b]]
 
-    /// Below this share of the map's data its style cannot be recovered. A share, not an element count:
-    /// a small region of a large map has plenty.
+    /// The least share of the map's data. Not a count of elements: a small region of a large map
+    /// has plenty.
     static let leastShare = 0.25
     static let wholeEnough = 0.9
-    /// The forecast of settled codes that a region needs to be read. It is off by up to 2.
+    /// The least forecast of settled codes to read a region for. It is off by up to 2.
     static let worthARegion = 3
 
     let img: URL
-    /// The extracts named by hand; none reads the cached ones the map draws on.
+    /// The extracts named by hand. Without any, the cached ones the map draws on are read.
     let extracts: [URL]
     let log: Log
     var rulesDirectory: URL? = nil
     var progress: RecoverProgress? = nil
-    /// Goes on below `leastShare` where no more ground can be had.
+    /// Go on below `leastShare` where no more ground is available.
     var anyGround = false
     var lookingForMore = false
 
     static func isGenerated(_ kind: ElementKind, _ type: Int) -> Bool { generated[kind]?.contains(type) == true }
 
-    /// What can be refused before the reading.
+    /// Refuses what it can before the reading.
     /// - Returns: the frame of the map.
     @discardableResult
     static func checkInputs(img: URL, extracts: [URL]) throws -> BBox {
@@ -43,14 +43,23 @@ struct StyleRecovery {
     }
 
     func run() async throws -> RecoveryReport {
-        guard let inUse = await CacheClearing.holdingOff(elevation: false) else { throw CancellationError() }
+        guard let inUse = await CacheUseLock.holdingOff(elevation: false) else { throw CancellationError() }
         defer { withExtendedLifetime(inUse) {} }
-        // A task's cancellation is not seen on GCD threads.
+        // GCD threads do not see the cancellation of a task.
         let stop = StopFlag()
         return try await withTaskCancellationHandler {
             try await running(stop: stop)
         } onCancel: {
             stop.raise()
+        }
+    }
+
+    private func theirTyp() -> TypBinary? {
+        do {
+            return try ImgTyp.decoded(in: img)
+        } catch {
+            log.warn("the TYP of the map cannot be read: \(ErrorWords.of(error))")
+            return nil
         }
     }
 
@@ -98,7 +107,7 @@ struct StyleRecovery {
             )
         }
 
-        // A reserve's hatch may be drawn only there.
+        // The hatch of a reserve may be drawn only there.
         var coarse = ElementDump()
         do {
             coarse = try ElementDumper(img: img, grounds: grounds, coarserLevels: true).dump()
@@ -116,7 +125,7 @@ struct StyleRecovery {
             frame: frame,
             several: chosen.count > 1,
             numbers: numbers,
-            made: ImgContainer.made(img),
+            made: ImgHead.made(img),
             stop: stop,
             log: log,
             progress: progress
@@ -139,12 +148,12 @@ struct StyleRecovery {
                     + " \(layer.drawn) of \(layer.buildings) identified"
             )
         }
-        let typ = ImgContainer.typ(in: img)
+        let typ = theirTyp()
         let typDefined = MapTypCodes.of(typ)
 
         try Task.checkCancellation()
         progress?.move(to: .deriving)
-        let rules = rulesDirectory.map { DefaultRuleBook.load(from: $0) } ?? DefaultRuleBook.load()
+        let rules = rulesDirectory.map { DefaultRuleBookReader.book(from: $0) } ?? DefaultRuleBookReader.book()
         let look = RecoveredLook(typ: typ, log: log, rulesDirectory: rulesDirectory)
         let mapping = look.mapping(report, zooms: evidence.codes.mapValues(\.resolutions))
         let ported = mapping?.ported() ?? []

@@ -9,7 +9,7 @@ struct CompileOptions {
     let map: MapOptions
     /// Empty without a DEM layer.
     let dem: [String]
-    let typ: TypAugment.Result?
+    let typ: AugmentedTyp?
     let rules: URL?
     let outputDir: URL
     let tiles: [BBox]
@@ -22,6 +22,11 @@ struct CompileOptions {
     }
 
     func all() -> [String] {
+        let jobs = Workers.compileJobs(
+            tiles: tiles.count,
+            heapGB: recipe.heapGB,
+            nodesPerTile: recipe.maxNodesPerTile
+        )
         var options: [String] = []
         if let rules { options.append("--style-file=\(rules.path)") }
         options += map.identity(areaName: recipe.areaSlug)
@@ -35,7 +40,7 @@ struct CompileOptions {
             "--overview-levels=\(recipe.levels.overviewLevels)",
             "--output-dir=\(outputDir.path)",
             // More jobs than the heap feeds hold each other back.
-            "--max-jobs=\(Machine.compileJobs(tiles: tiles.count, heapGB: recipe.heapGB, nodesPerTile: recipe.maxNodesPerTile))"
+            "--max-jobs=\(jobs)"
         ]
         options += map.credits()
         if !recipe.effectiveNameTagList.isEmpty { options.append("--name-tag-list=\(recipe.effectiveNameTagList)") }
@@ -96,7 +101,7 @@ struct CompileOptions {
 
     /// Fills on clear ground: a bitmap with colour `none`. None for a compiled TYP.
     private func hatchedPolygons() -> [String] {
-        guard let typ, let text = TypSource.text(of: typ.url) else { return [] }
+        guard let typ, let text = TypText.read(typ.url)?.text else { return [] }
         return Self.hatchedPolygons(inSource: text)
     }
 }

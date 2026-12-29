@@ -15,7 +15,7 @@ final class SplitStageTests: SplitTestCase {
         XCTAssertTrue(tile.bbox.contains(lat: degrees(scaled(1024)), lon: degrees(scaled(100))))
         XCTAssertEqual(
             tile.arguments,
-            "mapname: \(tile.mapID)\ndescription: \(build.recipe.headerDescription)\ninput-file: \(tile.input.path)"
+            "mapname: \(tile.mapID)\ndescription: \(build.recipe.names.title)\ninput-file: \(tile.input.path)"
         )
         XCTAssertEqual(build.board.status(of: .split), .done)
     }

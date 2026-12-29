@@ -1,6 +1,6 @@
 import Foundation
 
-/// Removed where the program ends at once, with no writer left to do it.
+/// Files to remove where the program ends at once, with no writer left to do it.
 final class UnfinishedFiles: Sendable {
     static let shared = UnfinishedFiles()
 
@@ -37,11 +37,11 @@ final class UnfinishedFiles: Sendable {
         FileTools.removeIfPresent(Array(files))
     }
 
-    /// A renamed folder stops a copy into it at the next file. The file being copied may still land
-    /// there, so it is removed 2 times.
+    /// A renamed folder stops a copy into it at the next file. The file being copied may still be
+    /// written there, so it is removed 2 times.
     private func remove(_ file: URL) {
-        // A name that is swept, should the program not get to the end.
-        let renamed = FileTools.copy(of: file)
+        // The name of a copy, which is swept later if the program ends first.
+        let renamed = SideNames.copy(of: file)
         guard FileTools.isDirectoryItself(file), (try? FileTools.rename(file, to: renamed)) != nil else {
             return FileTools.removeIfPresent(file)
         }

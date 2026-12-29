@@ -20,7 +20,7 @@ struct EdgeSettling<Source: DEMTileSource>: BuildStep {
 
     private func unsettled(_ cells: [DegreeCell]) async throws -> [DegreeCell] {
         let unsettled = Locked<[DegreeCell]>([]), seams = source.seams
-        try await TaskLanes.run(cells.count, atOnce: Machine.workers) { index in
+        try await TaskLanes.run(cells.count, atOnce: Workers.besideIO) { index in
             if seams.isUnsettled(cells[index]) { unsettled.withLock { $0.append(cells[index]) } }
         }
         return unsettled.withLock { $0 }

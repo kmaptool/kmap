@@ -2,8 +2,6 @@ import XCTest
 
 @testable import kmap
 
-/// What the server said about an extract when it was cached: the cheap answer to "has
-/// the source changed?". It must never call a changed source unchanged.
 final class CacheStampTests: XCTestCase {
     private var directory = URL(fileURLWithPath: "/tmp")
 
@@ -19,7 +17,6 @@ final class CacheStampTests: XCTestCase {
 
     private let modified = "Wed, 19 Aug 2026 23:14:11 GMT"
 
-    /// `lastModified` is passed through as given; nil means the server said nothing.
     private func stamp(size: Int64 = 1000, md5: String? = "abc") -> CacheStamp {
         CacheStamp(size: size, lastModified: modified, md5: md5)
     }
@@ -27,8 +24,6 @@ final class CacheStampTests: XCTestCase {
     private func undated(size: Int64 = 1000) -> CacheStamp {
         CacheStamp(size: size, lastModified: nil, md5: "abc")
     }
-
-    // MARK: Answering the cheap question
 
     func testTheSameSizeAndTheSameDateMeansTheSameExtract() {
         XCTAssertTrue(stamp().matches(size: 1000, lastModified: modified))
@@ -40,8 +35,7 @@ final class CacheStampTests: XCTestCase {
     }
 
     func testADifferentDateIsADifferentExtractEvenAtTheSameSize() {
-        // Geofabrik republishes daily and an extract's size barely moves, so the date is
-        // the half that catches it.
+        // An extract is new each day, and its size is almost the same.
         XCTAssertFalse(
             stamp().matches(
                 size: 1000,

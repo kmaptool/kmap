@@ -7,13 +7,6 @@ struct BuildRecipe {
     /// In metres.
     static let defaultHealRadius: Double = 5.0
 
-    /// 2 maps with 1 family id are 1 product to a device, which shows 1 of them.
-    static let defaultFamilyID = 6300
-    /// A tile id is the family id and 4 digits, and mkgmap takes 8 digits exactly.
-    static let familyIDRange = 1000...9999
-    /// mkgmap's own default, which a map of another tool may have.
-    static let reservedFamilyIDs: Set<Int> = [6324]
-
     /// A further id would be of the next family.
     static let mostTiles = 9999
 
@@ -66,9 +59,9 @@ struct BuildRecipe {
     /// Ids of `HideableFeatures.all`.
     var hidden: Set<String> = []
 
-    var familyID: Int = BuildRecipe.defaultFamilyID
+    var familyID: Int = FamilyID.first
 
-    /// Empty is "kmap".
+    /// See `ProductName`. Empty for the default.
     var productName: String = ""
 
     var splitMode: SplitMode = .fitCard
@@ -83,8 +76,8 @@ struct BuildRecipe {
     var startedOn: Date = Date()
     var maxNodesPerTile: Int = 3_500_000
 
-    /// See `TypEdit.Theme`.
-    var theme: TypEdit.Theme = .all
+    /// See `TypTheme`.
+    var theme: TypTheme = .all
 
     /// How far past its frame a tile may paint, in map units. Only with the seam patch; see
     /// `TileOverlap`.
@@ -96,10 +89,35 @@ struct BuildRecipe {
 
     var regions: [Region] { [region] + extraRegions }
 
+    var names: MapNames { MapNames(self) }
+
+    var outputFolder: OutputFolder { OutputFolder(self) }
+
+    /// `yyyy-MM-dd`
+    var dateStamp: String { Fmt.day(startedOn) }
+
+    /// The id of the region, or the first 2 and a count.
+    var areaSlug: String {
+        guard !extraRegions.isEmpty else { return Slug.of(region.id) }
+        let head = regions.prefix(2).map { Slug.of($0.id) }.joined(separator: "+")
+        return regions.count > 2 ? "\(head)+\(regions.count - 2)" : head
+    }
+
+    /// Past 2 regions with a mark of every id, or 2 sets with the same first 2 would share
+    /// folders.
+    var slug: String {
+        guard regions.count > 2 else { return areaSlug }
+        let mark = FNV1a.hash(Data(regions.map(\.id).joined(separator: "+").utf8)) & 0xFF_FFFF
+        let hex = String(mark, radix: 16)
+        return areaSlug + "-" + String(repeating: "0", count: max(0, 6 - hex.count)) + hex
+    }
+
+    var workDirectory: URL { workRoot.appendingPathComponent(slug, isDirectory: true) }
+
     /// House numbers are found through address search alone.
     var writesHouseNumbers: Bool { searchIndex && houseNumbers }
 
-    /// With a Cyrillic code page, and labels not asked for in English.
+    /// With a Cyrillic code page, and labels not in English.
     var speaksRussian: Bool {
         codePage == CodePage.cyrillic && nameTagList != LabelLanguage.english.tagList
     }
@@ -129,14 +147,7 @@ struct BuildRecipe {
     var overviewMapID: Int { familyID * 10000 }
 
     /// All regions together.
-    var coverage: BBox {
-        var box = region.bbox
-        for extra in extraRegions where extra.bbox.isValid {
-            box.extend(lon: extra.bbox.minLon, lat: extra.bbox.minLat)
-            box.extend(lon: extra.bbox.maxLon, lat: extra.bbox.maxLat)
-        }
-        return box
-    }
+    var coverage: BBox { extraRegions.map(\.bbox).filter(\.isValid).reduce(region.bbox) { $0.union($1) } }
 
     var needsElevationData: Bool { contours || demLayer }
 

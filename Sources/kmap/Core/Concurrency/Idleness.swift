@@ -1,7 +1,5 @@
-import Foundation
-
-/// Tells when jobs run side by side are doing nothing but waiting: at least 1 of them
-/// waits on something outside, and every other has finished.
+/// Whether parallel jobs only wait: at least 1 waits for something outside, and every other has
+/// finished.
 final class Idleness: Sendable {
     private struct State {
         var unfinished: Int
@@ -10,8 +8,7 @@ final class Idleness: Sendable {
     }
 
     private let state: Locked<State>
-    /// Called with true when the jobs fall idle and with false when work resumes, in the
-    /// order it happened.
+    /// With true when only waiting is left, with false when work goes on, in that order.
     private let changed: @Sendable (Bool) -> Void
 
     init(jobs: Int, changed: @escaping @Sendable (Bool) -> Void) {
@@ -19,7 +16,6 @@ final class Idleness: Sendable {
         self.changed = changed
     }
 
-    /// A job is done.
     func finished() {
         change { $0.unfinished = max(0, $0.unfinished - 1) }
     }

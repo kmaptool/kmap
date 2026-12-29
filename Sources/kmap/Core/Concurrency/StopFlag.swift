@@ -1,11 +1,9 @@
-import Foundation
-
-/// A task's cancellation, readable where `Task.isCancelled` is not: on the GCD threads
-/// `concurrentPerform` runs work on. The task raises it from its cancellation handler.
+/// The cancellation of a task for the threads of `concurrentPerform`, which have no
+/// `Task.isCancelled`. Raised by the cancellation handler of the task.
 final class StopFlag: Sendable {
     private let raised = Locked(false)
 
-    func raise() { raised.withLock { $0 = true } }
-
     var isRaised: Bool { raised.withLock { $0 } }
+
+    func raise() { raised.withLock { $0 = true } }
 }

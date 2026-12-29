@@ -5,7 +5,7 @@ extension ImportTypScreen {
     func ask(about url: URL, candidate: TypCandidate?) {
         var detail: [(label: String, value: String)] = [
             (t("file"), url.lastPathComponent),
-            (t("from"), Paths.display(url.deletingLastPathComponent()))
+            (t("from"), PathText.display(url.deletingLastPathComponent()))
         ]
         if let candidate {
             detail.append((t("size"), Fmt.bytes(candidate.size)))
@@ -13,7 +13,7 @@ extension ImportTypScreen {
         }
         // Through links. A pipe or a device is no file to read.
         guard FileTools.isRegularFile(FileTools.resolvingLinks(url)) else {
-            notice.say(t("%@: no such file", Paths.display(url)), error: true)
+            notice.say(t("%@: no such file", PathText.display(url)), error: true)
             return
         }
         // First, so a large file of another kind is not read through.
@@ -21,7 +21,7 @@ extension ImportTypScreen {
             notice.say(t("%@ is neither a TYP nor a Garmin .img", url.lastPathComponent), error: true)
             return
         }
-        if let name = held.exact[TypLibrary.fingerprint(ofTypAt: url)] {
+        if let name = held.exact[TypFingerprint.of(url)] {
             notice.say(t("already in the library as %@ · in styles: c copies it, o brings back the original", name))
             return
         }
@@ -81,7 +81,7 @@ extension ImportTypScreen {
     /// Extracted from a `.img`, and decompiled where possible.
     func take(_ url: URL) {
         do {
-            let result = try TypLibrary.take(at: url)
+            let result = try TypImport.take(at: url)
             notice.say(describe(result, from: url))
             path = ""
             refreshHeld()
@@ -113,7 +113,7 @@ extension ImportTypScreen {
         )
     }
 
-    private func describe(_ result: TypLibrary.Imported, from url: URL) -> String {
+    private func describe(_ result: ImportedTyp, from url: URL) -> String {
         var parts: [String] = []
         if ImgContainer.isImg(url) {
             parts.append(t("lifted out of %@", url.lastPathComponent))
@@ -124,7 +124,7 @@ extension ImportTypScreen {
                 parts.append(tn("%d not fully decoded — marked in the file", result.refused))
             }
         }
-        parts.append("→ \(Paths.display(result.url))")
+        parts.append("→ \(PathText.display(result.url))")
         return parts.joined(separator: " · ")
     }
 }

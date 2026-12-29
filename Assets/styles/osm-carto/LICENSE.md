@@ -1,4 +1,4 @@
-# OSM Carto style — licence
+# OSM Carto style - licence
 
 The colours in `palette.txt` and the icons in `points.txt` come from
 **openstreetmap-carto**, the stylesheet that draws openstreetmap.org itself. See
@@ -32,7 +32,7 @@ Steve Chilton and others.
 CC0 is a dedication to the public domain, not a licence with conditions. There is nothing
 to comply with: no attribution is required, no share-alike, and nothing forbids selling a
 map built with this style. The credit kmap gives openstreetmap-carto is courtesy and
-traceability, not obligation — this file included.
+traceability, not obligation - this file included.
 
 Note that this covers the *style* only. Map data is OpenStreetMap and stays under the ODbL
 whatever style is drawn over it; see the repository's `NOTICE.md`.

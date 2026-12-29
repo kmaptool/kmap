@@ -59,7 +59,7 @@ final class ToolchainUpdatesTests: XCTestCase {
 
     func testAFileFromBeforeTheSettingReadsAsTheDefault() throws {
         let older = Data(#"{"outputDirectory":"/tmp","maxNodesPerTile":1200000}"#.utf8)
-        let read = try XCTUnwrap(SettingsFile.decode(older)).settings
+        let read = try XCTUnwrap(SettingsDecoder.decode(older)).settings
         XCTAssertEqual(read.toolchainUpdates, .monthly)
         XCTAssertTrue(read.dataChecked.isEmpty)
     }

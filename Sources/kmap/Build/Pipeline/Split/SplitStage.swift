@@ -14,7 +14,7 @@ struct SplitStage: BuildStep {
         let bar = board.report(.split)
         let folder = workDirectory.appendingPathComponent("tiles", isDirectory: true)
         FileTools.removeIfPresent(folder)
-        Paths.ensure(folder)
+        Folders.ensure(folder)
 
         let files: [String]
         if let annotated {
@@ -30,7 +30,7 @@ struct SplitStage: BuildStep {
             MapTile(
                 mapID: $0.mapID,
                 area: $0.area,
-                description: recipe.headerDescription,
+                description: recipe.names.title,
                 input: folder.appendingPathComponent($0.fileName)
             )
         }
@@ -64,7 +64,7 @@ struct SplitStage: BuildStep {
                 mapID: recipe.mapIDBase,
                 maxNodes: cut.nodes,
                 leastTiles: Machine.cores,
-                description: recipe.headerDescription,
+                description: recipe.names.title,
                 areas: cut.areas,
                 outlines: await outlinesAcrossTheSeam(inputs),
                 // Only a patched mkgmap draws past the tile frame.

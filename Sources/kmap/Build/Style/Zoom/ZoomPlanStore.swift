@@ -1,33 +1,40 @@
 import Foundation
 
-extension SettingsStore {
-    /// Those that ship, then the others by name.
-    var zoomPlans: [ZoomPlan] {
-        ZoomPlan.builtins + settings.zoomPlans.sorted { $0.name.lowercased() < $1.name.lowercased() }
+/// The zoom plans: the built-in ones and those in the settings.
+struct ZoomPlanStore {
+    private let store: SettingsStore
+
+    init(_ store: SettingsStore) { self.store = store }
+
+    /// The built-in ones, then the others by name.
+    var all: [ZoomPlan] {
+        ZoomPlan.builtins + store.settings.zoomPlans.sorted { $0.name.lowercased() < $1.name.lowercased() }
     }
 
-    func zoomPlan(_ id: String) -> ZoomPlan? { zoomPlans.first { $0.id == id } }
+    func plan(_ id: String) -> ZoomPlan? { all.first { $0.id == id } }
 
-    /// Where the plan is gone, the one that ships for the ladder.
-    func zoomPlan(_ id: String, forLevels levelsID: String) -> ZoomPlan {
-        guard let found = zoomPlan(id), found.levelsID == levelsID else {
-            return ZoomPlan.builtin(forLevels: levelsID)
-        }
+    /// Where the plan is gone or is of another ladder, the built-in one of the ladder.
+    func plan(_ id: String, forLevels levelsID: String) -> ZoomPlan {
+        guard let found = plan(id), found.levelsID == levelsID else { return ZoomPlan.builtin(forLevels: levelsID) }
         return found
     }
 
-    /// Built-in plans are edited so, and new ones made.
-    func copyZoomPlan(_ plan: ZoomPlan, named name: String) -> ZoomPlan {
+    /// Adds a copy with an id of its own, as a built-in plan cannot be changed. The name is unique in
+    /// the current file, not only in this copy.
+    func copy(_ plan: ZoomPlan, named name: String) -> ZoomPlan {
         var copy = plan
         copy.id = UUID().uuidString
-        copy.name = uniqueZoomPlanName(name)
-        update { $0.zoomPlans.append(copy) }
+        store.update {
+            copy.name = Self.uniqueName(name, among: $0.zoomPlans)
+            $0.zoomPlans.append(copy)
+        }
         return copy
     }
 
-    func saveZoomPlan(_ plan: ZoomPlan) {
+    /// Adds the plan where the file has none with its id. A built-in one is ignored.
+    func save(_ plan: ZoomPlan) {
         guard !plan.isBuiltin else { return }
-        update {
+        store.update {
             if let at = $0.zoomPlans.firstIndex(where: { $0.id == plan.id }) {
                 $0.zoomPlans[at] = plan
             } else {
@@ -36,33 +43,33 @@ extension SettingsStore {
         }
     }
 
-    func renameZoomPlan(_ id: String, to name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        let unique = uniqueZoomPlanName(trimmed, ignoring: id)
-        update {
+    /// A blank name is ignored.
+    func rename(_ id: String, to name: String) {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        store.update {
             guard let at = $0.zoomPlans.firstIndex(where: { $0.id == id }) else { return }
-            $0.zoomPlans[at].name = unique
+            $0.zoomPlans[at].name = Self.uniqueName(name, among: $0.zoomPlans, ignoring: id)
         }
     }
 
-    /// Built-in plans are not in the settings.
+    /// False for a built-in one.
     @discardableResult
-    func deleteZoomPlan(_ id: String) -> Bool {
-        guard settings.zoomPlans.contains(where: { $0.id == id }) else { return false }
+    func delete(_ id: String) -> Bool {
+        guard store.settings.zoomPlans.contains(where: { $0.id == id }) else { return false }
         // The file as it is now, not this copy.
-        update { $0.zoomPlans.removeAll { $0.id == id } }
+        store.update { $0.zoomPlans.removeAll { $0.id == id } }
         return true
     }
 
-    func uniqueZoomPlanName(_ wanted: String, ignoring id: String? = nil) -> String {
+    /// With a number where another plan has the name. The name of a built-in one counts in every
+    /// language.
+    func uniqueName(_ wanted: String, ignoring id: String? = nil) -> String {
+        Self.uniqueName(wanted, among: store.settings.zoomPlans, ignoring: id)
+    }
+
+    private static func uniqueName(_ wanted: String, among plans: [ZoomPlan], ignoring id: String? = nil) -> String {
         let trimmed = wanted.trimmingCharacters(in: .whitespaces)
-        let base = trimmed.isEmpty ? "Zoom plan" : trimmed
-        // A copy must not read the same as a built-in, in either language.
-        let taken = Set(zoomPlans.filter { $0.id != id }.flatMap { [$0.name.lowercased(), $0.shownName.lowercased()] })
-        guard taken.contains(base.lowercased()) else { return base }
-        var n = 2
-        while taken.contains("\(base.lowercased()) \(n)") { n += 1 }
-        return "\(base) \(n)"
+        let taken = (ZoomPlan.builtins + plans).filter { $0.id != id }.flatMap { [$0.name, $0.shownName] }
+        return FreeName.of(trimmed.isEmpty ? "Zoom plan" : trimmed, among: taken)
     }
 }

@@ -8,7 +8,7 @@ final class PreflightStageTests: XCTestCase {
             $0.codePage = 1
             $0.familyID = 6301
         }
-        let key = BuildRecipe.identityKey(build.recipe.regions)
+        let key = FamilyIDs.key(for: build.recipe.regions)
         let before = build.settings.settings.familyIDs[key]
         do {
             _ = try await PreflightStage(context: build, work: WorkFolder(build), packs: []).run()

@@ -25,7 +25,7 @@ enum PortTyp {
             uniquingKeysWith: { a, _ in a }
         )
 
-        // 2 sections for 1 number would leave the picture to chance.
+        // 2 sections for 1 number would make the picture random.
         for port in ported where !StylePort.landsOnGround(port) {
             guard let section = theirs.section(port.kind, port.theirs) else { continue }
             out.append(
@@ -67,9 +67,9 @@ enum PortTyp {
         twinsAs: [(ours: Int, meaning: String, as: Int)]
     ) -> [String] {
         var out: [String] = []
-        // First, or the compiler stops at the first Cyrillic label; not for labels kept in their
-        // page's bytes.
-        if !TypSource.keptByteForByte(codePage: codePage) { out.append("; -*- coding: UTF-8 -*-") }
+        // First, or the compiler stops at the first Cyrillic label. Not for labels kept in the
+        // bytes of their page.
+        if !TypEncoder.keepsBytes(codePage: codePage) { out.append("; -*- coding: UTF-8 -*-") }
         out.append("; ported by kmap: the pictures of a borrowed style, on kmap's numbers")
         out.append("; " + StylePort.forOurNumbers)
         out.append("[_id]")
@@ -99,7 +99,7 @@ enum PortTyp {
     private static func ground(from theirs: TypSource) -> (lines: [String], drawOrder: [(code: Int, level: Int)]) {
         var out: [String] = []
         var drawOrder: [(code: Int, level: Int)] = []
-        // mkgmap makes it and no OSM way is its source, so no evidence pairs it.
+        // mkgmap makes it without an OSM way, so no evidence pairs it.
         for (kind, ours, theirsCode) in StylePort.generatedTypes {
             if let section = theirs.section(kind, theirsCode) {
                 out.append(
@@ -136,7 +136,7 @@ enum PortTyp {
                 continue
             }
             out.append("")
-            // On 1 level the land loses to the background on a fenix, and the map goes black.
+            // On 1 level a fenix draws the background over the land, and the map is black.
             if kind == .polygon {
                 // 0 the background alone, 1 the land and the overview's land, 2 the sea.
                 let level = ours == StylePort.backgroundCode ? 0 : (ours == StylePort.seaCode ? 2 : 1)
@@ -146,12 +146,12 @@ enum PortTyp {
         return (out, drawOrder)
     }
 
-    /// Only `LineWidth=` changes, and only down; a bitmap's width is the picture.
+    /// Only `LineWidth=` changes, and only down. The width of a bitmap is the picture.
     private static func narrowed(_ block: [String], to width: Int?) -> [String] {
         guard let width else { return block }
         return block.map { line in
-            guard let (key, value) = TypSource.entry(of: line), key.caseInsensitiveCompare("LineWidth") == .orderedSame,
-                let had = TypSource.decodedInteger(value), width < had
+            guard let (key, value) = TypSyntax.entry(of: line), key.caseInsensitiveCompare("LineWidth") == .orderedSame,
+                let had = TypNumber.decoded(value), width < had
             else { return line }
             return "LineWidth=\(width)"
         }
@@ -168,9 +168,9 @@ enum PortTyp {
         var out: [String] = []
         var wroteSubtype = false
         for line in block {
-            if TypSource.sets("Type", line) {
+            if TypSyntax.sets("Type", line) {
                 out.append(String(format: "Type=0x%02x", type))
-            } else if TypSource.sets("SubType", line) {
+            } else if TypSyntax.sets("SubType", line) {
                 out.append(String(format: "SubType=0x%02x", subtype))
                 wroteSubtype = true
             } else {
@@ -179,7 +179,7 @@ enum PortTyp {
         }
         // Without it `Type=0x2a` is 0x2a, not 0x2a00.
         if kind == .point, !wroteSubtype,
-            let at = out.firstIndex(where: { TypSource.sets("Type", $0) })
+            let at = out.firstIndex(where: { TypSyntax.sets("Type", $0) })
         {
             out.insert(String(format: "SubType=0x%02x", subtype), at: at + 1)
         }

@@ -43,8 +43,8 @@ class GroundTestCase: XCTestCase {
 
     func box(_ b: [Double]) -> BBox { BBox(minLon: b[0], minLat: b[1], maxLon: b[2], maxLat: b[3]) }
 
-    /// A map drawn evenly over the rectangles, each spot weighed by its area; its tiles are the
-    /// rectangles unless given.
+    /// A map drawn evenly over the rectangles, each spot weighed by its area. The tiles are the
+    /// rectangles by default.
     func drawn(_ boxes: [[Double]], tiles: [[Double]]? = nil) -> DrawnGround {
         DrawnGround(
             spots: boxes.map { .init(box: box($0), weight: box($0).squareDegrees) },
@@ -59,7 +59,7 @@ class GroundTestCase: XCTestCase {
     func cache(_ id: String, readable: Bool = true) throws {
         let extract = CachedExtracts.destination(for: try XCTUnwrap(index().region(id)))
         addTeardownBlock { FileTools.removeIfPresent(extract) }
-        Paths.ensure(extract.deletingLastPathComponent())
+        Folders.ensure(extract.deletingLastPathComponent())
         guard readable else { return try FileTools.write(Data([1, 2, 3]), to: extract) }
         let writer = try PBFWriter(to: extract)
         writer.header()

@@ -34,9 +34,8 @@ struct ViewfinderIndex {
     /// Of the coverage page. Nil for a page cut short or without archives.
     init?(coverage data: Data, at page: URL) {
         guard ViewfinderCoverage.isWhole(data) else { return nil }
-        // The page names no charset, and the part read is ASCII. Foundation on Linux does not
-        // decode Latin-1 of this size.
-        entries = ViewfinderCoverage.archives(on: CodePage.latin1(data), at: page)
+        // The part read is ASCII. Foundation on Linux does not decode Latin-1 of this size.
+        entries = ViewfinderCoverage.archives(on: CodePageDecoder.latin1(data), at: page)
         if entries.isEmpty { return nil }
     }
 
@@ -53,10 +52,11 @@ struct ViewfinderIndex {
         if let kept, kept.isWhole { return kept }
         guard let page = source.coveragePage else { throw ViewfinderTrouble.noIndex(source) }
         log("building the Viewfinder coverage index for \(source.sourceID)")
-        Paths.ensure(Paths.hgtCache)
+        Folders.ensure(Paths.hgtCache)
         // The page comes compressed, without the length the downloader needs.
-        let data = try? await Retry.repeating { try await Fetch.data(page, timeout: pageTimeout) }
-        if data != nil { server.answerCame(from: page) }
+        let data = try? await Retry.repeating {
+            try await server.noting(page) { try await Fetch.data(page, timeout: pageTimeout) }
+        }
         guard let data, let index = ViewfinderIndex(coverage: data, at: page) else {
             try Task.checkCancellation()
             guard let kept else { throw ViewfinderTrouble.noIndex(source) }
@@ -89,7 +89,7 @@ struct ViewfinderIndex {
     /// Saves which tiles an archive has.
     mutating func correct(_ archive: String, to tiles: [String], for source: ViewfinderDEM) {
         guard entries[archive]?.sorted() != tiles.sorted() else { return }
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         FileLock.holding(FolderLock.url("index-", for: source.cacheDirectory)) {
             refresh(from: source)
             entries[archive] = tiles.sorted()

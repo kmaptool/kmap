@@ -16,11 +16,11 @@ struct TypgenCommand: CLICommand {
         guard !flags.has("fid") || flags.int("fid").map((1...65535).contains) == true else {
             return CLIOutput.refuse("--fid must be a whole number from 1 to 65535")
         }
-        let source = Paths.expand(path)
+        let source = PathText.expand(path)
         let points = sibling("points.txt", of: source), graphics = sibling("graphics.txt", of: source)
         if let refusal = OverwriteCheck.refusal(
             "typgen",
-            writing: [flags.value("out").map(Paths.expand)],
+            writing: [flags.value("out").map(PathText.expand)],
             reading: [source, points, graphics]
         ) {
             return CLIOutput.refuse(refusal)
@@ -33,7 +33,7 @@ struct TypgenCommand: CLICommand {
                 points: try contents(of: points),
                 graphics: try contents(of: graphics)
             )
-            try TypgenAnswer(palette: palette, text: text, familyID: fid, out: flags.value("out").map(Paths.expand))
+            try TypgenAnswer(palette: palette, text: text, familyID: fid, out: flags.value("out").map(PathText.expand))
                 .give()
             return 0
         } catch {

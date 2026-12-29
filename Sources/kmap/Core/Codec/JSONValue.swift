@@ -1,7 +1,10 @@
 import Foundation
 
 /// A JSON value built at runtime. Keys are sorted, so equal values encode to the same bytes.
-enum JSONValue: Encodable, Equatable, Sendable {
+enum JSONValue: Encodable, Equatable, Sendable,
+    ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral,
+    ExpressibleByStringLiteral, ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral
+{
     case null
     case bool(Bool)
     case int(Int)
@@ -10,13 +13,31 @@ enum JSONValue: Encodable, Equatable, Sendable {
     case array([JSONValue])
     case object([String: JSONValue])
 
+    init(nilLiteral: ()) { self = .null }
+    init(booleanLiteral value: Bool) { self = .bool(value) }
+    init(integerLiteral value: Int) { self = .int(value) }
+    init(floatLiteral value: Double) { self = .double(value) }
+    init(stringLiteral value: String) { self = .string(value) }
+    init(arrayLiteral elements: JSONValue...) { self = .array(elements) }
+    init(dictionaryLiteral elements: (String, JSONValue)...) {
+        self = .object(Dictionary(elements) { _, last in last })
+    }
+
+    static func of(_ text: String?) -> JSONValue { text.map(JSONValue.string) ?? .null }
+    static func of(_ number: Int?) -> JSONValue { number.map(JSONValue.int) ?? .null }
+    /// Null for infinity too, as JSON has none.
+    static func of(_ number: Double?) -> JSONValue {
+        guard let number, number.isFinite else { return .null }
+        return .double(number)
+    }
+
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {
         case .null: try container.encodeNil()
         case .bool(let value): try container.encode(value)
         case .int(let value): try container.encode(value)
-        // JSON has no infinity, and the encoder would drop the whole line.
+        // The encoder would throw on infinity and lose the whole line.
         case .double(let value): value.isFinite ? try container.encode(value) : try container.encodeNil()
         case .string(let value): try container.encode(value)
         case .array(let values): try container.encode(values)
@@ -32,44 +53,5 @@ enum JSONValue: Encodable, Equatable, Sendable {
             let text = String(data: data, encoding: .utf8)
         else { return "{}" }
         return text
-    }
-}
-
-extension JSONValue: ExpressibleByStringLiteral {
-    init(stringLiteral value: String) { self = .string(value) }
-}
-
-extension JSONValue: ExpressibleByIntegerLiteral {
-    init(integerLiteral value: Int) { self = .int(value) }
-}
-
-extension JSONValue: ExpressibleByFloatLiteral {
-    init(floatLiteral value: Double) { self = .double(value) }
-}
-
-extension JSONValue: ExpressibleByBooleanLiteral {
-    init(booleanLiteral value: Bool) { self = .bool(value) }
-}
-
-extension JSONValue: ExpressibleByArrayLiteral {
-    init(arrayLiteral elements: JSONValue...) { self = .array(elements) }
-}
-
-extension JSONValue: ExpressibleByDictionaryLiteral {
-    init(dictionaryLiteral elements: (String, JSONValue)...) {
-        self = .object(Dictionary(elements) { _, last in last })
-    }
-}
-
-extension JSONValue: ExpressibleByNilLiteral {
-    init(nilLiteral: ()) { self = .null }
-}
-
-extension JSONValue {
-    static func of(_ text: String?) -> JSONValue { text.map(JSONValue.string) ?? .null }
-    static func of(_ number: Int?) -> JSONValue { number.map(JSONValue.int) ?? .null }
-    static func of(_ number: Double?) -> JSONValue {
-        guard let number, number.isFinite else { return .null }
-        return .double(number)
     }
 }

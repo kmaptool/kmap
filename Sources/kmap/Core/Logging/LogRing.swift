@@ -1,20 +1,21 @@
 import Foundation
 
-/// The last `limit` events, for a reader that draws them all at once.
-///
-/// Reading takes a copy, so rendering never blocks a producer and a producer never waits
-/// on the screen.
+/// The last events, up to a limit. A reader gets a copy, so drawing does not block the work.
 final class LogRing: LogSink {
     private let lock = NSLock()
-    /// Up to `limit` events; once full, `oldest` is where the next one goes.
     private var events: [LogEvent] = []
+    /// The place of the next event in a full ring.
     private var oldest = 0
     private let limit: Int
 
     init(limit: Int = 4000) { self.limit = max(1, limit) }
 
-    /// Once full, the oldest slot is overwritten in place: the log's lock is held here,
-    /// and every writer waits on it.
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return events.count
+    }
+
     func receive(_ event: LogEvent) {
         lock.lock()
         if events.count < limit {
@@ -32,11 +33,5 @@ final class LogRing: LogSink {
         defer { lock.unlock() }
         guard oldest > 0 else { return events }
         return Array(events[oldest...] + events[..<oldest])
-    }
-
-    var count: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return events.count
     }
 }

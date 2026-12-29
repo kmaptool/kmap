@@ -7,7 +7,7 @@ final class StyleSnapshotTests: XCTestCase {
         let rules = try scratchFolder()
         try FileTools.write("natural=peak [0x6616 resolution 22]\n", to: rules.appendingPathComponent("points"))
         let build = try build(rules), snapshot = StyleSnapshot(context: build)
-        Paths.ensure(build.recipe.workDirectory)
+        Folders.ensure(build.recipe.workDirectory)
         try await snapshot.prepare()
         XCTAssertEqual(
             try String(contentsOf: snapshot.folder.appendingPathComponent("points"), encoding: .utf8),

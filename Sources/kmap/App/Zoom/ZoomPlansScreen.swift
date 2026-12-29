@@ -1,7 +1,6 @@
 import Foundation
 
-/// The zoom plans, kept by name. The ladder is fixed; only its population is editable,
-/// and the plans that ship cannot be edited or deleted.
+/// The zoom plans by name. Shipped ones cannot be edited or deleted.
 final class ZoomPlansScreen: Screen {
     var page: Page { Page(t("zoom plans"), keys: keys) }
 
@@ -38,7 +37,7 @@ final class ZoomPlansScreen: Screen {
     private var notice = Notice()
 
     func tick(_ ctx: AppContext) {
-        plans = ctx.settings.zoomPlans
+        plans = ZoomPlanStore(ctx.settings).all
     }
 
     // MARK: Input
@@ -57,7 +56,7 @@ final class ZoomPlansScreen: Screen {
             switch Keys.latin(typed) {
             case "c":
                 naming = .copy(plan)
-                name.text = ctx.settings.uniqueZoomPlanName(plan.shownName)
+                name.text = ZoomPlanStore(ctx.settings).uniqueName(plan.shownName)
                 notice.clear()
             case "r":
                 guard !plan.isBuiltin else { return refuse(plan) }
@@ -91,40 +90,32 @@ final class ZoomPlansScreen: Screen {
             naming = nil
             switch what {
             case .copy(let source):
-                // Every new plan is a copy: a plan records only what it moves.
-                let made = ctx.settings.copyZoomPlan(source, named: wanted.isEmpty ? source.shownName : wanted)
-                plans = ctx.settings.zoomPlans
+                // A plan has only what it moves, so a new one is a copy.
+                let made = ZoomPlanStore(ctx.settings).copy(source, named: wanted.isEmpty ? source.shownName : wanted)
+                plans = ZoomPlanStore(ctx.settings).all
                 select(made.id)
-                guard !saidUnsaved(ctx) else { return .none }
+                guard !notice.sayUnsaved(ctx.settings) else { return .none }
                 return .push(ZoomPlanEditScreen(plan: made, settings: ctx.settings))
             case .rename(let id):
                 guard !wanted.isEmpty else { return .none }
-                ctx.settings.renameZoomPlan(id, to: wanted)
-                plans = ctx.settings.zoomPlans
+                ZoomPlanStore(ctx.settings).rename(id, to: wanted)
+                plans = ZoomPlanStore(ctx.settings).all
                 select(id)
-                saidUnsaved(ctx)
+                notice.sayUnsaved(ctx.settings)
             case .none: break
             }
         }
         return .none
     }
 
-    /// Whether the settings file refused the change just made, said in red if so.
-    @discardableResult
-    private func saidUnsaved(_ ctx: AppContext) -> Bool {
-        guard let failure = ctx.settings.saveFailure else { return false }
-        notice.say(t("could not save the settings: %@", failure.localizedDescription), error: true)
-        return true
-    }
-
     private func handleConfirm(_ key: KeyEvent, plan: ZoomPlan, ctx: AppContext) -> Route {
         switch YesNo.answer(key) {
         case .yes:
             confirming = nil
-            guard ctx.settings.deleteZoomPlan(plan.id) else { return .none }
-            plans = ctx.settings.zoomPlans
+            guard ZoomPlanStore(ctx.settings).delete(plan.id) else { return .none }
+            plans = ZoomPlanStore(ctx.settings).all
             list.jump(to: min(list.selected, plans.count - 1), count: plans.count)
-            if !saidUnsaved(ctx) {
+            if !notice.sayUnsaved(ctx.settings) {
                 notice.say(t("deleted %@ — any profile using it goes back to what ships", plan.shownName))
             }
         case .no: confirming = nil
@@ -169,7 +160,7 @@ final class ZoomPlansScreen: Screen {
         let listTop = y
         for index in list.window(count: plans.count, visible: listHeight) {
             let plan = plans[index]
-            // The ladder on every row: a plan's numbers are rungs of one ladder.
+            // A plan's numbers are rungs of 1 ladder.
             let ladder = LevelsProfile.all.first { $0.id == plan.levelsID }?.name ?? ""
             let moved = plan.movesAnything ? tn("%d family(ies) moved", plan.windows.count) : t("as it comes")
             Widgets.row(
@@ -196,7 +187,6 @@ final class ZoomPlansScreen: Screen {
         if y + 1 < rect.maxY { drawFooter(into: s, rect: rect, y: y + 1, theme: theme) }
     }
 
-    /// The name being typed, the delete question, or the last message.
     private func drawFooter(into s: Surface, rect: Rect, y: Int, theme: Theme) {
         if let naming {
             let prompt: String

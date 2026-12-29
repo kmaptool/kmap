@@ -12,8 +12,8 @@ struct OutputFolderCheck {
         return at
     }
 
-    /// The folder itself is not made: 2 builds may start into the same new one. The probe is a folder
-    /// with a file, as a build makes: the root of a Windows disk takes folders but no files.
+    /// The folder itself is not made: 2 builds may start into the same new one. The probe has a
+    /// file, as the root of a Windows disk takes folders but no files.
     func run() throws {
         let standing = standing
         let probe = standing.appendingPathComponent(".kmap-\(UUID().uuidString.prefix(8))")
@@ -22,7 +22,7 @@ struct OutputFolderCheck {
             try FileManager.default.createDirectory(at: probe, withIntermediateDirectories: false)
             try FileTools.write("", to: probe.appendingPathComponent("file"))
         } catch {
-            throw BuildError.outputFolderUnwritable(Paths.display(folder))
+            throw BuildError.outputFolderUnwritable(PathText.display(folder))
         }
     }
 }

@@ -19,12 +19,13 @@ struct ExtractJob {
 
     var cached: CachedExtract { CachedExtract(url: destination) }
 
-    mutating func adopt(_ probe: ExtractProbe, log: Log) {
+    mutating func adopt(_ probe: ExtractProbe, server: ServerRecord, log: Log) {
         unreachable = probe.refused
         guard let found = probe.source else {
             if expected == nil, let md5 = region.md5URL {
                 checksumURL = md5
-                expected = Task { await PublishedMD5.fetch(md5) }
+                // One that is silent has no checksum either.
+                if !server.isGivenUp(md5) { expected = Task { await PublishedMD5.fetch(md5) } }
             }
             return
         }

@@ -53,7 +53,7 @@ final class AdditionExceptionsTests: DeriveTestCase {
             beach + "natural=beach [0x12 resolution 20]\n",
             to: folder.appendingPathComponent("polygons")
         )
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
         for (type, left) in [(0x10, ["natural=beach"]), (0x11, ["natural=beach"]), (0x12, [])] {
             XCTAssertEqual(try kinds([(type, ["leisure": "resort", "natural": "beach"], 1..<4)]), [left])
         }
@@ -63,7 +63,7 @@ final class AdditionExceptionsTests: DeriveTestCase {
         let far = "natural=beach [0x10 resolution 18-20 continue]\n", near = "natural=beach [0x10 resolution 21]\n"
         for (text, left) in [(far + near, ["natural=beach"]), (near, [])] {
             try FileTools.write(text, to: folder.appendingPathComponent("polygons"))
-            rules = DefaultRuleBook.load(from: folder)
+            rules = DefaultRuleBookReader.book(from: folder)
             let resorts: Objects = (0x10, ["leisure": "resort", "natural": "beach"], 1..<4)
             XCTAssertEqual(try kinds([resorts], type: 0x10, at: ZoomBand(low: 18, high: 24)), [left])
         }

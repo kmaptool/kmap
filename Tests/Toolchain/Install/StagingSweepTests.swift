@@ -9,7 +9,7 @@ final class StagingSweepTests: XCTestCase {
             "jdk-unpack-1a2b3c4d", "unpack-1A2B3C4D", "mkgmap-patch-1a2b3c4d", "jdk-download-OpenJDK25U.tar.gz",
             "mkgmap-download-mkgmap-r4924.zip"
         ]
-        // Of a person, in use, or to be gone on with.
+        // The user's own, in use, or to be resumed.
         let kept = [
             "OpenJDK-mine", "OpenJDK25U.tar.gz", "jdk", "jdk-download-OpenJDK25U.tar.gz.layout",
             "jdk-download-OpenJDK25U.tar.gz.part0", "mkgmap", "mkgmap-new-one", "mkgmap-patch-of-mine",
@@ -44,7 +44,7 @@ final class StagingSweepTests: XCTestCase {
     }
     #endif
 
-    /// It is no install's: a held lock refuses only a rename.
+    /// It belongs to no install: a held lock refuses only a rename.
     func testWhatWasDiscardedGoesWhileTheLocksAreHeld() throws {
         let (tools, locks) = (try scratchFolder(), try scratchFolder())
         let discarded = tools.appendingPathComponent("discarded-1a2b3c4d/bin", isDirectory: true)
@@ -54,7 +54,7 @@ final class StagingSweepTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: tools.path), [])
     }
 
-    /// Without its lock file the lock is not held, and the folder may be an install's.
+    /// Without its lock file the lock is not held, and the folder may be of an install.
     func testNothingIsTakenWhereTheLockCannotBeHeld() throws {
         let tools = try scratchFolder()
         let locks = try scratchFolder().appendingPathComponent("a file")
@@ -89,62 +89,62 @@ final class StagingSweepTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: mkgmap.appendingPathComponent("mkgmap-patched.jar")), Data("new".utf8))
     }
 
-    /// The new libraries with the old jar, or no jar at all, would pass for an installed tool.
+    /// New libraries with the old jar, or without a jar, would pass for an installed tool.
     func testASwapOfAJarAndItsLibrariesIsSettledAsOne() throws {
         let tools = try scratchFolder(), mkgmap = tools.appendingPathComponent("mkgmap", isDirectory: true)
-        for name in ["lib", "lib.kmap-old"] { Paths.ensure(mkgmap.appendingPathComponent(name)) }
+        for name in ["lib", "lib.kmap-old"] { Folders.ensure(mkgmap.appendingPathComponent(name)) }
         try FileTools.write("new", to: mkgmap.appendingPathComponent("lib/new.jar"))
         try FileTools.write("old", to: mkgmap.appendingPathComponent("lib.kmap-old/old.jar"))
         try FileTools.write("old", to: mkgmap.appendingPathComponent("mkgmap.jar.kmap-old"))
         ToolSwap.settleInterrupted(in: tools)
-        XCTAssertEqual(Set(FileTools.contents(of: mkgmap).map(\.lastPathComponent)), ["lib", "mkgmap.jar"])
+        XCTAssertEqual(Set(FolderListing.contents(of: mkgmap).map(\.lastPathComponent)), ["lib", "mkgmap.jar"])
         XCTAssertEqual(
-            FileTools.contents(of: mkgmap.appendingPathComponent("lib")).map(\.lastPathComponent),
+            FolderListing.contents(of: mkgmap.appendingPathComponent("lib")).map(\.lastPathComponent),
             ["old.jar"]
         )
     }
 
-    /// They are of both jars, though only 1 of them was being replaced.
+    /// They belong to both jars, though only 1 was being replaced.
     func testTheLibrariesGoBackWithTheJarThatDidNotArrive() throws {
         let tools = try scratchFolder(), mkgmap = tools.appendingPathComponent("mkgmap", isDirectory: true)
         for (name, text) in [
             ("lib/a", "new"), ("lib.kmap-old/a", "old"), ("mkgmap-patched.jar.kmap-old", "old"), ("mkgmap.jar", "own")
         ] {
             let file = mkgmap.appendingPathComponent(name)
-            Paths.ensure(file.deletingLastPathComponent())
+            Folders.ensure(file.deletingLastPathComponent())
             try FileTools.write(text, to: file)
         }
         ToolSwap.settleInterrupted(in: tools)
         for (name, text) in [("lib/a", "old"), ("mkgmap-patched.jar", "old"), ("mkgmap.jar", "own")] {
             XCTAssertEqual(try String(contentsOf: mkgmap.appendingPathComponent(name), encoding: .utf8), text, name)
         }
-        XCTAssertEqual(FileTools.contents(of: mkgmap).count, 3)
+        XCTAssertEqual(FolderListing.contents(of: mkgmap).count, 3)
     }
 
-    /// Or the next run would take the set for one put in place, and remove the old ones left.
+    /// Otherwise the next run would take the set as complete and remove the remaining old files.
     func testASetPutBackHalfwayIsStillToBePutBack() throws {
         let folder = try scratchFolder(), there = folder.appendingPathComponent("lib"),
             missing = folder.appendingPathComponent("a.jar")
-        for file in [there, FileTools.setAside(there), FileTools.setAside(missing)] {
+        for file in [there, SideNames.aside(there), SideNames.aside(missing)] {
             try FileTools.write(file.lastPathComponent, to: file)
         }
         #if canImport(Darwin)
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: there.path)
-        FileTools.settleSetAside(of: [missing, there])
+        FileReplacement.settle([missing, there])
         XCTAssertFalse(FileTools.exists(missing), "nothing more goes back after a failure")
         try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: there.path)
         #endif
-        FileTools.settleSetAside(of: [missing, there])
+        FileReplacement.settle([missing, there])
         for file in [missing, there] {
-            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), FileTools.setAside(file).lastPathComponent)
+            XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), SideNames.aside(file).lastPathComponent)
         }
-        XCTAssertEqual(FileTools.contents(of: folder).count, 2)
+        XCTAssertEqual(FolderListing.contents(of: folder).count, 2)
     }
 
     func testAPersonsOldFolderStays() throws {
         let tools = try scratchFolder()
         let names = ["mkgmap", "mkgmap/lib", "mkgmap/lib.old", "mkgmap.old", "jdk.old", "venv.kmap-old"]
-        for name in names { Paths.ensure(tools.appendingPathComponent(name)) }
+        for name in names { Folders.ensure(tools.appendingPathComponent(name)) }
         ToolSwap.settleInterrupted(in: tools)
         XCTAssertEqual(names.filter { FileTools.exists(tools.appendingPathComponent($0)) }, names)
         XCTAssertFalse(FileTools.exists(tools.appendingPathComponent("jdk")))

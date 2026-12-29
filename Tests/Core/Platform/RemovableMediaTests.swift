@@ -2,14 +2,13 @@ import XCTest
 
 @testable import kmap
 
-/// Where a plugged-in device turns up, per platform.
 final class RemovableMediaTests: XCTestCase {
     func testAMacLooksInTheOnePlaceAMacPutsThem() {
-        XCTAssertEqual(Platform.mediaRoots(.macOS, environment: [:]), ["/Volumes"])
+        XCTAssertEqual(RemovableMedia.roots(.macOS, environment: [:]), ["/Volumes"])
     }
 
     func testLinuxLooksWhereEachKindOfDesktopMountsThings() {
-        let roots = Platform.mediaRoots(.linux, environment: ["USER": "user"])
+        let roots = RemovableMedia.roots(.linux, environment: ["USER": "user"])
         XCTAssertEqual(roots.first, "/media/user", "udisks2 on a desktop")
         XCTAssertTrue(roots.contains("/run/media/user"), "systemd-based distributions")
         XCTAssertTrue(roots.contains("/media"))
@@ -17,12 +16,12 @@ final class RemovableMediaTests: XCTestCase {
     }
 
     func testWslLooksAtTheWindowsDrivesBecauseThatIsWhereTheDeviceIs() {
-        // Windows mounts the device as E:, and that is /mnt/e from in here.
-        XCTAssertTrue(Platform.mediaRoots(.wsl, environment: [:]).contains("/mnt"))
+        // E: of Windows is /mnt/e in WSL.
+        XCTAssertTrue(RemovableMedia.roots(.wsl, environment: [:]).contains("/mnt"))
     }
 
     func testEveryMountedVolumeIsOfferedOnceAndHiddenOnesAreNot() {
-        let volumes = Platform.mountedVolumes(
+        let volumes = RemovableMedia.volumes(
             .wsl,
             environment: [:],
             contents: { root in
@@ -34,7 +33,7 @@ final class RemovableMediaTests: XCTestCase {
 
     func testTheSameDirectoryReachedTwiceIsOfferedOnce() {
         // /media and /media/<user> overlap on some desktops.
-        let volumes = Platform.mountedVolumes(
+        let volumes = RemovableMedia.volumes(
             .linux,
             environment: ["USER": "k"],
             contents: { root in
@@ -47,14 +46,14 @@ final class RemovableMediaTests: XCTestCase {
     // MARK: Windows has no directory of volumes, it has letters
 
     func testWindowsOffersTheDriveLettersThatAnswerAndNoOthers() {
-        let drives = Platform.windowsDriveRoots(exists: { $0 == #"C:\"# || $0 == #"E:\"# })
+        let drives = RemovableMedia.windowsDrives(exists: { $0 == #"C:\"# || $0 == #"E:\"# })
         XCTAssertEqual(drives, [#"C:\"#, #"E:\"#])
     }
 
     func testTheFloppyLettersAreNotAsked() {
-        // Asking about an empty A: raises the "insert a disk" dialog.
+        // A check of an empty A: opens the dialog "insert a disk".
         var asked: [String] = []
-        _ = Platform.windowsDriveRoots(exists: {
+        _ = RemovableMedia.windowsDrives(exists: {
             asked.append($0); return false
         })
         XCTAssertFalse(asked.contains(#"A:\"#))
@@ -63,10 +62,9 @@ final class RemovableMediaTests: XCTestCase {
     }
 
     func testWindowsListsNoRootsBecauseThereIsNothingToListTheContentsOf() {
-        XCTAssertEqual(Platform.mediaRoots(.windows, environment: [:]), [])
-        // What is checked is the routing: the drive letters were asked and the directory
-        // listing was not.
-        let volumes = Platform.mountedVolumes(
+        XCTAssertEqual(RemovableMedia.roots(.windows, environment: [:]), [])
+        // By drive letters, not by a list of the folder.
+        let volumes = RemovableMedia.volumes(
             .windows,
             environment: [:],
             contents: { _ in

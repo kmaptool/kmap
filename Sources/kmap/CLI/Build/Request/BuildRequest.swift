@@ -39,18 +39,19 @@ struct BuildRequest {
             extraRegions: Array(regions.dropFirst()),
             style: style,
             healRadius: repairRadius ?? BuildRecipe.defaultHealRadius,
-            familyID: familyID ?? store.familyID(for: BuildRecipe.identityKey(regions)),
-            countryOf: BuildRegions.countries(of: regions, in: index),
+            familyID: familyID ?? FamilyIDs(store).id(for: FamilyIDs.key(for: regions)),
+            countryOf: index.countries(of: regions),
             outputDirectory: settings.outputURL,
             workRoot: settings.workURL,
             maxNodesPerTile: maxNodesPerTile ?? settings.maxNodesPerTile,
             heapGB: heapGB ?? settings.resolvedHeapGB,
             downloadConnections: connections ?? settings.downloadConnections
         )
-        recipe.apply(
+        RecipeChoices.apply(
             choices,
+            to: &recipe,
             style: style,
-            regionCodePage: BuildRecipe.suggestedCodePage(for: regions[0], in: index),
+            regionCodePage: RegionCodePage.suggested(for: regions[0], in: index),
             plans: settings.zoomPlans
         )
         return recipe

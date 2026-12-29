@@ -32,26 +32,26 @@ final class WorkFolderTests: XCTestCase {
         try Data().write(to: kept.appendingPathComponent(KmapsWork.keptMarker))
         _ = try folder("users-own", marked: false, at: old)
         let busy = try folder("busy", marked: true, at: old)
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let held = try XCTUnwrap(HeldLock(trying: FolderLock.url(FolderLock.workPrefix, for: busy)))
 
         try WorkFolder(build).prepare()
         withExtendedLifetime(held) {}
 
         XCTAssertEqual(
-            Set(FileTools.contents(of: work).map(\.lastPathComponent)),
+            Set(FolderListing.contents(of: work).map(\.lastPathComponent)),
             [own.lastPathComponent, "fresh", "kept", "users-own", "busy"]
         )
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: own.path), [KmapsWork.marker])
     }
 
-    /// Its mark may be the first to go, and what is left looks like nobody's.
+    /// Its mark may be removed first, and the rest looks like the user's.
     func testTheRestOfARemovalCutShortIsClearedWithTheFilesKeptToo() throws {
         let work = try scratchFolder(), build = PipelineFixture.context(workRoot: work)
         build.settings.overrideForRun { $0.keepWorkFiles = true }
         let folder = work.appendingPathComponent("map"), other = work.appendingPathComponent("other")
         for url in [folder, other] {
-            Paths.ensure(url)
+            Folders.ensure(url)
             try FileTools.write("tile", to: url.appendingPathComponent("tile"))
         }
         let aside = try XCTUnwrap(WorkRemoval.setAside(folder))
@@ -70,7 +70,7 @@ final class WorkFolderTests: XCTestCase {
     func testAnUnmarkedFolderThatIsKeptStays() throws {
         let work = try scratchFolder(), build = PipelineFixture.context(workRoot: work, regions: 3)
         let unmarked = work.appendingPathComponent(build.recipe.areaSlug)
-        Paths.ensure(unmarked)
+        Folders.ensure(unmarked)
         for name in [KmapsWork.marker, KmapsWork.keptMarker] {
             try Data().write(to: unmarked.appendingPathComponent(name))
         }
@@ -84,7 +84,7 @@ final class WorkFolderTests: XCTestCase {
         let extract = try scratchFolder().appendingPathComponent("a.osm.pbf")
         try FileTools.write(Data(count: 5000), to: extract)
         for folder in [build.recipe.workDirectory, work.appendingPathComponent("other")] {
-            Paths.ensure(folder)
+            Folders.ensure(folder)
             let marker = folder.appendingPathComponent(KmapsWork.marker)
             try Data().write(to: marker)
             try FileDates.setModified(marker, to: Date().addingTimeInterval(-4 * .day))
@@ -120,7 +120,7 @@ final class WorkFolderTests: XCTestCase {
         XCTAssertTrue(FileTools.exists(build.recipe.workDirectory.appendingPathComponent("notes.txt")))
     }
 
-    /// Or empty, as cut short before its mark.
+    /// Or empty, if interrupted before the mark.
     func testAnUnmarkedFolderAsKmapLeavesItIsCleared() throws {
         let build = PipelineFixture.context(workRoot: try scratchFolder())
         try FileManager.default.createDirectory(
@@ -138,7 +138,7 @@ final class WorkFolderTests: XCTestCase {
         XCTAssertNoThrow(try WorkFolder(empty).prepare())
     }
 
-    /// A mkgmap project of the user's, named as the map.
+    /// A mkgmap project of the user with the name of the map.
     func testAProjectWithOtherToolsContoursIsLeftAlone() throws {
         let build = PipelineFixture.context(workRoot: try scratchFolder())
         for name in ["style", "typ", "contours"] {
@@ -193,20 +193,20 @@ final class WorkFolderTests: XCTestCase {
     func testTheUnmarkedFolderOfARunningBuildStays() throws {
         let build = PipelineFixture.context(workRoot: try scratchFolder(), regions: 3)
         let earlier = build.recipe.workRoot.appendingPathComponent(build.recipe.areaSlug)
-        Paths.ensure(earlier.appendingPathComponent("tiles"))
+        Folders.ensure(earlier.appendingPathComponent("tiles"))
         try Data().write(to: earlier.appendingPathComponent("tiles/areas.list"))
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let held = try XCTUnwrap(HeldLock(trying: FolderLock.url(FolderLock.workPrefix, for: earlier)))
         try WorkFolder(build).prepare()
         withExtendedLifetime(held) {}
         XCTAssertTrue(FileTools.exists(earlier))
     }
 
-    /// The folder behind the link is the user's, whatever is in it.
+    /// The target folder is the user's, whatever is in it.
     func testARootThatIsALinkIsNotKmapsOwn() throws {
         let folder = try scratchFolder(), root = folder.appendingPathComponent("work")
         let link = folder.appendingPathComponent("link")
-        Paths.ensure(root)
+        Folders.ensure(root)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
         XCTAssertTrue(KmapsWork.isOwnRoot(root, own: root))
         XCTAssertTrue(KmapsWork.isOwnRoot(link, own: root))
@@ -217,7 +217,7 @@ final class WorkFolderTests: XCTestCase {
     /// Such a folder was the user's before kmap left a file there.
     func testAFolderWithAForeignFileAmongKmapsOwnIsLeftAlone() throws {
         let build = PipelineFixture.context(workRoot: try scratchFolder()), folder = build.recipe.workDirectory
-        Paths.ensure(folder.appendingPathComponent("tiles"))
+        Folders.ensure(folder.appendingPathComponent("tiles"))
         try Data().write(to: folder.appendingPathComponent("tiles/areas.list"))
         try Data("mine".utf8).write(to: folder.appendingPathComponent("notes.txt"))
         XCTAssertFalse(KmapsWork.isKmaps(folder))

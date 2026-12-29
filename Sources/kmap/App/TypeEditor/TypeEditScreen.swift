@@ -1,7 +1,6 @@
 import Foundation
 
-/// Edit one type: its colours, its drawing, and its names. Each change rewrites one line
-/// of the file in place; there is no save step.
+/// Edits 1 type: its colours, drawing and names. Each change is saved at once.
 final class TypeEditScreen: Screen {
     var page: Page { Page(style.name, subject: TypeMeaning.hex(code), keys: keys) }
 
@@ -40,18 +39,31 @@ final class TypeEditScreen: Screen {
 
     enum Field {
         case picture
-        /// The same block, in the pixel editor.
+        /// In the pixel editor.
         case drawPicture
-        /// A night slot is nil where the file says nothing: absent and same-as-day differ.
-        case colourPair(role: String, day: TypSection.ColourSlot, night: TypSection.ColourSlot?)
-        /// A point with no night picture, offering to start one from its day.
+        /// Night is nil where the file has none, which is not the same as the day's colour.
+        case colourPair(role: String, day: TypColourSlot, night: TypColourSlot?)
+        /// A point without a night picture.
         case addNight
         case label(language: Int, name: String)
         case fontStyle
         case labelColour
+
+        /// The same after the file is read again.
+        var id: String {
+            switch self {
+            case .picture: "picture"
+            case .drawPicture: "drawPicture"
+            case .colourPair(_, let day, _): "colour \(day.index)"
+            case .addNight: "addNight"
+            case .label(let language, _): "label \(language)"
+            case .fontStyle: "fontStyle"
+            case .labelColour: "labelColour"
+            }
+        }
     }
 
-    /// What the compiler accepts for `FontStyle`; the empty entry leaves the size to the device.
+    /// An empty one leaves the size to the device.
     static let fontStyles = ["", "NoLabel", "SmallFont", "NormalFont", "LargeFont"]
 
     let style: MapStyle
@@ -62,13 +74,12 @@ final class TypeEditScreen: Screen {
     var document: StyleDocument
     var list = ListState()
     var editing: Field?
-    /// Which half of a colour pair the cursor is on.
     var onNight = false
     var draft = ""
     var picker: ColourPicker?
     var message: String?
     var messageIsError = false
-    /// A borrowed drawing waiting to replace this type's own, which cannot be had back.
+    /// The drawing to replace this one with, which cannot be recovered.
     var replacing: Question<XpmBlock>?
 
     init(

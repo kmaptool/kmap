@@ -25,7 +25,7 @@ struct ElevationPart {
     static func removeAbandoned(among entries: [URL], of kind: CacheFolderKind) {
         for entry in entries {
             let name = entry.lastPathComponent
-            guard whole(name) != nil, CacheClearing.isOwn(name, in: kind), FileTools.isRegularFile(entry),
+            guard whole(name) != nil, CacheNames.isOwn(name, in: kind), FileTools.isRegularFile(entry),
                 let changed = FileTools.modified(of: entry), Date().timeIntervalSince(changed) > abandonedAfter
             else { continue }
             FileTools.removeIfPresent(entry)

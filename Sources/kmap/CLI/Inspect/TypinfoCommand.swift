@@ -11,7 +11,7 @@ struct TypinfoCommand: CLICommand {
         }
         var maps: [JSONValue] = []
         var unreadable = false
-        for url in flags.positionals.map(Paths.expand) {
+        for url in flags.positionals.map(PathText.expand) {
             CLILog.line(url.lastPathComponent)
             if !FileTools.exists(url) {
                 CLILog.line("  not found")

@@ -16,7 +16,7 @@ struct GmapBundle: BuildStep {
     static func folder(in outDir: URL) -> URL? {
         // Hidden ones too: a map may be named ".5 ...".
         func folders(in dir: URL) -> [URL] {
-            ((try? FileTools.entries(of: dir)) ?? [])
+            ((try? FolderListing.entries(of: dir)) ?? [])
                 .filter(FileTools.isDirectory).sorted { $0.lastPathComponent < $1.lastPathComponent }
         }
         var level = folders(in: outDir)
@@ -27,12 +27,12 @@ struct GmapBundle: BuildStep {
         return nil
     }
 
-    /// A folder has no FAT32 limit, so tiles are never grouped. The compiled overview is left out:
-    /// mkgmap builds another and would list this one as a tile.
+    /// A folder has no size limit, so tiles are not grouped. The compiled overview is left out, as
+    /// mkgmap builds another.
     func write(_ tiles: [CompiledTile], report: ProgressReport) async throws -> URL {
         let outDir = directory
         FileTools.removeIfPresent(outDir)
-        Paths.ensure(outDir)
+        Folders.ensure(outDir)
 
         let arguments = pack.arguments(
             mode: "--gmapi",
@@ -48,14 +48,14 @@ struct GmapBundle: BuildStep {
             arguments,
             in: outDir,
             inputs: pack.inputs(addingTypTo: tiles.map(\.url)),
-            growing: { FileTools.treeSize(of: outDir) },
+            growing: { Folders.size(of: outDir) },
             towards: tiles.reduce(Int64(0)) { $0 + $1.size },
             takingIn: .silent,
             writing: report
         )
 
         guard let bundle = Self.folder(in: outDir) else { throw BuildError.noGmap }
-        log.ok("gmap: \(Fmt.bytes(FileTools.treeSize(of: bundle)))")
+        log.ok("gmap: \(Fmt.bytes(Folders.size(of: bundle)))")
         return bundle
     }
 

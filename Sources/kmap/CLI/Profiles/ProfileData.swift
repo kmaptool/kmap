@@ -3,7 +3,7 @@ enum ProfileData {
         [
             "id": .string(profile.id),
             "name": .string(profile.name),
-            "current": .bool(profile.id == store.currentProfile.id),
+            "current": .bool(profile.id == ProfileStore(store).current.id),
             "summary": .string(ProfileText.line(profile.choices)),
             "choices": of(profile.choices, store: store)
         ]
@@ -11,7 +11,7 @@ enum ProfileData {
 
     static func of(_ choices: BuildChoices, store: SettingsStore) -> JSONValue {
         [
-            "mapName": .string(choices.productName.isEmpty ? BuildRecipe.defaultProductName : choices.productName),
+            "mapName": .string(choices.productName.isEmpty ? ProductName.byDefault : choices.productName),
             "style": .string(choices.styleID),
             "contours": .bool(choices.contours),
             "interval": .int(choices.contourInterval),

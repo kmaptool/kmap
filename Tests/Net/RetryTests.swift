@@ -2,9 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// The pauses and the tries of a request.
 final class RetryTests: XCTestCase {
-    /// A part may be refused for as long as the others receive.
+    /// A part may be refused while the others receive.
     func testThePausesGrowToALimitAndStayThere() {
         XCTAssertEqual((1...5).map(Retry.pause), [2, 4, 8, 8, 8])
         for failures in [62, 63, 64, 200, Int.max] { XCTAssertEqual(Retry.pause(after: failures), 8) }
@@ -51,7 +50,7 @@ final class RetryTests: XCTestCase {
                 }
                 return (calls, "the tries did not run out")
             } catch {
-                guard case DownloadError.badStatus(503) = error else { return (calls, "\(error)") }
+                guard case DownloadError.badStatus(503, _) = error else { return (calls, "\(error)") }
                 return (calls, "503")
             }
         }

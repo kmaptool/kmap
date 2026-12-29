@@ -10,9 +10,8 @@ final class SettingsFileTests: XCTestCase {
     private struct Case {
         let name: String
         let reads: Reads
-        /// Whether a change is saved.
         var saves = true
-        /// What a copy must hold after that.
+        /// The expected content of a copy after that.
         var copied: String?
         let make: (_ file: URL, _ elsewhere: URL) throws -> Void
     }
@@ -146,7 +145,7 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertEqual(reads(SettingsFile.opened()), one.reads, one.name)
         XCTAssertEqual(store.unopened != nil, one.reads == .unopened, one.name)
         XCTAssertEqual(store.damaged, one.reads == .damaged ? file : nil, one.name)
-        XCTAssertEqual(store.profiles.count, 1, one.name)
+        XCTAssertEqual(ProfileStore(store).all.count, 1, one.name)
         XCTAssertEqual(try state(elsewhere), before, "\(one.name): reading changes nothing")
 
         let isSaved = (try? store.update { $0.maxNodesPerTile = 1_234_567 }.get()) != nil
@@ -155,7 +154,7 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertEqual(target(of: file), link, "\(one.name): a link stays")
         guard one.saves else { return XCTAssertEqual(try state(elsewhere), before, "\(one.name): left as it is") }
 
-        guard case .whole(let saved) = SettingsFile.opened() else { return XCTFail("\(one.name): not whole") }
+        guard case .whole(let saved, _) = SettingsFile.opened() else { return XCTFail("\(one.name): not whole") }
         XCTAssertEqual(saved.maxNodesPerTile, 1_234_567, one.name)
         if one.copied == Self.partly { XCTAssertEqual(saved.familyIDs["a"], 6300, one.name) }
         XCTAssertEqual(store.damaged.flatMap { try? String(contentsOf: $0, encoding: .utf8) }, one.copied, one.name)
@@ -171,9 +170,9 @@ final class SettingsFileTests: XCTestCase {
         }
     }
 
-    /// The settings file and its copies, the locks aside.
+    /// The settings file and its copies, without the locks.
     private func own() -> [URL] {
-        FileTools.contents(of: Paths.root).filter {
+        FolderListing.contents(of: Paths.root).filter {
             $0.lastPathComponent.hasPrefix("settings.") && $0.pathExtension == "json"
         }
     }

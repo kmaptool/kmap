@@ -18,12 +18,12 @@ struct TypdumpCommand: CLICommand {
                     + " [--draw-order] [--all] [--type=0xNN]"
             )
         }
-        let url = Paths.expand(path)
+        let url = PathText.expand(path)
         guard FileTools.exists(url) else { return CLIOutput.failure("file not found: \(path)") }
         let isMap = ImgContainer.isImg(url)
         let found: TypBinary?
         do {
-            found = isMap ? try ImgContainer.decodedTyp(in: url) : try TypBinary.read(url)
+            found = isMap ? try ImgTyp.decoded(in: url) : try TypBinaryReader.read(url)
         } catch {
             return CLIOutput.failure(ErrorWords.of(error))
         }

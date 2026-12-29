@@ -3,7 +3,7 @@ import XCTest
 @testable import kmap
 
 final class ElevationStageTests: ReliefTestCase {
-    /// The road repair reads what the cache holds.
+    /// The road repair reads the elevation cache.
     func testAMapWithNoReliefSkipsBothHalvesAndOpensTheTerrain() async throws {
         try plant("COP1", ["N44E034"])
         var recipe = context().recipe
@@ -17,7 +17,7 @@ final class ElevationStageTests: ReliefTestCase {
         XCTAssertEqual(terrain.opened?.map(\.lastPathComponent), ["COP1"])
     }
 
-    /// Or a repair waiting for the tiles never ends.
+    /// Otherwise a repair waiting for the tiles never ends.
     func testAFailureOpensTheTerrainToo() async {
         var recipe = context().recipe
         recipe.region = Region(id: "x", name: "X", parentID: nil, pbfURL: nil, bbox: .empty, boxes: [])
@@ -80,7 +80,7 @@ final class ElevationStageTests: ReliefTestCase {
     func testGroundThatDoesNotReadFailsTheBuild() async throws {
         try XCTSkipIf(getuid() == 0, "rights do not stop root")
         try wholeGround { _, _ in 100 }
-        for tile in FileTools.contents(of: Paths.hgtCache.appendingPathComponent("COP1")) {
+        for tile in FolderListing.contents(of: Paths.hgtCache.appendingPathComponent("COP1")) {
             try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: tile.path)
         }
         let build = try build { $0.contours = true }
@@ -93,7 +93,7 @@ final class ElevationStageTests: ReliefTestCase {
     }
     #endif
 
-    /// An earlier run of the build may have looked before they came.
+    /// An earlier run of the build may have checked before they came.
     func testTilesThatLandedAreFoundAgain() async throws {
         let build = try build { $0.demLayer = true }, relief = Relief(build), terrain = Gate<[URL]>()
         XCTAssertEqual(relief.store.searchPaths(), [])
@@ -132,12 +132,12 @@ final class ElevationStageTests: ReliefTestCase {
         XCTAssertEqual(made[0], made[1])
     }
 
-    /// After a damaged extract was fetched again: the raised copies would trace rings.
+    /// After a new download of a damaged extract the raised copies would trace rings.
     func testARunAgainStartsFromTheCacheNotFromTheCopiesOfTheLast() async throws {
         try wholeGround { _, _ in 100 }
         let build = try build { $0.demLayer = true }, relief = Relief(build), terrain = Gate<[URL]>()
         let stale = build.recipe.workDirectory.appendingPathComponent("hgt-peaks/COP1", isDirectory: true)
-        Paths.ensure(stale)
+        Folders.ensure(stale)
         relief.store.burned([cell(44, 34): stale])
         _ = try await ElevationStage(context: build, relief: relief, lists: DEMTileLists(), terrain: terrain).run([])
         XCTAssertEqual(terrain.opened?.map(\.lastPathComponent), ["COP1"])

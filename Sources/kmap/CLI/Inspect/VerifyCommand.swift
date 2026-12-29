@@ -19,7 +19,7 @@ struct VerifyCommand: CLICommand {
         var failed = false
         var reported: [JSONValue] = []
         for path in checked {
-            let report = MapVerifier.verify(Paths.expand(path))
+            let report = MapVerifier.verify(PathText.expand(path))
             reported.append(VerifyListing(report: report).give())
             if report.failed { failed = true }
         }
@@ -29,9 +29,9 @@ struct VerifyCommand: CLICommand {
 
     /// The map of a build is in a sub-folder.
     private func builtMaps(in root: URL) -> [String] {
-        var found = FileTools.contents(of: root, extension: "img").map(\.path)
-        for entry in FileTools.contents(of: root) where FileTools.isDirectory(entry) {
-            found.append(contentsOf: FileTools.contents(of: entry, extension: "img").map(\.path))
+        var found = FolderListing.contents(of: root, extension: "img").map(\.path)
+        for entry in FolderListing.contents(of: root) where FileTools.isDirectory(entry) {
+            found.append(contentsOf: FolderListing.contents(of: entry, extension: "img").map(\.path))
         }
         return found
     }

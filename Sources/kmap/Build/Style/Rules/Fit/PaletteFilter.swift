@@ -5,7 +5,7 @@ import Foundation
 struct PaletteFilter {
     /// Drawn by the build, or by the receiver, as the settlements are.
     private static let exempt: [MapElementKind: Set<Int>] = [
-        // Contours, and a via ferrata, which `FerrataAsPath` sees to.
+        // Contours, and a via ferrata, which `FerrataAsPath` handles.
         .line: ContourLines.codes.union([FerrataRules.plainCode]),
         .polygon: [0x27, 0x32, 0x4a, 0x4b],
         .point: GarminStandard.cityTypes

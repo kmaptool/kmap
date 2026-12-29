@@ -8,7 +8,7 @@ struct EmbedAssetsCommand: CLICommand {
         if let refused = flags.refusal("embed-assets", positionals: 0) { return refused }
         let root = URL(fileURLWithPath: flags.value("assets") ?? AssetEmbedder.defaultRoot)
         let out = URL(fileURLWithPath: flags.value("out") ?? AssetEmbedder.defaultOutput)
-        let assets = AssetEmbedder.assets.map { root.appendingPathComponent($0.path) }
+        let assets = EmbeddedAssets.all.map { root.appendingPathComponent($0.path) }
         if let refusal = OverwriteCheck.refusal("embed-assets", writing: [out], reading: assets) {
             return CLIOutput.refuse(refusal)
         }

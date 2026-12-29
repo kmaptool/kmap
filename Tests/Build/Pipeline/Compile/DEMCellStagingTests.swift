@@ -39,7 +39,7 @@ final class DEMCellStagingTests: ReliefTestCase {
         try XCTSkipIf((try? FileHandle(forReadingFrom: locked)) != nil, "permissions do not hold here")
         let build = context(workRoot: try scratchFolder())
         let staged = try XCTUnwrap(DEMCellStaging(context: build, relief: Relief(build)).stage().first)
-        XCTAssertEqual(FileTools.contents(of: staged).map(\.lastPathComponent), ["N44E034.hgt"])
+        XCTAssertEqual(FolderListing.contents(of: staged).map(\.lastPathComponent), ["N44E034.hgt"])
         XCTAssertTrue(build.log.snapshot().contains { $0.severity == .warn && $0.text.contains("N44E035.hgt") })
     }
 
@@ -47,7 +47,7 @@ final class DEMCellStagingTests: ReliefTestCase {
         try plant("COP1", ["N44E034"])
         let build = context(workRoot: try scratchFolder())
         let stale = build.recipe.workDirectory.appendingPathComponent("dem-cells/N10E010.hgt")
-        Paths.ensure(stale.deletingLastPathComponent())
+        Folders.ensure(stale.deletingLastPathComponent())
         try FileTools.write(Data("old".utf8), to: stale)
         _ = DEMCellStaging(context: build, relief: Relief(build)).stage()
         XCTAssertFalse(FileTools.exists(stale))

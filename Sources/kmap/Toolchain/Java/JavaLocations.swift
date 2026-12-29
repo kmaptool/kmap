@@ -1,13 +1,13 @@
 import Foundation
 
-/// What the machine has is in the parameters.
+/// By the data of the machine in the parameters.
 enum JavaLocations {
     /// Most preferred first.
     static func all(
         on platform: Platform = Platform.current,
         configured: String = "",
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        which: (String, [String: String]) -> String? = { Platform.which($0, environment: $1) },
+        which: (String, [String: String]) -> String? = { ProgramSearch.which($0, environment: $1) },
         contents: (String) -> [String] = Self.contentsOfDirectory,
         ownJava: (Platform) -> String? = { OwnJava.installed(on: $0)?.path },
         macJavaHome: () -> String? = Self.macJavaHome
@@ -61,7 +61,7 @@ enum JavaLocations {
         return trimmed + #"\bin\java.exe"#
     }
 
-    /// Each holds a folder per JDK version.
+    /// Each has a folder per JDK version.
     private static func windowsVendors(_ environment: [String: String]) -> [String] {
         let programFiles = environment.variable("ProgramFiles", on: .windows) ?? #"C:\Program Files"#
         var out = [

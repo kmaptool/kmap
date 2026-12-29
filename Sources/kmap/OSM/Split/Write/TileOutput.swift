@@ -1,6 +1,6 @@
 import Foundation
 
-/// Objects go in file order, as the first copy of a repeat counts.
+/// Writes the objects in file order, as the first copy of a repeated one counts.
 struct TileOutput {
     /// Seconds on Germany.
     private static let course = ProgressCourse<TileWritePart>([(.nodes, 20.7), (.ways, 17.3), (.finish, 1.2)])
@@ -17,7 +17,7 @@ struct TileOutput {
         mapID: Int,
         report: ProgressReport = .silent
     ) throws -> [SplitTile] {
-        Machine.allowOpenFiles(areas.count + Self.otherOpenFiles)
+        OpenFiles.allow(areas.count + Self.otherOpenFiles)
         var writers: [TileWriter] = []
         do {
             for (index, area) in areas.enumerated() {
@@ -25,8 +25,8 @@ struct TileOutput {
                 writers.append(try TileWriter(url: url, area: area))
             }
             try writeNodes(into: writers, report: report.part(.nodes, of: Self.course))
-            if Measured.reported {
-                log(String(format: "  nodes written, up to %@", Fmt.bytes(Machine.memoryInUse())))
+            if Measured.isOn {
+                log(String(format: "  nodes written, up to %@", Fmt.bytes(MachineMemory.peak)))
             }
             try writeWaysAndRelations(into: writers, report: report.part(.ways, of: Self.course))
             try Self.finish(writers, report: report.part(.finish, of: Self.course))
@@ -62,7 +62,7 @@ struct TileOutput {
 
     private func writeWaysAndRelations(into writers: [TileWriter], report: ProgressReport) throws {
         let plannedWays = IDFilter(Array(plan.wayTiles.keys))
-        // Ways and relations repeated between several inputs are dropped 1 by 1.
+        // Ways and relations repeated between inputs are dropped singly.
         let isBucketed = inputs.count == 1
         var seenWays: Set<Int64> = [], seenRelations: Set<Int64> = []
         for index in inputs.indices {

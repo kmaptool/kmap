@@ -1,31 +1,18 @@
 import Foundation
 
-/// Timing lines about kmap's own work, printed in a debug build or when `KMAP_TIMING`
-/// is set, and suppressed otherwise.
+/// Timing lines for a debug build or with `KMAP_TIMING` set.
 enum Measured {
-    /// Read once, since this is consulted from the paths it measures.
-    private static let asked =
-        ProcessInfo.processInfo.environment["KMAP_TIMING"] != nil
+    #if DEBUG
+    static let isOn = true
+    #else
+    static let isOn = ProcessInfo.processInfo.environment["KMAP_TIMING"] != nil
+    #endif
 
-    static var reported: Bool {
-        #if DEBUG
-        return true
-        #else
-        return asked
-        #endif
-    }
-
-    /// Returns a timing line for `what`, or nil when timing is off or the elapsed time
-    /// is under `atLeast` seconds.
+    /// Nil where timing is off, and for work shorter than `atLeast` seconds.
     static func line(_ what: String, since: Date, atLeast: Double = 0.2) -> String? {
-        guard reported else { return nil }
+        guard isOn else { return nil }
         let seconds = Date().timeIntervalSince(since)
         guard seconds >= atLeast else { return nil }
-        return String(
-            format: "  %@ %.1f s, up to %@",
-            what,
-            seconds,
-            Fmt.bytes(Machine.memoryInUse())
-        )
+        return String(format: "  %@ %.1f s, up to %@", what, seconds, Fmt.bytes(MachineMemory.peak))
     }
 }

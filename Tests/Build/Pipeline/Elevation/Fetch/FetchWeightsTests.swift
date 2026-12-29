@@ -30,7 +30,7 @@ final class FetchWeightsTests: ReliefTestCase {
         XCTAssertEqual(asked.value, 0)
     }
 
-    /// All but those in the cache, as no index lists the published ones.
+    /// All except those in the cache, as no index lists the published ones.
     func testViewfinderWeighsEachCellNotInTheCache() async throws {
         let build = context("view3"), relief = Relief(build)
         try plant("VIEW3", "N44E034", side: 1201) { _, _ in 5 }
@@ -55,7 +55,7 @@ final class FetchWeightsTests: ReliefTestCase {
 
     func testADownloadedTileIsOnlyConverted() async throws {
         let build = context("copernicus1"), relief = Relief(build), source = CopernicusDEM.glo30
-        Paths.ensure(source.tifCacheDirectory)
+        Folders.ensure(source.tifCacheDirectory)
         addTeardownBlock { FileTools.removeIfPresent(source.tifCacheDirectory) }
         try FileTools.write(Data("tif".utf8), to: source.downloadedTif(cell(44, 34)))
         let all = Set(relief.ground.cells), lists = DEMTileLists { _ in all }
@@ -66,7 +66,7 @@ final class FetchWeightsTests: ReliefTestCase {
     /// Marked as sea, they are requested from the next source.
     func testACellWithoutGroundIsLeftToTheNextSource() async throws {
         let build = context("gedtm1,view3"), relief = Relief(build), source = GEDTM30.v12
-        Paths.ensure(source.cacheDirectory)
+        Folders.ensure(source.cacheDirectory)
         try source.marks.leaveSea(cell(44, 34))
         try source.marks.leaveOutside(cell(44, 35))
         let work = await FetchWeights(relief: relief, lists: DEMTileLists { _ in nil }).of(

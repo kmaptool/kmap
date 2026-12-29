@@ -15,8 +15,8 @@ final class LooseEndsTests: XCTestCase {
 
         let loose = LooseEnds(of: net).isLoose
         XCTAssertTrue(loose[0])  // way 10's first point, node 1
-        XCTAssertFalse(loose[1])  // way 10's last point, node 2 -- shared
-        XCTAssertFalse(loose[2])  // way 11's first point, node 2 -- shared
+        XCTAssertFalse(loose[1])  // way 10's last point, node 2, shared
+        XCTAssertFalse(loose[2])  // way 11's first point, node 2, shared
         XCTAssertTrue(loose[3])  // way 11's last point, node 3
     }
 

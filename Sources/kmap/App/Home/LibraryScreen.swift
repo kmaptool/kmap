@@ -15,7 +15,7 @@ final class LibraryScreen: Screen {
             return [Hint(key: "y", label: t("delete")), Hint(key: "n", label: t("keep it"))]
         }
         var hints = [Hint(key: "↑↓", label: t("move"))]
-        if Platform.canReveal { hints.append(Hint(key: "o", label: Platform.revealLabel())) }
+        if FileReveal.isAvailable { hints.append(Hint(key: "o", label: FileReveal.label())) }
         hints += [
             Hint(key: "d", label: t("delete")),
             Hint(key: "r", label: t("rescan")),
@@ -51,7 +51,7 @@ final class LibraryScreen: Screen {
             guard let file = files[safe: list.selected] else { return .none }
             message =
                 Reveal.show(file)
-                ? t("revealed %@", file.lastPathComponent) : t("no file manager to show %@ in", Paths.display(file))
+                ? t("revealed %@", file.lastPathComponent) : t("no file manager to show %@ in", PathText.display(file))
         case .char("d"):
             guard let file = files[safe: list.selected] else { return .none }
             pendingDelete = file
@@ -67,7 +67,7 @@ final class LibraryScreen: Screen {
         let theme = ctx.theme
         let faint = Style(fg: theme.faint, bg: theme.appBg)
         var y = rect.y
-        s.text(rect.x, y, Paths.display(ctx.settings.settings.outputURL), Style(fg: theme.dim, bg: theme.appBg))
+        s.text(rect.x, y, PathText.display(ctx.settings.settings.outputURL), Style(fg: theme.dim, bg: theme.appBg))
         y += 1
         s.hline(rect.x, y, rect.w, Glyph.h, Style(fg: theme.rule, bg: theme.appBg))
         y += 1
@@ -131,7 +131,7 @@ final class LibraryScreen: Screen {
             .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
         files = found.map(\.url)
         details = Dictionary(
-            found.map { ($0.url, (FileTools.treeSize(of: $0.url), $0.modified.map { Fmt.timestamp($0) } ?? "")) },
+            found.map { ($0.url, (Folders.size(of: $0.url), $0.modified.map { Fmt.timestamp($0) } ?? "")) },
             uniquingKeysWith: { first, _ in first }
         )
     }
@@ -144,16 +144,16 @@ final class LibraryScreen: Screen {
 
     private func delete(_ target: URL, _ ctx: AppContext) {
         let folder = target.deletingLastPathComponent()
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         // Not while a build writes into this folder.
         guard let held = HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: folder)) else {
-            message = t("another build is writing into %@ — wait for it to end, or stop it", Paths.display(folder))
+            message = t("another build is writing into %@ — wait for it to end, or stop it", PathText.display(folder))
             return
         }
         guard held.isHeld else {
             message = t(
                 "kmap cannot open its lock files in %@, so it cannot tell whether a build writes there",
-                Paths.display(Paths.locks)
+                PathText.display(Paths.locks)
             )
             return
         }

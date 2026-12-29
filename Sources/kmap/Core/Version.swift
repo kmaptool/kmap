@@ -1,17 +1,9 @@
-import Foundation
-
-/// The version this build reports.
-///
-/// The number itself lives in the VERSION file at the repository root — one place to
-/// edit, no code. `make version` (run before every make build) regenerates
-/// `VersionNumber.swift` from it; that file is committed, so plain `swift build`
-/// still needs nothing but the sources. Raised whenever build output changes observably.
+/// The number is in the file VERSION, from which `make version` writes `VersionNumber.swift`.
 enum Version {
-    /// The line `kmap --version` prints.
+    /// As `kmap --version` prints it.
     static var line: String { "kmap \(number)" }
 
-    /// `line`, with the build configuration appended for a debug build, which runs
-    /// several times slower.
+    /// With a mark for a debug build, which is several times slower.
     static var full: String {
         #if DEBUG
         return "\(line) (debug)"

@@ -1,7 +1,6 @@
 import Foundation
 
-/// The coastline data that the sea of the map is drawn from. It tells open sea from land that an
-/// elevation source leaves out.
+/// The coastline data, by which open sea differs from land that an elevation source lacks.
 struct CoastData {
     /// Windows takes 32 kB of arguments.
     private static let filesPerRun = 200
@@ -16,7 +15,7 @@ struct CoastData {
     func openSea(among cells: Set<DegreeCell>) async throws -> Set<DegreeCell>? {
         guard !cells.isEmpty else { return [] }
         guard pack.isInstalled, let unpacker = Archive.current else { return nil }
-        Paths.ensure(folder)
+        Folders.ensure(folder)
         defer { FileTools.removeIfPresent(folder) }
         do {
             try await unpack([CoastIndex.fileName], by: unpacker)
@@ -49,7 +48,7 @@ struct CoastData {
     }
 
     private func unpacked() -> [String: URL] {
-        Dictionary(FileTools.allFiles(under: folder).map { ($0.lastPathComponent, $0) }) { first, _ in first }
+        Dictionary(FolderListing.allFiles(under: folder).map { ($0.lastPathComponent, $0) }) { first, _ in first }
     }
 
     private func land(in files: [String: URL]) throws -> [String: [OutlineRing]] {

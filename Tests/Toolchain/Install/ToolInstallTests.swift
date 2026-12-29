@@ -13,7 +13,7 @@ final class ToolInstallTests: InstallTestCase {
     func testNothingABuildMayRunIsReplacedUnderIt() async throws {
         try stock()
         try patched("patch-version: 1\n")
-        Paths.ensure(OwnJava.home)
+        Folders.ensure(OwnJava.home)
         let build = HeldLock(trying: ToolSwap.inUseLock, shared: true)
         for id in [ToolID.mkgmap, .patch, .java] {
             await expectFailure(t("a build or a patch rebuild is using these tools")) {
@@ -32,11 +32,11 @@ final class ToolInstallTests: InstallTestCase {
         withExtendedLifetime(other) {}
     }
 
-    /// Not what the install under way holds.
+    /// Without the files of a running install.
     func testAnInstallStartsWithASweep() async throws {
         let left = Paths.tools.appendingPathComponent("\(StagingSweep.java)12345678")
         let used = Paths.tools.appendingPathComponent("\(StagingSweep.mkgmap)12345678")
-        for folder in [left, used] { Paths.ensure(folder) }
+        for folder in [left, used] { Folders.ensure(folder) }
         let other = try InstallLock.mkgmap.hold()
         await expectFailure(t("mkgmap is being installed or rebuilt")) { try await install(.mkgmap) }
         withExtendedLifetime(other) {}

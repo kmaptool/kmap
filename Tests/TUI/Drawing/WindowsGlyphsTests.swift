@@ -2,13 +2,11 @@ import XCTest
 
 @testable import kmap
 
-/// Whether every glyph the interface draws is one a Windows console can show.
+/// Every glyph of the interface must exist in the fonts of a Windows console.
 ///
-/// Consolas and Cascadia stop at WGL4. A character outside it comes out as a hollow box,
-/// and the tick, the spinner and the Enter key all died that way in a Windows build
-/// before anyone noticed — so the check belongs here rather than in a screenshot.
+/// Consolas and Cascadia end at WGL4, and any other character is a hollow box.
 final class WindowsGlyphsTests: XCTestCase {
-    /// Characters a WGL4 font carries, beyond ASCII and Cyrillic.
+    /// The characters of WGL4 beyond ASCII and Cyrillic.
     private let safe = Set(
         "·×÷°±–—…‹›«»•¶§©®™µ¹²³¼½¾¿¡√∞≈≡≤≥−∙¬←↑→↓↔↕↨▀▄█▌▐░▒▓"
             + "─│┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣╦╩╬►◄"
@@ -32,7 +30,7 @@ final class WindowsGlyphsTests: XCTestCase {
         for file in try sources() {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
             for line in text.components(separatedBy: "\n") {
-                // Only what could reach the screen: the literals.
+                // Only the string literals.
                 for part in line.components(separatedBy: "\"").enumerated()
                 where part.offset % 2 == 1 {
                     for ch in part.element {
@@ -56,9 +54,8 @@ final class WindowsGlyphsTests: XCTestCase {
         )
     }
 
-    /// A substitute only helps where the text passes through `Surface`, which draws every
-    /// cell through `Glyph.drawable`. What the command line prints goes straight out, so
-    /// there the substitution has to be made where the character is written.
+    /// `Surface` draws every cell through `Glyph.drawable`. Printed text does not go through it, so
+    /// there the substitution must be in the code that prints.
     func testWhatIsPrintedRatherThanDrawnIsSubstitutedWhereItIsWritten() throws {
         var raw: [String] = []
         for file in try sources() where file.path.contains("/CLI/") {
@@ -80,20 +77,18 @@ final class WindowsGlyphsTests: XCTestCase {
         )
     }
 
-    /// A key name inside a sentence is spelled out rather than swapped for one character:
-    /// "press ← to build" is not what the line meant to say.
+    /// A key name in a sentence is a word, not another character.
     func testAKeyNameInASentenceIsSpelledOut() {
-        XCTAssertEqual(L10n.keyNames(in: "press ⏎ to build"), "press Enter to build")
+        XCTAssertEqual(KeyNames.spelled(in: "press ⏎ to build"), "press Enter to build")
         XCTAssertEqual(
-            L10n.keyNames(in: "press ⇥ to type it instead"),
+            KeyNames.spelled(in: "press ⇥ to type it instead"),
             "press Tab to type it instead"
         )
-        XCTAssertEqual(L10n.keyNames(in: "nothing to undo"), "nothing to undo")
+        XCTAssertEqual(KeyNames.spelled(in: "nothing to undo"), "nothing to undo")
     }
 
-    /// Every frame a Windows console turns through has to be its own: the ten braille
-    /// frames map onto four strokes, and drawing those ten sent the wheel back a step at
-    /// the end of each cycle.
+    /// On Windows every frame of the spinner must differ: the 10 braille frames map to 4 strokes,
+    /// and would repeat at the end of each cycle.
     func testTheWindowsSpinnerTurnsWithoutRepeatingAFrame() {
         let drawn = Glyph.windowsSpinner.map { Glyph.windowsSubstitutes[$0] ?? $0 }
         XCTAssertEqual(Set(drawn).count, drawn.count, "\(drawn) draws the same frame twice")

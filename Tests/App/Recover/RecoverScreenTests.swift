@@ -2,7 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Every test is `async`: Linux's test list cannot name a synchronous main-actor method.
+/// Every test is `async`, as the test list on Linux cannot name a synchronous main-actor method.
 @MainActor
 final class RecoverScreenTests: XCTestCase {
     /// A run that left 9 of 189 codes unsure.
@@ -84,7 +84,7 @@ final class RecoverScreenTests: XCTestCase {
             _ = screen.handle(.enter, ctx: ctx)
             return screen
         }
-        // Started from nothing, so all of it is the user's.
+        // The file is new, so all of it is the user's.
         let first = saved()
         XCTAssertTrue(first.saved)
         XCTAssertNil(first.asking)
@@ -106,8 +106,8 @@ final class RecoverScreenTests: XCTestCase {
 
     func testAStoppedDownloadOfMoreGroundKeepsTheResult() async throws {
         let ctx = AppContext()
-        Paths.ensure(Paths.locks)
-        let clear = try XCTUnwrap(HeldLock(trying: CacheClearing.inUseLock(elevation: false)))
+        Folders.ensure(Paths.locks)
+        let clear = try XCTUnwrap(HeldLock(trying: CacheUseLock.file(elevation: false)))
         let screen = screen()
         screen.report = thin
         screen.phase = .done
@@ -143,8 +143,8 @@ final class RecoverScreenTests: XCTestCase {
 
     func testStoppingWhileACacheClearRunsCancels() async throws {
         let ctx = AppContext()
-        Paths.ensure(Paths.locks)
-        let clear = try XCTUnwrap(HeldLock(trying: CacheClearing.inUseLock(elevation: false)))
+        Folders.ensure(Paths.locks)
+        let clear = try XCTUnwrap(HeldLock(trying: CacheUseLock.file(elevation: false)))
         XCTAssertEqual(clear.isHeld, true)
         let screen = RecoverScreen(img: URL(fileURLWithPath: "/tmp/x.img"), typ: URL(fileURLWithPath: "/tmp/r18.txt"))
         let box = BBox(minLon: 40, minLat: 40, maxLon: 41, maxLat: 41)

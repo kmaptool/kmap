@@ -6,7 +6,6 @@ struct SettingsValues {
     /// In GB; 0 derives it from the memory.
     static let heapChoices = [0, 2, 4, 6, 8, 12, 16, 20, 24, 32, 48, 64]
     static let nodeChoices = [800_000, 1_200_000, 1_600_000, 2_000_000, 2_400_000]
-    static let defaultNodeChoice = 2
     private static let connectionRange = 1...PartFiles.maxParts
 
     let screen: SettingsScreen
@@ -25,7 +24,7 @@ struct SettingsValues {
     func commit(_ field: SettingsField, _ ctx: AppContext) {
         let value = screen.draft.trimmingCharacters(in: .whitespaces)
         // Relative, it would be another folder for a kmap started elsewhere.
-        if field == .output || field == .work, !value.isEmpty, !Paths.isFullPath(value) {
+        if field == .output || field == .work, !value.isEmpty, !PathText.isFull(value) {
             screen.refuse(t("%@ is not a full path — start it at the root or with ~", value))
             return
         }
@@ -43,7 +42,7 @@ struct SettingsValues {
             screen.message = t("saved")
             // Otherwise the old ones are used until a restart.
             if field == .mkgmapJar || field == .javaBinary { ctx.refreshTools(force: true) }
-        case .failure(let error): screen.refuse(t("could not save the settings: %@", error.localizedDescription))
+        case .failure(let error): refuse(error)
         }
     }
 
@@ -64,15 +63,14 @@ struct SettingsValues {
                 ToolchainUpdates.allCases.firstIndex(of: settings.toolchainUpdates) ?? 0
             )
         case .heap:
-            let labels = Self.heapChoices.map {
+            let choices = choices(Self.heapChoices, with: settings.javaHeapGB)
+            let labels = choices.map {
                 $0 == 0 ? t("auto (%d GB)", settings.resolvedHeapGB) : "\($0) GB"
             }
-            return (labels, Self.heapChoices.firstIndex(of: settings.javaHeapGB) ?? 0)
+            return (labels, choices.firstIndex(of: settings.javaHeapGB) ?? 0)
         case .maxNodes:
-            return (
-                Self.nodeChoices.map { "\($0 / 1000)k" },
-                Self.nodeChoices.firstIndex(of: settings.maxNodesPerTile) ?? Self.defaultNodeChoice
-            )
+            let choices = choices(Self.nodeChoices, with: settings.maxNodesPerTile)
+            return (choices.map { "\($0 / 1000)k" }, choices.firstIndex(of: settings.maxNodesPerTile) ?? 0)
         case .keepWork:
             return ([t("off"), t("on")], settings.keepWorkFiles ? 1 : 0)
         default:
@@ -86,6 +84,10 @@ struct SettingsValues {
             if let language = Lang.allCases[safe: index] { use(language, ctx) }
             return
         }
+        // Of the lists on the screen: the file may have another value by now.
+        let shown = ctx.settings.settings
+        let heap = choices(Self.heapChoices, with: shown.javaHeapGB)[safe: index]
+        let nodes = choices(Self.nodeChoices, with: shown.maxNodesPerTile)[safe: index]
         let saved = ctx.settings.update { s in
             switch field {
             case .connections:
@@ -93,15 +95,14 @@ struct SettingsValues {
                 s.downloadConnections = max(range.lowerBound, min(range.upperBound, index + 1))
             case .toolchainUpdates:
                 s.toolchainUpdates = ToolchainUpdates.allCases[safe: index] ?? .monthly
-            case .heap: s.javaHeapGB = Self.heapChoices[safe: index] ?? 0
-            case .maxNodes:
-                s.maxNodesPerTile = Self.nodeChoices[safe: index] ?? Self.nodeChoices[Self.defaultNodeChoice]
+            case .heap: s.javaHeapGB = heap ?? s.javaHeapGB
+            case .maxNodes: s.maxNodesPerTile = nodes ?? s.maxNodesPerTile
             case .keepWork: s.keepWorkFiles = index == 1
             default: break
             }
         }
         if case .failure(let error) = saved {
-            screen.refuse(t("could not save the settings: %@", error.localizedDescription))
+            refuse(error)
         }
     }
 
@@ -114,7 +115,18 @@ struct SettingsValues {
     }
 
     private func use(_ language: Lang, _ ctx: AppContext) {
-        L10n.use(language, in: ctx.settings)
-        screen.message = t("saved")
+        switch L10n.use(language, in: ctx.settings) {
+        case .success: screen.message = t("saved")
+        case .failure(let error): refuse(error)
+        }
+    }
+
+    private func refuse(_ error: Error) {
+        screen.refuse(t("could not save the settings: %@", error.localizedDescription))
+    }
+
+    /// With the stored value, which may be of a hand edit or an older version.
+    private func choices(_ list: [Int], with stored: Int) -> [Int] {
+        list.contains(stored) ? list : (list + [stored]).sorted()
     }
 }

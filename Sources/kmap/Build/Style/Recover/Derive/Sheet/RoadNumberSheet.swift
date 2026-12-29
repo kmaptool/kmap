@@ -41,7 +41,7 @@ struct RoadNumberSheet {
             guard let own = line.number else { continue }
             let number = look(own) == .picture ? unseen(like: line, among: roads) ?? own : own
             guard sheet.numbers(of: line) != [number], let entry = sheet.made(for: line) else { continue }
-            let squares = DefaultRuleLine.narrowed(line.replacement(to: number), by: [RuleCondition.squaresOnly])
+            let squares = RuleNarrowing.narrowed(line.replacement(to: number), by: [RuleCondition.squaresOnly])
             sheet.narrow(from: entry, by: [RuleCondition.squaresAside])
             sheet.insert(sheet.drawsAreas(of: line) ? SheetRuleText.goingOn(squares) : squares, at: entry)
         }

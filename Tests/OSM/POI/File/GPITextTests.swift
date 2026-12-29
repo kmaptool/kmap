@@ -4,7 +4,7 @@ import XCTest
 
 final class GPITextTests: XCTestCase {
     private func text(_ text: String, _ codePage: Int) -> String {
-        CodePage.decodeLenient(GPIText(codePage: codePage).bytes(of: text), codePage: codePage)
+        CodePageDecoder.decodeLenient(GPIText(codePage: codePage).bytes(of: text), codePage: codePage)
     }
 
     func testALetterTheCodePageDoesNotHaveIsAQuestionMark() {
@@ -27,14 +27,14 @@ final class GPITextTests: XCTestCase {
         XCTAssertEqual(text("3 \u{d7} 2\u{bd} \u{2033}", 1251), "3 x 21/2 ''")
     }
 
-    /// Without its stroke a sign would mean the opposite.
+    /// Without its stroke a sign has the opposite meaning.
     func testASignIsNotWrittenWithoutItsMarks() {
         XCTAssertEqual(text("a \u{2260} b", 1251), "a ? b")
         XCTAssertEqual(text("a \u{2270} b", 1252), "a ? b")
         XCTAssertEqual(text("\u{a9}\u{fe0f}", 1251), "\u{a9}", "a mark of its look alone")
     }
 
-    /// Legible, and yet no text to choose.
+    /// Legible, but never chosen as the text.
     func testCyrillicInALatinTextIsInLatinLetters() {
         let mixed = "Full name: \u{41A}\u{430}\u{436}\u{438}\u{439}"
         XCTAssertEqual(text(mixed, 1252).prefix(13), "Full name: Ka")

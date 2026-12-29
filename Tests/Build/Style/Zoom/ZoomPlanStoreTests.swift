@@ -5,47 +5,47 @@ import XCTest
 final class ZoomPlanStoreTests: XCTestCase {
     private func store() -> SettingsStore {
         let store = SettingsStore()
-        for plan in store.zoomPlans where !plan.isBuiltin { store.deleteZoomPlan(plan.id) }
+        for plan in ZoomPlanStore(store).all where !plan.isBuiltin { ZoomPlanStore(store).delete(plan.id) }
         return store
     }
 
     func testTheShippedPlansComeFirstAndCannotBeChanged() {
         let settings = store()
-        XCTAssertEqual(settings.zoomPlans.prefix(2).map(\.id), ZoomPlan.builtins.map(\.id))
+        XCTAssertEqual(ZoomPlanStore(settings).all.prefix(2).map(\.id), ZoomPlan.builtins.map(\.id))
         var edited = ZoomPlan.asMeasured
         edited.windows["trails"] = ZoomWindow(finest: 0, coarsest: 1)
-        settings.saveZoomPlan(edited)
-        XCTAssertEqual(settings.zoomPlan(ZoomPlan.asMeasured.id)?.windows, [:])
-        XCTAssertFalse(settings.deleteZoomPlan(ZoomPlan.asMeasured.id))
+        ZoomPlanStore(settings).save(edited)
+        XCTAssertEqual(ZoomPlanStore(settings).plan(ZoomPlan.asMeasured.id)?.windows, [:])
+        XCTAssertFalse(ZoomPlanStore(settings).delete(ZoomPlan.asMeasured.id))
     }
 
     func testACopyIsHowAPlanIsMadeAndSavingUpdatesIt() {
         let settings = store()
-        var copy = settings.copyZoomPlan(.asMeasured, named: "Hiking")
+        var copy = ZoomPlanStore(settings).copy(.asMeasured, named: "Hiking")
         XCTAssertFalse(copy.isBuiltin)
         XCTAssertNotEqual(copy.id, ZoomPlan.asMeasured.id)
 
         copy.windows["trails"] = ZoomWindow(finest: 0, coarsest: 2)
-        settings.saveZoomPlan(copy)
-        XCTAssertEqual(settings.zoomPlan(copy.id)?.windows["trails"]?.count, 3)
-        XCTAssertEqual(settings.zoomPlans.filter { $0.id == copy.id }.count, 1, "updated, not added again")
+        ZoomPlanStore(settings).save(copy)
+        XCTAssertEqual(ZoomPlanStore(settings).plan(copy.id)?.windows["trails"]?.count, 3)
+        XCTAssertEqual(ZoomPlanStore(settings).all.filter { $0.id == copy.id }.count, 1, "updated, not added again")
 
         let fresh = ZoomPlan(id: "made-elsewhere", name: "Imported", levelsID: LevelsProfile.smooth.id)
-        settings.saveZoomPlan(fresh)
-        XCTAssertNotNil(settings.zoomPlan("made-elsewhere"))
-        XCTAssertTrue(settings.deleteZoomPlan(copy.id))
-        XCTAssertNil(settings.zoomPlan(copy.id))
+        ZoomPlanStore(settings).save(fresh)
+        XCTAssertNotNil(ZoomPlanStore(settings).plan("made-elsewhere"))
+        XCTAssertTrue(ZoomPlanStore(settings).delete(copy.id))
+        XCTAssertNil(ZoomPlanStore(settings).plan(copy.id))
     }
 
     func testANameIsNeverHeldTwice() {
         let settings = store()
-        let first = settings.copyZoomPlan(.asMeasured, named: "Hiking")
-        let second = settings.copyZoomPlan(.asMeasured, named: "hiking")
+        let first = ZoomPlanStore(settings).copy(.asMeasured, named: "Hiking")
+        let second = ZoomPlanStore(settings).copy(.asMeasured, named: "hiking")
         XCTAssertEqual(first.name, "Hiking")
         XCTAssertEqual(second.name, "hiking 2")
-        XCTAssertEqual(settings.uniqueZoomPlanName("  "), "Zoom plan")
+        XCTAssertEqual(ZoomPlanStore(settings).uniqueName("  "), "Zoom plan")
         XCTAssertEqual(
-            settings.uniqueZoomPlanName("Hiking", ignoring: first.id),
+            ZoomPlanStore(settings).uniqueName("Hiking", ignoring: first.id),
             "Hiking",
             "a plan may keep its own name"
         )
@@ -53,26 +53,26 @@ final class ZoomPlanStoreTests: XCTestCase {
 
     func testRenamingKeepsNamesUniqueAndIgnoresABlank() {
         let settings = store()
-        let first = settings.copyZoomPlan(.asMeasured, named: "Hiking")
-        let second = settings.copyZoomPlan(.asMeasured, named: "Cycling")
-        settings.renameZoomPlan(second.id, to: "  Hiking ")
-        XCTAssertEqual(settings.zoomPlan(second.id)?.name, "Hiking 2")
-        settings.renameZoomPlan(second.id, to: "   ")
-        XCTAssertEqual(settings.zoomPlan(second.id)?.name, "Hiking 2", "a blank name is not a name")
-        settings.renameZoomPlan("no-such-plan", to: "Ghost")
-        XCTAssertEqual(settings.zoomPlan(first.id)?.name, "Hiking")
+        let first = ZoomPlanStore(settings).copy(.asMeasured, named: "Hiking")
+        let second = ZoomPlanStore(settings).copy(.asMeasured, named: "Cycling")
+        ZoomPlanStore(settings).rename(second.id, to: "  Hiking ")
+        XCTAssertEqual(ZoomPlanStore(settings).plan(second.id)?.name, "Hiking 2")
+        ZoomPlanStore(settings).rename(second.id, to: "   ")
+        XCTAssertEqual(ZoomPlanStore(settings).plan(second.id)?.name, "Hiking 2", "a blank name is not a name")
+        ZoomPlanStore(settings).rename("no-such-plan", to: "Ghost")
+        XCTAssertEqual(ZoomPlanStore(settings).plan(first.id)?.name, "Hiking")
     }
 
     func testAPlanForAnotherLadderFallsBackToWhatShips() {
         let settings = store()
-        let smooth = settings.copyZoomPlan(.asMeasured, named: "Smooth one")
-        XCTAssertEqual(settings.zoomPlan(smooth.id, forLevels: LevelsProfile.smooth.id).id, smooth.id)
+        let smooth = ZoomPlanStore(settings).copy(.asMeasured, named: "Smooth one")
+        XCTAssertEqual(ZoomPlanStore(settings).plan(smooth.id, forLevels: LevelsProfile.smooth.id).id, smooth.id)
         XCTAssertEqual(
-            settings.zoomPlan(smooth.id, forLevels: LevelsProfile.standard.id).id,
+            ZoomPlanStore(settings).plan(smooth.id, forLevels: LevelsProfile.standard.id).id,
             ZoomPlan.standard.id
         )
         XCTAssertEqual(
-            settings.zoomPlan("deleted-since", forLevels: LevelsProfile.smooth.id).id,
+            ZoomPlanStore(settings).plan("deleted-since", forLevels: LevelsProfile.smooth.id).id,
             ZoomPlan.asMeasured.id
         )
         XCTAssertEqual(ZoomPlan.builtin(forLevels: "no-such-ladder").id, ZoomPlan.asMeasured.id)
@@ -86,5 +86,17 @@ final class ZoomPlanStoreTests: XCTestCase {
         XCTAssertEqual(plan.levelsID, LevelsProfile.smooth.id)
         XCTAssertFalse(plan.movesAnything, "a shift cannot become a window without the style")
         XCTAssertFalse(plan.id.isEmpty)
+    }
+
+    func testANameIsUniqueInTheFileAndNotOnlyInTheCopy() {
+        let first = store(), second = SettingsStore()
+        let made = [first, second].map { ZoomPlanStore($0).copy(.asMeasured, named: "Race").name }
+        XCTAssertEqual(made, ["Race", "Race 2"])
+        let third = SettingsStore()
+        let other = ZoomPlanStore(third).copy(.asMeasured, named: "Ride").id
+        let id = ZoomPlanStore(first).copy(.asMeasured, named: "Walk").id
+        ZoomPlanStore(third).rename(other, to: "Walk")
+        XCTAssertEqual(ZoomPlanStore(SettingsStore()).plan(id)?.name, "Walk")
+        XCTAssertEqual(ZoomPlanStore(SettingsStore()).plan(other)?.name, "Walk 2")
     }
 }

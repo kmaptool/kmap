@@ -30,7 +30,7 @@ extension StyleListScreen {
         case "m":
             guard let style = visible[safe: list.selected] else { return .none }
             ctx.settings.update { $0.defaultStyleID = style.id }
-            notice.say(t("%@ is now the default", style.name))
+            if !notice.sayUnsaved(ctx.settings) { notice.say(t("%@ is now the default", style.name)) }
         default: break
         }
         return .none
@@ -39,7 +39,7 @@ extension StyleListScreen {
     func restore(_ style: MapStyle, _ ctx: AppContext) {
         guard let url = libraryFile(of: style) else { return }
         do {
-            try TypLibrary.restore(url)
+            try TypEntry.restore(url)
             reload(ctx, select: url)
             notice.say(t("%@ is back as it was imported", style.name))
         } catch {
@@ -57,7 +57,7 @@ extension StyleListScreen {
             guard let style = filtered[safe: list.selected], let url = libraryFile(of: style) else { return .none }
             let wasDefault = StyleCatalog.isID(ctx.settings.settings.defaultStyleID, of: style)
             do {
-                let moved = try TypLibrary.rename(url, to: wanted)
+                let moved = try TypEntry.rename(url, to: wanted)
                 reload(ctx, select: moved)
                 // The id follows the name, so the default and the profiles follow the id.
                 if let now = styles.first(where: { $0.typURL?.sameFile(as: moved) == true }), now.id != style.id {
@@ -68,6 +68,7 @@ extension StyleListScreen {
                             settings.profiles[at].choices.styleID = now.id
                         }
                     }
+                    if notice.sayUnsaved(ctx.settings) { return .none }
                 }
                 notice.say(t("renamed to %@", moved.deletingPathExtension().lastPathComponent))
             } catch {
@@ -105,7 +106,7 @@ extension StyleListScreen {
             if let shipped = ShippedPalette.with(id: style.id) {
                 copy = try TypLibrary.adopt(source: try shipped.typText(), named: style.name)
             } else if let url = libraryFile(of: style) {
-                copy = try TypLibrary.duplicate(url)
+                copy = try TypEntry.duplicate(url)
             } else {
                 notice.say(t("only a style in your library can be copied"), error: true)
                 return
@@ -122,7 +123,7 @@ extension StyleListScreen {
             notice.say(t("only a style in your library can be restored"), error: true)
             return
         }
-        guard TypLibrary.original(of: url) != nil else {
+        guard TypKeptFiles.original(of: url) != nil else {
             notice.say(t("this style has no original kept — nothing was imported to go back to"), error: true)
             return
         }
@@ -153,7 +154,7 @@ extension StyleListScreen {
         let wasDefault = StyleCatalog.isID(settings.defaultStyleID, of: style)
         let users = settings.profiles.filter { StyleCatalog.isID($0.choices.styleID, of: style) }.count
         do {
-            try TypLibrary.delete(url)
+            try TypEntry.delete(url)
             reload(ctx)
             guard wasDefault || users > 0 else {
                 notice.say(t("deleted %@", style.name))
@@ -174,6 +175,7 @@ extension StyleListScreen {
                     settings.profiles[at].choices.styleID = replacement.id
                 }
             }
+            if notice.sayUnsaved(ctx.settings) { return }
             if wasDefault {
                 notice.say(t("deleted %@ — it was the default, which is now %@", style.name, replacement.name))
             } else {

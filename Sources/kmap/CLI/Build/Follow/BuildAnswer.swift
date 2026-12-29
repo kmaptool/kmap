@@ -27,7 +27,7 @@ struct BuildAnswer {
         for output in snapshot.outputs {
             CLILog.line("\(output.name)  \(Fmt.bytes(output.size))")
         }
-        CLILog.line(Paths.display(destination))
+        CLILog.line(PathText.display(destination))
         // The last progress event has the final share.
         CLIOutput.progress(stage: nil, fraction: nil, overall: snapshot.overall)
         CLIOutput.result([

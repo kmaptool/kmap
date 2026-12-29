@@ -10,7 +10,7 @@ struct HideableRegeneration: Sendable {
             if let points {
                 let made = try HideableGenerator.catalogue(fromPoints: String(contentsOf: points, encoding: .utf8))
                 guard made.features > 0 else {
-                    return CLIOutput.failure("no hideable features in \(Paths.display(points))")
+                    return CLIOutput.failure("no hideable features in \(PathText.display(points))")
                 }
                 try report(made)
                 return 0

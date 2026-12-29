@@ -6,8 +6,8 @@ final class AbandonedOutputsTests: XCTestCase {
     private let old = Date().addingTimeInterval(-2 * 3600)
 
     private func copy(of name: String, in folder: URL, changed: Date) throws -> URL {
-        Paths.ensure(folder)
-        let copy = FileTools.copy(of: folder.appendingPathComponent(name))
+        Folders.ensure(folder)
+        let copy = SideNames.copy(of: folder.appendingPathComponent(name))
         try FileTools.write("x", to: copy)
         try FileDates.setModified(copy, to: changed)
         return copy
@@ -28,7 +28,7 @@ final class AbandonedOutputsTests: XCTestCase {
     func testAFreshCopyAndWhatIsNotOfABuildStay() throws {
         let maps = try scratchFolder(), build = maps.appendingPathComponent("2026-10-05_crimea_plain")
         let empty = maps.appendingPathComponent("2026-10-06_crimea_plain")
-        Paths.ensure(empty)
+        Folders.ensure(empty)
         let kept = [
             try copy(of: "a.img", in: build, changed: Date()),
             try copy(of: "a.img", in: maps.appendingPathComponent("photos"), changed: old), empty
@@ -38,7 +38,7 @@ final class AbandonedOutputsTests: XCTestCase {
     }
 
     #if !os(Windows)
-    /// What is behind it is not of a build.
+    /// The target of the link is not of a build.
     func testALinkNamedAsABuildIsNotEntered() throws {
         let maps = try scratchFolder(), other = try scratchFolder()
         let copy = try copy(of: "a.img", in: other, changed: old)
@@ -52,9 +52,9 @@ final class AbandonedOutputsTests: XCTestCase {
     /// The date of the folder is that of its first file.
     func testABaseCampFolderIsAsNewAsItsNewestFile() throws {
         let maps = try scratchFolder(), build = maps.appendingPathComponent("2026-10-05_crimea_plain")
-        let copy = FileTools.copy(of: build.appendingPathComponent("a.gmap")),
+        let copy = SideNames.copy(of: build.appendingPathComponent("a.gmap")),
             inner = copy.appendingPathComponent("x.img")
-        Paths.ensure(copy)
+        Folders.ensure(copy)
         try FileTools.write("x", to: inner)
         try FileDates.setModified(copy, to: old)
         AbandonedOutputs(folder: maps).sweep()

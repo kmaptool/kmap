@@ -2,12 +2,9 @@ import XCTest
 
 @testable import kmap
 
-/// A path spelled the way the machine's own programs read it.
-///
-/// The accessor differs from `URL.path` on exactly one platform: on the Unixes it must
-/// be `.path` byte for byte, and on Windows the same path with native separators.
+/// `URL.path` byte for byte, but with native separators on Windows.
 final class NativePathTests: XCTestCase {
-    /// `/home/user/x` on the Unixes, `\home\k\x` on Windows: the same path, spelled twice.
+    /// `/home/user/x`, on Windows `\home\user\x`.
     private func native(_ posix: String) -> String {
         #if os(Windows)
         return posix.replacingOccurrences(of: "/", with: #"\"#)
@@ -63,7 +60,7 @@ final class NativePathTests: XCTestCase {
     }
 
     func testWindowsGetsBackslashesWhereTheUrlWouldHaveGivenSlashes() {
-        // `URL.path` gives the POSIX-shaped path inside the URL — `/E:/Garmin/x.img` —
+        // `URL.path` gives the POSIX-shaped path inside the URL - `/E:/Garmin/x.img` -
         // which no Windows program can open.
         let url = URL(fileURLWithPath: #"E:\Garmin\x.img"#)
         XCTAssertEqual(url.nativePath, #"E:\Garmin\x.img"#)

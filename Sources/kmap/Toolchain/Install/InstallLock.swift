@@ -2,7 +2,7 @@ import Foundation
 
 /// 2 kmaps would share the download and the folder.
 enum InstallLock: String {
-    /// And its patch.
+    /// With its patch.
     case mkgmap = "mkgmap-install.lock"
     case java = "java-install.lock"
 
@@ -16,7 +16,7 @@ enum InstallLock: String {
     }
 
     func hold() throws -> HeldLock {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         guard let held = HeldLock(trying: file) else { throw InstallError(refusal) }
         return held
     }

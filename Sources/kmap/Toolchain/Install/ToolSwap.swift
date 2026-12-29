@@ -16,13 +16,13 @@ enum ToolSwap {
     /// Runs `body` with no build running or starting. Fails at once while one runs.
     /// - Parameter waiting: for the replacement of another install.
     static func whileUnused<T>(waiting: Bool = true, _ body: () throws -> T) throws -> T {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         var held = HeldLock(trying: inUseLock)
         if held == nil, !waiting, HeldLock(trying: swapsLock) == nil {
             throw InstallError(t("another install is putting its tools in place — try again in a moment"))
         }
-        // A replacement holds both locks, a build only that of the tools. The 2nd look is for a
-        // replacement that has not taken the other yet.
+        // A replacement holds both locks, a build only that of the tools. The 2nd check is for a
+        // replacement that does not have the other lock yet.
         let deadline = Date().addingTimeInterval(waiting ? longestWait : 0)
         var looks = 0
         while held == nil, Date() < deadline, looks < 2 || HeldLock(trying: swapsLock) == nil {
@@ -37,31 +37,31 @@ enum ToolSwap {
     }
 
     static func alone<T>(_ body: () throws -> T) rethrows -> T {
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         return try FileLock.holding(swapsLock, body)
     }
 
     /// All or none.
-    /// - Parameter tool: what a build may be running.
+    /// - Parameter tool: a tool that a build may be running.
     static func replace(_ pairs: [(destination: URL, fresh: URL)], sparing tool: URL?) throws {
-        let replace = { try alone { try FileTools.replace(pairs) } }
+        let replace = { try alone { try FileReplacement.replace(pairs) } }
         if let tool, FileTools.exists(tool) { try whileUnused(replace) } else { try replace() }
     }
 
-    /// Puts back a tool set aside by an install cut short, see `FileTools.replace`.
+    /// Restores a tool set aside by an interrupted install, see `FileReplacement.replace`.
     static func settleInterrupted(in tools: URL = Paths.tools) {
         let mkgmap = tools.appendingPathComponent(MkgmapRelease.folder.lastPathComponent)
         // Both jars run with the same libraries.
         let jars = [MkgmapRelease.jarName, MkgmapPatch.jarName].map { mkgmap.appendingPathComponent($0) }
         alone {
             for tool in [tools.appendingPathComponent(OwnJava.home.lastPathComponent), mkgmap] {
-                FileTools.settleSetAside(of: [tool])
+                FileReplacement.settle([tool])
             }
-            FileTools.settleSetAside(of: jars + [MkgmapJar.libraries(beside: jars[0])])
-            FileTools.removeCopies(in: mkgmap)
+            FileReplacement.settle(jars + [MkgmapJar.libraries(beside: jars[0])])
+            FileReplacement.removeCopies(in: mkgmap)
             for pack in DataPack.all {
                 let file = tools.appendingPathComponent(pack.file.lastPathComponent)
-                FileTools.settleSetAside(of: [FileTools.resolvingLinks(file)])
+                FileReplacement.settle([FileTools.resolvingLinks(file)])
             }
         }
     }

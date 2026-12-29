@@ -1,14 +1,14 @@
 import Foundation
 
-/// What installs cut short left in the tools folder. Each kind is taken only under its install
-/// lock, which an install under way holds, and only for a rename: deleting a JDK takes a while.
+/// Removes what interrupted installs left in the tools folder. Each kind is taken under its install
+/// lock, held only for a rename, as deleting a JDK takes a while.
 enum StagingSweep {
     static let java = "jdk-unpack-"
     static let mkgmap = "unpack-"
     static let patch = "mkgmap-patch-"
 
     private static let javaArchive = "jdk-download-", mkgmapArchive = "mkgmap-download-"
-    /// Renamed so, it belongs to no install.
+    /// Such a name belongs to no install.
     private static let discarded = "discarded-"
     private static let idLength = 8
 
@@ -20,13 +20,13 @@ enum StagingSweep {
         }
     }
 
-    /// A name that no other folder has.
+    /// A unique name.
     static func folder(_ kind: String, in tools: URL = Paths.tools) -> URL {
         tools.appendingPathComponent(kind + UUID().uuidString.prefix(idLength), isDirectory: true)
     }
 
-    /// Where an install downloads its archive, by the name of that, so that the next one goes on
-    /// with it. A person may have one of the plain name.
+    /// The download of an install, by the name of its archive, so that the next install resumes it.
+    /// A user may have a file of the plain name.
     static func archive(_ name: String, for lock: InstallLock) -> URL {
         Paths.tools.appendingPathComponent(prefix(of: lock) + name)
     }
@@ -41,10 +41,11 @@ enum StagingSweep {
             !PartFiles.isDownloadTail("." + $0.pathExtension) && isLeft($0.lastPathComponent, by: lock)
         }
         guard !owned.isEmpty else { return }
-        Paths.ensure(locks)
+        Folders.ensure(locks)
         guard let taken = HeldLock(trying: locks.appendingPathComponent(lock.rawValue)), taken.isHeld else { return }
         withExtendedLifetime(taken) {
-            // Not waited for: the lock refuses installs meanwhile. A refused one goes next time.
+            // Without waiting, as the lock refuses installs meanwhile. A refused one is removed
+            // next time.
             for entry in owned {
                 try? FileTools.rename(
                     entry,
@@ -56,7 +57,7 @@ enum StagingSweep {
     }
 
     private static func entries(of tools: URL) -> [URL] {
-        (try? FileTools.entries(of: tools)) ?? []
+        (try? FolderListing.entries(of: tools)) ?? []
     }
 
     private static func isLeft(_ name: String, by lock: InstallLock) -> Bool {

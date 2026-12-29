@@ -1,7 +1,6 @@
 import Foundation
 
-/// What a fetch leaves in the folder of a source while it runs: an archive and the folder it is
-/// unpacked into, each marked with 8 hexadecimal digits.
+/// An archive and the folder it is unpacked into, each marked with 8 hexadecimal digits.
 enum ViewfinderStaging {
     private static let archive = "download-", unpacked = "unpack-", zip = ".zip"
     private static let markLength = 8
@@ -33,7 +32,7 @@ enum ViewfinderStaging {
     static func isOwn(_ entry: URL, in directory: URL) -> Bool {
         let name = entry.lastPathComponent
         guard isOwnName(name) else { return false }
-        return isUnpackFolder(name) ? FileTools.isPlainFolder(entry, in: directory) : FileTools.isRegularFile(entry)
+        return isUnpackFolder(name) ? Folders.isPlain(entry, in: directory) : FileTools.isRegularFile(entry)
     }
 
     static func isOwnName(_ name: String) -> Bool {

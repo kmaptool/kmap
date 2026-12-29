@@ -146,13 +146,13 @@ final class PBFReaderTests: PBFTestCase {
     func testTheWorkersBetweenThemSeeEveryNodeOnce() throws {
         // The order is not fixed.
         let parts = try PBFReader(url: try manyBlocks()).readConcurrently(make: { CollectedElements() })
-        XCTAssertEqual(parts.count, Machine.readers)
+        XCTAssertEqual(parts.count, Workers.forReading)
         XCTAssertEqual(parts.flatMap(\.nodes).map(\.id).sorted(), Array(1...80_000))
     }
 
     func testAnApplyThatThrowsLeavesNothingRunning() throws {
-        // The other threads are to end before the file is unmapped, which only the address
-        // sanitizer can tell.
+        // The other threads must end before the file is unmapped. An error shows only under the
+        // address sanitizer.
         let url = try manyBlocks()
         var applied = 0
         XCTAssertThrowsError(
@@ -207,7 +207,7 @@ final class PBFReaderTests: PBFTestCase {
         ]
     }
 
-    /// The first pass notes the parts of the blobs, and the next ones leave some out.
+    /// The first pass notes the parts of the blobs, and the next ones skip some.
     func testEveryPassOverAKnownFileFindsItsElements() throws {
         let file = try shortBlocks("known.osm.pbf")
         for _ in 0..<2 {
@@ -241,7 +241,7 @@ final class PBFReaderTests: PBFTestCase {
     func testAStopInTheMiddleEndsEveryPassAndNothingIsKept() throws {
         let file = try shortBlocks("stopped.osm.pbf")
         func stops(_ read: (PBFReader) throws -> Void) {
-            let asked = Locked(0)
+            let asked = Counter()
             var reader = PBFReader(url: file.url)
             reader.shouldStop = { asked.takeNext() >= 1 }
             XCTAssertThrowsError(try read(reader)) { XCTAssertTrue($0 is CancellationError) }
@@ -259,7 +259,7 @@ final class PBFReaderTests: PBFTestCase {
     func testACancelledTaskStopsTheReadOnItsOwn() async throws {
         let url = try threeBlobs()
         let task = Task<Int, Error> {
-            // Held, so that the read starts in a cancelled task.
+            // Waits, so that the read starts in a cancelled task.
             while !Task.isCancelled { await Task.yield() }
             var collected = CollectedElements()
             try PBFReader(url: url).read(into: &collected)

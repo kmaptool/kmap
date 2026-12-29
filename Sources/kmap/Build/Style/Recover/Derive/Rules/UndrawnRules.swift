@@ -53,8 +53,10 @@ struct UndrawnRules {
     /// nowhere: a kind with too few objects is judged with the others of the sort.
     func leftOut(of line: DefaultRuleLine, _ kind: ElementKind) -> [String] {
         guard !line.isRoad, let own = rules.of(line, kind.onMap) else { return [] }
-        if let (pairs, _) = line.leadingGroup() { return pairs.filter { own[$0]?.isLeftOut(kind.onMap) == true } }
-        guard let head = line.wildcardHead() else { return [] }
+        if let (pairs, _) = RuleNarrowing.leadingGroup(of: line.text) {
+            return pairs.filter { own[$0]?.isLeftOut(kind.onMap) == true }
+        }
+        guard let head = RuleNarrowing.wildcardHead(of: line.text) else { return [] }
         let kinds = own.filter { $0.key.hasPrefix(head.dropLast()) }
         let rare = kinds.filter { !$0.value.isTelling }
         let areRareNowhere = rare.values.reduce(GroundCount(), +).isMostlyNowhere
@@ -64,7 +66,9 @@ struct UndrawnRules {
 
     /// How many objects of each kind of a family rule are drawn close up.
     func drawnKinds(of line: DefaultRuleLine, _ kind: ElementKind) -> [String: Int] {
-        guard let head = line.wildcardHead(), let own = rules.of(line, kind.onMap) else { return [:] }
+        guard let head = RuleNarrowing.wildcardHead(of: line.text), let own = rules.of(line, kind.onMap) else {
+            return [:]
+        }
         return own.filter { $0.key.hasPrefix(head.dropLast()) }.mapValues(\.drawnCount)
     }
 

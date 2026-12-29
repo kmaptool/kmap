@@ -48,7 +48,7 @@ struct SplitCommand: CLICommand {
             areas: areas
         )
         do { try options.validate() } catch { return CLIOutput.refuse(ErrorWords.of(error)) }
-        Paths.ensure(options.outputDirectory)
+        Folders.ensure(options.outputDirectory)
         return Interrupts.stopping { shouldStop in
             do {
                 let started = Date()

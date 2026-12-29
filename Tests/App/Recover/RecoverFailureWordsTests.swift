@@ -26,7 +26,10 @@ final class RecoverFailureWordsTests: XCTestCase {
             t("no map objects within the downloaded regions: the map file may be damaged")
         )
         let map = URL(fileURLWithPath: "/nowhere/map.img")
-        XCTAssertEqual(RecoverFailureWords.of(RecoveryTrouble.noSuchMap(map)), t("no such map: %@", Paths.display(map)))
+        XCTAssertEqual(
+            RecoverFailureWords.of(RecoveryTrouble.noSuchMap(map)),
+            t("no such map: %@", PathText.display(map))
+        )
     }
 
     func testATroubleNamingAFlagSpeaksForItself() {

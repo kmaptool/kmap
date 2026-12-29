@@ -20,17 +20,4 @@ enum BuildRegions {
         }
         return regions
     }
-
-    /// Region id to country id: the ancestor under a continent.
-    static func countries(of regions: [Region], in index: RegionIndex) -> [String: String] {
-        var out: [String: String] = [:]
-        for region in regions {
-            var current = region
-            while let parentID = current.parentID, let parent = index.region(parentID), parent.parentID != nil {
-                current = parent
-            }
-            out[region.id] = current.id
-        }
-        return out
-    }
 }

@@ -7,7 +7,7 @@ import FoundationNetworking
 
 @testable import kmap
 
-/// The downloader against a server of this machine that misbehaves as real ones do.
+/// The downloader against a local server with the faults of real ones.
 final class DownloaderServerTests: XCTestCase {
     private var directory: URL!
 
@@ -20,7 +20,6 @@ final class DownloaderServerTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    /// Different for each version of the file on the server.
     private static func body(_ count: Int, version: Int = 0) -> Data {
         Data((0..<count).map { UInt8(($0 * 7 + version * 13) & 0xFF) })
     }
@@ -45,7 +44,7 @@ final class DownloaderServerTests: XCTestCase {
         return try Data(contentsOf: destination)
     }
 
-    /// A proxy that gives at most 64 KB of a range: each answer is clean and short.
+    /// A proxy that gives at most 64 KB of a range: each answer is short and without an error.
     func testAServerCappingRangesStillDeliversTheWholeFile() async throws {
         let size = 1_000_000
         let file = Self.body(size)
@@ -72,8 +71,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(got, file)
     }
 
-    /// Replaced after the first half came: the download starts over, and the 2 copies are not
-    /// joined.
+    /// Replaced after the first half: the download starts over, and the 2 copies are not joined.
     func testAFileReplacedMidwayIsFetchedAgainNotSpliced() async throws {
         let size = 400_000
         let gets = Locked(0)
@@ -131,7 +129,7 @@ final class DownloaderServerTests: XCTestCase {
         let gets = Counter(), short = Self.body(20_000, version: 1)
         let server = try LoopbackServer { request in
             guard gets.value > 0 else {
-                var reply = LoopbackServer.Reply.serving(Self.body(100_000), to: request)
+                var reply = LoopbackReply.serving(Self.body(100_000), to: request)
                 if request.method == "GET" {
                     reply.cut = 50_000
                     gets.increment()
@@ -156,7 +154,7 @@ final class DownloaderServerTests: XCTestCase {
         for status in [200, 202, 203] {
             let gets = Counter(), whole = Counter()
             let server = try LoopbackServer { request in
-                var reply = LoopbackServer.Reply.serving(file, to: request)
+                var reply = LoopbackReply.serving(file, to: request)
                 guard request.method == "GET" else { return reply }
                 if request.header("Range") == nil { whole.increment() }
                 gets.increment()
@@ -171,7 +169,7 @@ final class DownloaderServerTests: XCTestCase {
         }
     }
 
-    /// As the signed addresses of a store do.
+    /// As the signed addresses of a store.
     func testAnAddressThatExpiresIsAskedForAnew() async throws {
         let file = Self.body(50_000), signed = Counter()
         let server = try LoopbackServer { request in
@@ -182,7 +180,7 @@ final class DownloaderServerTests: XCTestCase {
             guard request.path == "/\(signed.value)" else {
                 return .init(status: 403, headers: [("Content-Length", "0")])
             }
-            var reply = LoopbackServer.Reply.serving(file, to: request)
+            var reply = LoopbackReply.serving(file, to: request)
             if request.method == "GET", signed.value == 0 {
                 reply.cut = 20_000
                 signed.increment()
@@ -194,7 +192,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(got, file)
     }
 
-    /// The name of the newest file leads to the next one by then.
+    /// By then the name of the newest file leads to the next one.
     func testARetryStaysWithTheCopyThatWasBegun() async throws {
         let old = Self.body(50_000), isMoved = Locked(false), others = Counter()
         let server = try LoopbackServer { request in
@@ -206,7 +204,7 @@ final class DownloaderServerTests: XCTestCase {
                 others.increment()
                 return .serving(Self.body(50_000, version: 1), to: request, modified: "Wed, 07 Oct 2026 20:00:00 GMT")
             }
-            var reply = LoopbackServer.Reply.serving(old, to: request)
+            var reply = LoopbackReply.serving(old, to: request)
             if request.method == "GET", !isMoved.withLock({ $0 }) {
                 reply.cut = 20_000
                 isMoved.withLock { $0 = true }
@@ -272,7 +270,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(got, file)
     }
 
-    /// The bytes would be put in the wrong place.
+    /// The bytes would be written at the wrong place.
     func testBytesOfAnotherRangeAreNotTaken() async throws {
         let file = Self.body(50_000), gets = Counter()
         let server = try LoopbackServer { request in
@@ -295,7 +293,7 @@ final class DownloaderServerTests: XCTestCase {
         let isReplaced = Locked(false), whole = Counter(), later = Self.body(60_000, version: 1)
         let server = try LoopbackServer { request in
             let file = isReplaced.withLock { $0 } ? later : Self.body(50_000)
-            var reply = LoopbackServer.Reply.serving(file, to: request)
+            var reply = LoopbackReply.serving(file, to: request)
             reply.headers.removeAll { $0.0 == "Last-Modified" }
             if request.method == "HEAD" {
                 isReplaced.withLock { $0 = true }
@@ -334,7 +332,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(got, file)
     }
 
-    /// Gone on with, the range would be of 2 copies.
+    /// Otherwise the range would be of 2 copies.
     func testBytesOfTheCopyBeforeAreNotKept() async throws {
         let server = try LoopbackServer { .serving(Self.body(300), to: $0) }
         addTeardownBlock { server.stop() }
@@ -348,7 +346,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertFalse(FileTools.exists(part) || FileTools.exists(file))
     }
 
-    /// The whole of another copy comes then, and not a range of it.
+    /// Then another copy comes whole, and not as a range.
     func testARangeIsAskedOfTheCopyThatWasSized() async throws {
         let asked = Locked<String?>(nil)
         let server = try LoopbackServer { request in
@@ -357,12 +355,12 @@ final class DownloaderServerTests: XCTestCase {
         }
         addTeardownBlock { server.stop() }
         var part = RangeSessionPart(index: 0, start: 0, end: 99, url: directory.appendingPathComponent("part"))
-        part.lastModified = LoopbackServer.Reply.modified
+        part.lastModified = LoopbackReply.modified
         try await RangeSession(progress: DownloadProgress()).fetch(part, from: server.url("/x"), ranged: true)
-        XCTAssertEqual(asked.withLock { $0 }, LoopbackServer.Reply.modified)
+        XCTAssertEqual(asked.withLock { $0 }, LoopbackReply.modified)
     }
 
-    /// Also between the making of a request and its start. Each holds a thread of the server.
+    /// Also between the creation of a request and its start. Each holds a thread of the server.
     func testASessionStoppedAtAnyMomentEnds() async throws {
         let mayAnswer = Locked(false)
         let server = try LoopbackServer { _ in
@@ -393,7 +391,7 @@ final class DownloaderServerTests: XCTestCase {
     func testAPartWithAllItsBytesIsDoneWhateverTheError() async throws {
         let file = Self.body(5000), isAskedPastTheEnd = Locked(false)
         let server = try LoopbackServer { request in
-            var reply = LoopbackServer.Reply.serving(file, to: request)
+            var reply = LoopbackReply.serving(file, to: request)
             guard request.method == "GET" else { return reply }
             if request.header("Range")?.hasPrefix("bytes=5000-") == true { isAskedPastTheEnd.withLock { $0 = true } }
             reply.headers[0] = ("Content-Length", "5001")
@@ -405,7 +403,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertFalse(isAskedPastTheEnd.withLock { $0 })
     }
 
-    /// On Linux an answer to the redirect of a stopped task ended the process.
+    /// On Linux an answer to the redirect of a stopped task crashed the process.
     func testARedirectedRangeMayBeStoppedAtAnyMoment() async throws {
         let server = try LoopbackServer { request in
             guard request.path == "/x" else { return .serving(Self.body(1000), to: request) }
@@ -430,7 +428,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(ended.value, 1000)
     }
 
-    /// The connection drops once, and the file comes again from the top.
+    /// The connection drops once, and the file comes again from the start.
     func testAServerWithoutRangesIsAskedAgainFromTheTop() async throws {
         let size = 300_000
         let file = Self.body(size)
@@ -452,8 +450,8 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(downloader.progress.fraction, 1, accuracy: 0.001)
     }
 
-    /// Each try brings bytes, and none is of use to the next. macOS may lose those of a dropped
-    /// connection: such a try is not counted.
+    /// Each try brings bytes that the next cannot use. macOS may lose those of a dropped
+    /// connection, and such a try is not counted.
     func testAFileThatNeverComesWholeWithoutRangesIsGivenUp() async throws {
         let gets = Counter()
         let server = try LoopbackServer { request in
@@ -470,7 +468,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertGreaterThan(gets.value, RetryPatience.tries)
     }
 
-    /// A file smaller than the connections asked: no part is left empty and unmade.
+    /// A file with fewer bytes than connections has no empty parts.
     func testAOneByteFileOverSeveralConnections() async throws {
         let file = Self.body(1)
         let server = try LoopbackServer { request in
@@ -485,7 +483,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(got, file)
     }
 
-    /// HEAD answers for the file, and GET with the page of a network that needs a login.
+    /// HEAD is of the file, and GET returns the page of a network that needs a login.
     func testAPageInPlaceOfAFileIsNoPartOfIt() async throws {
         let file = Self.body(50_000), page = Data("<html>login</html>".utf8), isOpen = Locked(false)
         let server = try LoopbackServer { request in
@@ -516,7 +514,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(size, 50_000)
     }
 
-    /// Each answer is clean, and none brings a byte more.
+    /// Each answer is without an error, and none brings another byte.
     func testARangeThatStaysShortIsNoFile() async throws {
         let server = try LoopbackServer { request in
             guard request.header("Range") == "bytes=0-99" else {
@@ -536,7 +534,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertFalse(FileTools.exists(destination))
     }
 
-    /// The error is that of the disk, by which a full one is known.
+    /// A full disk is recognised by the error.
     func testAFailedWriteIsToldAsItIs() async throws {
         let server = try LoopbackServer { .serving(Self.body(1000), to: $0) }
         addTeardownBlock { server.stop() }
@@ -577,12 +575,12 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertLessThan(server.sent.withLock { $0 }, body.count / 2)
     }
 
-    /// As many as a large map has tiles. On Linux a session of its own for each kept 4 files open.
+    /// As many as the tiles of a large map. On Linux a separate session for each kept 4 files open.
     func testDownloadsLeaveNoFilesOpen() async throws {
         let server = try LoopbackServer { .serving(Self.body(1000), to: $0) }
         addTeardownBlock { server.stop() }
         _ = try await fetch(server, "/x", connections: 1)
-        func open() -> Int { FileTools.contents(of: URL(fileURLWithPath: "/dev/fd")).count }
+        func open() -> Int { FolderListing.contents(of: URL(fileURLWithPath: "/dev/fd")).count }
         let before = open()
         for _ in 0..<100 { _ = try await fetch(server, "/x", connections: 1) }
         XCTAssertLessThan(open() - before, 100)
@@ -616,7 +614,7 @@ final class DownloaderServerTests: XCTestCase {
         try await settled(runs[1], "the other download").get()
     }
 
-    /// A proxy of the mirror leaves out the header, or the server has none.
+    /// A proxy of the mirror drops the header, or the server has none.
     func testRangesAreAskedForUnlessTheServerSaysThatItHasNone() async throws {
         let file = Self.body(5000)
         for (said, asks) in [(nil, true), ("bytes", true), ("none", false), ("None", false)] as [(String?, Bool)] {
@@ -626,12 +624,12 @@ final class DownloaderServerTests: XCTestCase {
                     ranges.withLock { $0.append(request.header("Range")) }
                     if asks { return .serving(file, to: request) }
                 }
-                let headers = [("Content-Length", "5000"), ("Last-Modified", LoopbackServer.Reply.modified)]
+                let headers = [("Content-Length", "5000"), ("Last-Modified", LoopbackReply.modified)]
                 return .init(status: 200, headers: headers + (said.map { [("Accept-Ranges", $0)] } ?? []), body: file)
             }
             addTeardownBlock { server.stop() }
             let files = PartFiles(destination: directory.appendingPathComponent("file"))
-            try files.keepLayout(size: 5000, count: 2, lastModified: LoopbackServer.Reply.modified)
+            try files.keepLayout(size: 5000, count: 2, lastModified: LoopbackReply.modified)
             try FileTools.write(file.prefix(2500), to: files.part(0))
             let got = try await fetch(server, "/x", connections: 2)
             XCTAssertEqual(got, file)
@@ -651,7 +649,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(encodings.withLock { $0 }, ["identity"])
     }
 
-    /// The parts of a stopped join are on disk, in the joined file or by themselves.
+    /// The parts of a stopped join are on disk, in the joined file or in their own.
     func testAJoinGoesOnWithoutAnotherByteFetched() async throws {
         let file = Self.body(5000), gets = Counter()
         let server = try LoopbackServer { request in
@@ -660,7 +658,7 @@ final class DownloaderServerTests: XCTestCase {
         }
         addTeardownBlock { server.stop() }
         let files = PartFiles(destination: directory.appendingPathComponent("file"))
-        try files.keepLayout(size: 5000, count: 2, lastModified: LoopbackServer.Reply.modified)
+        try files.keepLayout(size: 5000, count: 2, lastModified: LoopbackReply.modified)
         let plan = [(0, 0..<2500), (1, 2500..<5000)].map { index, bytes in
             RangeSessionPart(
                 index: index,
@@ -678,8 +676,8 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(gets.value, 0)
     }
 
-    /// The outage begins between 2 files, and the 4th try after 14 s is in it. A server never heard
-    /// of has no 5th.
+    /// The outage begins between 2 files, and the 4th try after 14 s is still in it. For an unknown
+    /// server there is no 5th.
     func testTheSizeIsAskedForAsLongAsTheBytesAre() async throws {
         let file = Self.body(100), start = ProcessInfo.processInfo.systemUptime
         let server = try LoopbackServer { request in
@@ -716,7 +714,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(known.withLock { $0 }, [false, true])
     }
 
-    /// A server that has answered is not waited for longer.
+    /// The wait is not longer for a server that has answered.
     func testAnErrorInPlaceOfTheSizeIsBorneAFewTimes() async throws {
         let asked = Counter(), known = ServerRecord()
         let server = try LoopbackServer { _ in
@@ -729,12 +727,12 @@ final class DownloaderServerTests: XCTestCase {
             _ = try await fetch(server, "/x", connections: 1, with: Downloader(log: Log(), server: known))
             XCTFail("503 each time")
         } catch {
-            guard case DownloadError.badStatus(503) = error else { return XCTFail("\(error)") }
+            guard case DownloadError.badStatus(503, _) = error else { return XCTFail("\(error)") }
         }
         XCTAssertEqual(asked.value, 1 + Retry.tries)
     }
 
-    /// Of a file that is not there too. The next one may meet an outage.
+    /// Also a missing file. The next one may be in an outage.
     func testAnyAnswerMakesTheServerKnown() async throws {
         let record = ServerRecord(), address = Locked<URL?>(nil), isKnown = Locked(false)
         let server = try LoopbackServer { request in
@@ -757,7 +755,7 @@ final class DownloaderServerTests: XCTestCase {
         let file = Self.body(5000), asked = Counter()
         let server = try LoopbackServer { request in
             asked.increment()
-            var reply = LoopbackServer.Reply.serving(file, to: request)
+            var reply = LoopbackReply.serving(file, to: request)
             reply.headers.removeAll { $0.0 == "Last-Modified" }
             reply.headers.append(("Last-Modified", "Tue, 01 Dec 2026 10:00:\(asked.value % 50 + 10) GMT"))
             return reply
@@ -767,7 +765,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(got, file)
     }
 
-    /// It has no length. Taken whole, it would fill the disk.
+    /// It has no length. Received whole, it would fill the disk.
     func testNoMoreBytesAreWrittenThanThePartHas() async throws {
         let file = Self.body(5000), other = Self.body(20_000_000)
         let server = try LoopbackServer { request in
@@ -784,11 +782,11 @@ final class DownloaderServerTests: XCTestCase {
             guard case DownloadError.wrongLength(expected: 5000, let got) = error else { return XCTFail("\(error)") }
             XCTAssertLessThan(got, 20_000_000)
         }
-        let left = FileTools.contents(of: directory).map(FileTools.size)
+        let left = FolderListing.contents(of: directory).map(FileTools.size)
         XCTAssertLessThanOrEqual(left.max() ?? 0, 5000)
     }
 
-    /// It would come whole, to be refused by its length.
+    /// It would be received whole and then refused by its length.
     func testAnAnswerOfAnotherLengthIsNotReceived() async throws {
         let file = Self.body(5000), other = Self.body(20_000_000)
         let server = try LoopbackServer { request in
@@ -812,7 +810,7 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertLessThan(server.sent.withLock { $0 }, other.count)
     }
 
-    /// A request that waits in the session fails there after a minute.
+    /// A request that waits in the session times out there after a minute.
     func testNoRequestWaitsForThoseOfAnotherDownload() async throws {
         let count = PartFiles.maxParts, file = Self.body(64_000), underWay = Counter(), deadline = Date() + 20
         let server = try LoopbackServer { request in
@@ -854,8 +852,8 @@ final class DownloaderServerTests: XCTestCase {
         XCTAssertEqual(asked.value, 0)
     }
 
-    /// Several parts are refused at once, as they end. On Linux a cancel that met the end of its
-    /// task ended the process.
+    /// Several parts are refused at once, as they end. On Linux a cancel at the end of its task
+    /// crashed the process.
     func testAServerThatIgnoresRangesIsNoDanger() async throws {
         let file = Self.body(100_000)
         let server = try LoopbackServer { _ in
@@ -876,7 +874,7 @@ final class DownloaderServerTests: XCTestCase {
         }
     }
 
-    /// What an earlier run left is not joined to it.
+    /// The bytes of an earlier run are not joined to it.
     func testAServerWithoutRangesGetsNoPartsOfAnEarlierRun() async throws {
         let file = Self.body(5000)
         let server = try LoopbackServer { _ in
@@ -897,10 +895,45 @@ final class DownloaderServerTests: XCTestCase {
         let server = try LoopbackServer { .serving(file, to: $0) }
         addTeardownBlock { server.stop() }
         let files = PartFiles(destination: directory.appendingPathComponent("file"))
-        try files.keepLayout(size: 5000, count: 2, lastModified: LoopbackServer.Reply.modified)
+        try files.keepLayout(size: 5000, count: 2, lastModified: LoopbackReply.modified)
         try FileTools.write(Data(count: 2600), to: files.part(0))
         let got = try await fetch(server, "/x", connections: 2)
         XCTAssertEqual(got, file)
+    }
+
+    /// For the size and for the bytes.
+    func testTheServerIsAskedAgainAfterThePauseItNames() async throws {
+        let file = Self.body(100), asked = Counter(), pauses = Locked<[Int]>([])
+        let server = try LoopbackServer { request in
+            asked.increment()
+            guard asked.value % 2 == 1 else { return .serving(file, to: request) }
+            return .init(status: 503, headers: [("Content-Length", "0"), ("Retry-After", "\(50 + asked.value)")])
+        }
+        addTeardownBlock { server.stop() }
+        let downloader = Downloader(log: Log()) { seconds in pauses.withLock { $0.append(seconds) } }
+        let got = try await fetch(server, "/x", connections: 1, with: downloader)
+        XCTAssertEqual(got, file)
+        XCTAssertEqual(pauses.withLock { $0 }, [51, 53])
+    }
+
+    /// The clock of this computer may differ.
+    func testADateToAskAgainAtIsOfTheServersClock() async throws {
+        let file = Self.body(100), asked = Counter(), pauses = Locked<[Int]>([])
+        let server = try LoopbackServer { request in
+            asked.increment()
+            guard asked.value == 1 else { return .serving(file, to: request) }
+            return .init(
+                status: 503,
+                headers: [
+                    ("Content-Length", "0"), ("Date", "Fri, 04 Sep 2026 12:27:24 GMT"),
+                    ("Retry-After", "Fri, 04 Sep 2026 12:28:14 GMT")
+                ]
+            )
+        }
+        addTeardownBlock { server.stop() }
+        let downloader = Downloader(log: Log()) { seconds in pauses.withLock { $0.append(seconds) } }
+        _ = try await fetch(server, "/x", connections: 1, with: downloader)
+        XCTAssertEqual(pauses.withLock { $0 }, [50])
     }
 }
 #endif

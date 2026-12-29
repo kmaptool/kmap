@@ -37,7 +37,7 @@ final class HideableCommandTests: XCTestCase {
         try FileTools.write("no rules", to: points)
         let empty = await run(["--points", points.path, "--out", out.path])
         XCTAssertEqual(empty.code, CLIExit.failed)
-        XCTAssertEqual(empty.error, "no hideable features in \(Paths.display(points))\n")
+        XCTAssertEqual(empty.error, "no hideable features in \(PathText.display(points))\n")
         XCTAssertEqual(try String(contentsOf: out, encoding: .utf8), printed.out, "the earlier one is left")
         let missing = await run(["--points", folder.path + "/none"])
         XCTAssertEqual(missing.code, CLIExit.failed)

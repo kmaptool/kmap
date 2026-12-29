@@ -9,7 +9,7 @@ final class GEDTM30MarksTests: XCTestCase {
         try marks.leaveOutside(cell(86, 20))
         try marks.leaveSea(cell(44, 33))
         XCTAssertEqual(
-            FileTools.contents(of: folder).map(\.lastPathComponent).sorted(),
+            FolderListing.contents(of: folder).map(\.lastPathComponent).sorted(),
             ["N44E033.v1.2.sea", "N86E020.v1.2.out"]
         )
         XCTAssertTrue(marks.has(cell(86, 20)) && marks.has(cell(44, 33)))
@@ -24,7 +24,7 @@ final class GEDTM30MarksTests: XCTestCase {
         }
         try GEDTM30Marks(directory: folder, edition: "v1.2").leaveSea(cell(44, 33))
         XCTAssertEqual(
-            FileTools.contents(of: folder).map(\.lastPathComponent).sorted(),
+            FolderListing.contents(of: folder).map(\.lastPathComponent).sorted(),
             ["N44E033.v1.2.sea", "N44E034.sea"]
         )
     }

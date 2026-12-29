@@ -2,10 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// The recipe itself: tile ids, coverage, where a description goes, which labels survive.
 final class BuildRecipeTests: RecipeTestCase {
-    // MARK: The tile ids
-
     func testTheTileIdsStartWhereTheFamilyIdSaysTheyDo() {
         // Tile numbers are family x 10000 + n.
         var made = recipe([region("a", "A")])
@@ -13,17 +10,14 @@ final class BuildRecipeTests: RecipeTestCase {
         XCTAssertEqual(made.mapIDBase, 63000001)
         made.familyID = 6301
         XCTAssertEqual(made.mapIDBase, 63010001)
-        // The overview map takes the slot before the first tile: unique per family, and
-        // numeric, or mkgmap prefixes it "ovm_" and the gmapsupp combiner drops it.
+        // The number before the first tile. It must be numeric, or mkgmap puts "ovm_" before it and
+        // the combiner of gmapsupp drops it.
         XCTAssertEqual(made.overviewMapID, 63010000)
         XCTAssertLessThan(made.overviewMapID, made.mapIDBase)
     }
 
-    // MARK: Coverage
-
     func testTheCoverageIsEveryRegionsGroundTogether() {
-        // Elevation and contours read this; the primary region's box alone leaves the rest
-        // of a set flat.
+        // For the elevation and the contours of every region of a set.
         let a = region("a", "A", box: BBox(minLon: 5, minLat: 49, maxLon: 6, maxLat: 50))
         let b = region("b", "B", box: BBox(minLon: 8, minLat: 47, maxLon: 9, maxLat: 48))
         XCTAssertEqual(
@@ -56,7 +50,6 @@ final class BuildRecipeTests: RecipeTestCase {
         made.routable = true; made.healRoadEnds = true
         made.contours = false; made.demLayer = false
         XCTAssertTrue(made.repairsRoadsBlind)
-        // Contours fetch the same tiles the repair reads.
         made.contours = true
         XCTAssertFalse(made.repairsRoadsBlind)
         made.contours = false; made.healRoadEnds = false
@@ -65,27 +58,9 @@ final class BuildRecipeTests: RecipeTestCase {
         XCTAssertFalse(made.repairsRoadsBlind)
     }
 
-    // MARK: Where a description is put
-
-    func testEachDescriptionCarrierNamesTheTagMkgmapWritesItTo() {
-        XCTAssertNil(BuildRecipe.DescriptionCarrier.off.tag)
-        // Drawn on the map rather than carried in a field of its own.
-        XCTAssertNil(BuildRecipe.DescriptionCarrier.inName.tag)
-        XCTAssertEqual(BuildRecipe.DescriptionCarrier.phone.tag, "mkgmap:phone")
-        XCTAssertEqual(BuildRecipe.DescriptionCarrier.street.tag, "mkgmap:street")
-        XCTAssertEqual(BuildRecipe.DescriptionCarrier.region.tag, "mkgmap:region")
-        XCTAssertEqual(BuildRecipe.DescriptionCarrier.postcode.tag, "mkgmap:postal_code")
-        for carrier in BuildRecipe.DescriptionCarrier.allCases {
-            XCTAssertEqual(BuildRecipe.DescriptionCarrier(rawValue: carrier.rawValue), carrier)
-            XCTAssertFalse(carrier.label.isEmpty)
-        }
-    }
-
-    // MARK: Labels that survive the code page
-
     func testACyrillicMapWithLocalLabelsFallsBackRatherThanPrintingQuestionMarks() {
-        // mkgmap turns every character the code page cannot hold into `?`, so a 1251 map
-        // asks for Russian first rather than the local name of whatever it borders.
+        // mkgmap writes `?` for a character outside the code page, so with 1251 the Russian name is
+        // first.
         var made = recipe([region("border-region", "Border Region")])
         made.codePage = 1251
         made.nameTagList = ""
@@ -100,11 +75,23 @@ final class BuildRecipeTests: RecipeTestCase {
     }
 
     func testAWesternMapWithLocalLabelsIsLeftAlone() {
-        // No tag order rescues 1252: the local name is the one that does not encode, and
-        // English first would relabel the whole map.
+        // With 1252 no order of tags helps, and English first would rename the whole map.
         var made = recipe([region("continent/large-region", "Large Region")])
         made.codePage = 1252
         made.nameTagList = ""
         XCTAssertEqual(made.effectiveNameTagList, "")
+    }
+
+    func testTheSlugOfASetNamesTwoAndCountsTheRest() {
+        let a = region("continent/region-a", "A"), b = region("continent/region-b", "B")
+        let c = region("continent/region-c", "C"), d = region("continent/region-d", "D")
+        XCTAssertEqual(recipe([a, b]).slug, "continent-region-a+continent-region-b")
+        XCTAssertTrue(recipe([a, b, c]).slug.hasPrefix("continent-region-a+continent-region-b+1-"))
+        XCTAssertTrue(recipe([a, b, c, d]).slug.hasPrefix("continent-region-a+continent-region-b+2-"))
+        // 2 sets with the same first 2 and the same count have different folders.
+        XCTAssertNotEqual(recipe([a, b, c]).slug, recipe([a, b, d]).slug)
+        // The name shown by the programs stays readable.
+        XCTAssertEqual(recipe([a, b, c]).areaSlug, "continent-region-a+continent-region-b+1")
+        XCTAssertEqual(recipe([a, b, c]).slug, recipe([a, b, c]).slug)
     }
 }

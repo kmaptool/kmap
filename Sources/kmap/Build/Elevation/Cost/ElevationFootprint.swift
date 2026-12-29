@@ -21,6 +21,26 @@ enum ElevationFootprint {
         return cells
     }
 
+    /// The cells of several boxes, one in 2 of them counted once.
+    static func cellCount(of boxes: [BBox]) -> Int {
+        let boxes = boxes.filter(\.isValid).map { $0.snappedOutward() }
+        guard boxes.count > 1 else { return boxes.first?.demTileCount ?? 0 }
+        let around = boxes.reduce(BBox.empty) { $0.union($1) }
+        let width = Int(around.maxLon - around.minLon)
+        var isIn = [Bool](repeating: false, count: width * Int(around.maxLat - around.minLat))
+        var count = 0
+        for box in boxes {
+            let west = Int(box.minLon - around.minLon), east = Int(box.maxLon - around.minLon)
+            for row in Int(box.minLat - around.minLat)..<Int(box.maxLat - around.minLat) {
+                for at in (row * width + west)..<(row * width + east) where !isIn[at] {
+                    isIn[at] = true
+                    count += 1
+                }
+            }
+        }
+        return count
+    }
+
     /// Each region's boxes, never the box around them all.
     static func boxCells(of regions: [Region], fallback: BBox = .empty) -> [DegreeCell] {
         var seen = Set<DegreeCell>()

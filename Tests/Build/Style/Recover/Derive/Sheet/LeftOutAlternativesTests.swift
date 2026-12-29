@@ -75,7 +75,7 @@ final class LeftOutAlternativesTests: PortTestCase {
             rules: .of([(["barrier": "wall"], .of(9)), (["barrier": "fence"], .of(absent: 9))], .line, in: folder)
         )
         XCTAssertEqual(
-            LeftOutAlternatives(rules: DefaultRuleBook.load(from: folder), undrawn: undrawn).added(to: []),
+            LeftOutAlternatives(rules: DefaultRuleBookReader.book(from: folder), undrawn: undrawn).added(to: []),
             [
                 "@@ lines", "- " + rule, "+ (barrier=fence) & is_closed()=false [0x17 resolution 25]",
                 "+ (barrier=wall) [0x17 resolution 24]"
@@ -90,7 +90,7 @@ final class LeftOutAlternativesTests: PortTestCase {
     ) throws -> [String] {
         let folder = try folder(points: rule + "\n")
         return LeftOutAlternatives(
-            rules: DefaultRuleBook.load(from: folder),
+            rules: DefaultRuleBookReader.book(from: folder),
             undrawn: UndrawnRules(rules: .of(objects, .point, in: folder))
         ).added(to: sheet)
     }

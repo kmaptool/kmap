@@ -1,7 +1,6 @@
 import Foundation
 
-/// A searchable list of styles, pushed from the build form: TYPs found inside installed
-/// maps run the list to dozens of entries.
+/// TYPs found in installed maps make a long list, so it has a search.
 final class StylePickerScreen: Screen {
     var page: Page {
         Page(t("choose a style"), subject: filter.isEmpty ? nil : t("search"), keys: keys)
@@ -104,7 +103,12 @@ final class StylePickerScreen: Screen {
             y += 1
         }
         if case .importedTYP(let url) = style.origin, y < rect.maxY {
-            s.text(rect.x, y, truncateMiddle(Paths.display(url), to: rect.w), Style(fg: theme.faint, bg: theme.appBg))
+            s.text(
+                rect.x,
+                y,
+                truncateMiddle(PathText.display(url), to: rect.w),
+                Style(fg: theme.faint, bg: theme.appBg)
+            )
         }
     }
 }

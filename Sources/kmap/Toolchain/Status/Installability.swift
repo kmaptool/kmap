@@ -1,4 +1,4 @@
-/// What kmap can install without a question.
+/// The tools that kmap can install.
 struct Installability {
     let manager: PackageManager?
     /// Without a password.
@@ -12,17 +12,17 @@ struct Installability {
         )
     }
 
-    func canInstall(_ package: PackageManager.Need) -> Bool {
+    func canInstall(_ package: PackageNeed) -> Bool {
         unattended && manager?.packages(for: package) != nil
     }
 
     /// Java can also be downloaded.
-    func canProvide(_ package: PackageManager.Need) -> Bool {
+    func canProvide(_ package: PackageNeed) -> Bool {
         canInstall(package) || (package == .java && AdoptiumCatalog.isAvailable())
     }
 
-    func note(_ package: PackageManager.Need) -> String {
+    func note(_ package: PackageNeed) -> String {
         guard !canProvide(package) else { return t("kmap can install this") }
-        return t("install with: %@", Platform.installHint(package))
+        return t("install with: %@", InstallHint.text(for: package))
     }
 }

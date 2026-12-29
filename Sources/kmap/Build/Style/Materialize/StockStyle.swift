@@ -9,7 +9,7 @@ struct StockStyle {
         log.step("unpacking the base rule set from mkgmap")
 
         let staging = StyleFolders.unpacking()
-        Paths.ensure(staging)
+        Folders.ensure(staging)
         defer { FileTools.removeIfPresent(staging) }
         let unpack = archive.unpack(mkgmap, into: staging, matching: ["styles/default/*"])
         try await runner.run(unpack.executable, unpack.arguments) { log.output($0) }
@@ -19,7 +19,7 @@ struct StockStyle {
             throw StyleError.extractionFailed("styles/default was not found inside \(mkgmap.lastPathComponent)")
         }
         try Self.fill(folder, with: style)
-        Paths.ensure(folder.appendingPathComponent("inc", isDirectory: true))
+        Folders.ensure(folder.appendingPathComponent("inc", isDirectory: true))
         try RuleFiles(directory: folder).write(StyleAssets.contourLinesMetric, to: "inc/contour_lines")
     }
 

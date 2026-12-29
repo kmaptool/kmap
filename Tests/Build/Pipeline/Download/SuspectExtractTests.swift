@@ -8,7 +8,7 @@ final class SuspectExtractTests: XCTestCase {
     override func setUpWithError() throws { directory = try scratchFolder() }
 
     func testACopySetAsideIsPutBackAndAPersonsOldOneStays() throws {
-        let extract = directory.appendingPathComponent("a.osm.pbf"), old = FileTools.setAside(extract)
+        let extract = directory.appendingPathComponent("a.osm.pbf"), old = SideNames.aside(extract)
         let theirs = extract.appendingPathExtension("old")
         try FileTools.write("theirs", to: theirs)
         CacheStamp(size: 3, lastModified: "now", md5: nil).write(besides: extract)
@@ -47,7 +47,7 @@ final class SuspectExtractTests: XCTestCase {
         XCTAssertFalse(FileTools.exists(SuspectExtract.keptStamp(besides: fresh)))
     }
 
-    /// It may be a person's own, and a stamp would make it kmap's.
+    /// It may be the user's own, and a stamp would make it kmap's.
     func testACopyPutBackWithoutAStampGetsNone() throws {
         let extract = directory.appendingPathComponent("own.osm.pbf")
         try FileTools.write("kept", to: extract.appendingPathExtension("suspect"))
@@ -67,7 +67,7 @@ final class SuspectExtractTests: XCTestCase {
         XCTAssertEqual(CacheStamp.read(at: SuspectExtract.keptStamp(besides: extract))?.md5, "abc")
     }
 
-    /// One that cannot be read leaves a marker.
+    /// An unreadable one leaves a marker.
     func testAnyStampBesideACopyPutBackStopsVouching() throws {
         let stray = directory.appendingPathComponent("stray.osm.pbf")
         try FileTools.write(Data("kept".utf8), to: stray.appendingPathExtension("suspect"))
@@ -83,13 +83,13 @@ final class SuspectExtractTests: XCTestCase {
         XCTAssertFalse(FileTools.exists(SuspectExtract.keptStamp(besides: unreadable)))
     }
 
-    /// Another kmap would meet it half moved.
+    /// Another kmap would find it half moved.
     func testSettlingWaitsForAPutAsideUnderWay() throws {
         let extract = directory.appendingPathComponent("extract.osm.pbf")
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         try FileTools.write(Data("old".utf8), to: extract.appendingPathExtension("suspect"))
         CacheStamp(size: 3, lastModified: "Mon, 05 Oct 2026 00:00:00 GMT", md5: "x").write(besides: extract)
-        let name = "suspect-\(FileTools.slugify(extract.lastPathComponent)).lock"
+        let name = "suspect-\(Slug.of(extract.lastPathComponent)).lock"
         var held = HeldLock(trying: Paths.locks.appendingPathComponent(name))
         XCTAssertEqual(held?.isHeld, true)
         let settled = expectation(description: "settled")
@@ -116,7 +116,7 @@ final class SuspectExtractTests: XCTestCase {
         return url
     }
 
-    /// A copy as it was published would come the same, and one without a stamp is a person's own.
+    /// A published copy would be the same again, and one without a stamp is the user's own.
     func testOnlyADamagedDownloadIsPutAside() throws {
         let bytes = Data("extract".utf8)
         for (name, stamp, goes) in [

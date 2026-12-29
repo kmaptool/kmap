@@ -81,8 +81,8 @@ how the map looks on the device.
 #
 # mkgmap's default style often splits a single real-world kind across several Garmin
 # type codes to capture a detail (has a shop, takes truck diesel, is a platform as well
-# as a stop). Under a TYP that styles those codes differently — or does not style one of
-# them at all, in which case the device draws its own marker — the result is the same
+# as a stop). Under a TYP that styles those codes differently - or does not style one of
+# them at all, in which case the device draws its own marker - the result is the same
 # kind of object wearing two or three different icons.
 #
 # This file redirects those variants onto the one code kmap styles. Applied to
@@ -102,7 +102,7 @@ how the map looks on the device.
 
 # Deliberately NOT redirected: amenity=fuel & shop=convenience [0x2e06].
 # In this style 0x2e06 is emitted by that one rule and nothing else, so the code does not
-# mean "convenience store" here — it means "filling station that has a shop". It keeps its
+# mean "convenience store" here - it means "filling station that has a shop". It keeps its
 # own code and gets its own icon, drawn as a sibling of 0x2f01 rather than as a shop.
 
 
@@ -169,8 +169,8 @@ how the map looks on the device.
 + shop=organic [0x2e02 resolution 24]  # kmap: 0x2e0a unstyled; a food shop belongs with the trolley
 
 # --- a camp site was painted twice, one icon exactly on top of the other. mkgmap emits
-# two type codes for it on purpose — its own comment says "different devices use
-# different codes for camp/caravan_site, have both!" — which is a sensible hedge for a
+# two type codes for it on purpose - its own comment says "different devices use
+# different codes for camp/caravan_site, have both!" - which is a sensible hedge for a
 # style that must suit every receiver, and wrong for one aimed at a known device with a
 # TYP that draws both codes. 0x2b05 stays reserved for tourism=lean_to, which is what it
 # depicts.
@@ -181,7 +181,7 @@ how the map looks on the device.
 
 @@ lines
 # --- a via ferrata was deleted from the map outright. mkgmap's reasoning is sound for a
-# general-purpose style — it must not appear as something a router will send you along —
+# general-purpose style - it must not appear as something a router will send you along -
 # but the result is that the one line you must not wander onto is drawn as nothing at all.
 # 0x37 is its own plain line; kmap puts a path's road under it (FerrataGradePass), so it
 # routes as a path. The label added by the trail warning rules says what it is.
@@ -28401,7 +28401,7 @@ points: internet_access=yes {name 'Internet ${name}' | 'Internet'} [0x2f12 resol
 #####"""
 # The words kmap itself writes onto the map: labels for objects OSM leaves unnamed,
 # and the notes appended to named ones. OSM's own translations cover only names that
-# exist — these are the words for everything that has none.
+# exist - these are the words for everything that has none.
 #
 # One entry per line: <key>|<english>|<russian>. The rules quote entries by key
 # through StyleWords; a build labelled in Cyrillic takes the third column.
@@ -28503,7 +28503,7 @@ climbing.route|Climbing route|Скальный маршрут
 # translation recognises it either way.
 sos.phone|Emergency Phone|Экстренный телефон
 
-# What a repaired road-end crossed — the words on the link and its warning mark.
+# What a repaired road-end crossed - the words on the link and its warning mark.
 repair.obstacle|Obstacle|Преграда
 repair.kerb|Kerb|Бордюр
 repair.retaining_wall|Retaining wall|Подпорная стенка
@@ -28745,7 +28745,7 @@ internet_access-yes|Доступ в интернет
 #####"""
 # Russian for the labels mkgmap invents itself: its stock rules caption an
 # unnamed object with an English default_name ("Toilets", "Playground"), and
-# OSM has no name to translate — the words are mkgmap's own. Applied only on
+# OSM has no name to translate - the words are mkgmap's own. Applied only on
 # a Cyrillic build, by exact default_name text.
 #
 # <mkgmap default_name>|<russian>
@@ -29177,7 +29177,7 @@ yoga|Йога
     /// Assets/garmin-types.txt.
     static let garminTypes =
 #####"""
-# The conventional Garmin type vocabulary, kind|hex|ru|en — what receivers and the
+# The conventional Garmin type vocabulary, kind|hex|ru|en - what receivers and the
 # classic maps expect a code to stand for. Shown for codes the rules do not name:
 # a free slot is picked with its convention in view, not blind. From the public
 # cGPSmapper/MapTk references; a TYP may repurpose any of them.

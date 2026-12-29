@@ -31,7 +31,7 @@ final class AppContext {
     private(set) var checkingPatch = false
 
     private(set) var load = MachineLoad(cpu: nil, usedMemory: 0, totalMemory: 0)
-    private var loadTicks: MachineLoad.Ticks?
+    private var loadTicks: CPUTicks?
     private var lastLoadFrame = AppContext.never
     private var lastOverviewFrame = AppContext.never
     private var lastElevationFrame = AppContext.never
@@ -98,7 +98,6 @@ final class AppContext {
         }
     }
 
-    /// No probe replaces it.
     func useForTesting(tools: [ToolStatus]) {
         self.tools = tools
         toolsProbed = true

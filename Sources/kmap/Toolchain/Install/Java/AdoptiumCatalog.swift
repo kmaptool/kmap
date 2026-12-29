@@ -6,10 +6,10 @@ import FoundationNetworking
 
 /// The JDK builds of Eclipse Temurin.
 enum AdoptiumCatalog {
-    /// Long-term releases, newest first. From 25 on mkgmap starts warm, see `JavaWarmStart`.
+    /// Long-term releases, newest first. From 25 on mkgmap has a warm start, see `JavaWarmStart`.
     static let features = [25, 21]
 
-    /// Of this build of kmap: x64 under Rosetta, as is the JDK that runs there.
+    /// Of this build of kmap: x64 under Rosetta, as for the JDK that runs there.
     static var architecture: String {
         #if arch(arm64)
         return "aarch64"
@@ -58,7 +58,7 @@ enum AdoptiumCatalog {
         request.setValue("kmap/\(Version.number)", forHTTPHeaderField: "User-Agent")
         do {
             return try release(in: try await Retry.repeating { try await Fetch.data(request) }, of: feature)
-        } catch DownloadError.badStatus(404) {
+        } catch DownloadError.badStatus(404, _) {
             throw JavaInstallError.noRelease(feature)
         }
     }

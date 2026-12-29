@@ -5,15 +5,15 @@ import XCTest
 final class BuildPipelineTests: XCTestCase {
     func testABuildRefusesAnOutputFolderAnotherHolds() async throws {
         let build = PipelineFixture.pipeline(workRoot: try scratchFolder())
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.locks)
         let held = try XCTUnwrap(
-            HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: build.recipe.destinationDirectory))
+            HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: build.recipe.outputFolder.url))
         )
         await build.run()
         withExtendedLifetime(held) {}
         XCTAssertEqual(
             build.snapshot().failure,
-            ErrorWords.of(BuildError.outputInUse(Paths.display(build.recipe.destinationDirectory)))
+            ErrorWords.of(BuildError.outputInUse(PathText.display(build.recipe.outputFolder.url)))
         )
     }
 

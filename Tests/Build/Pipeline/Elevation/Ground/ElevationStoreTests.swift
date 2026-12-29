@@ -59,18 +59,6 @@ final class ElevationStoreTests: ReliefTestCase {
         XCTAssertEqual(store.folder(of: cell(44, 34)), CopernicusDEM.glo90.cacheDirectory)
     }
 
-    /// Their licences require it.
-    func testTheMapCreditsTheSourcesItWasMadeFrom() throws {
-        try plant("COP3", ["N44E034"])
-        var recipe = context("copernicus1,copernicus3", workRoot: try scratchFolder()).recipe
-        recipe.demLayer = true
-        Paths.ensure(recipe.workDirectory)
-        let build = PipelineFixture.context(recipe)
-        let file = try XCTUnwrap(CopyrightFile(context: build, relief: Relief(build)).write())
-        let text = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(text.contains("Elevation: copernicus3"), text)
-    }
-
     /// It would be flat ground, though another source has the cell.
     func testATileCutShortIsNoTile() throws {
         let store = relief("copernicus1,copernicus3").store

@@ -48,7 +48,7 @@ final class ProfileChangeTests: XCTestCase {
             XCTAssertEqual(asked.refused.count, 1, bad)
             XCTAssertTrue(asked.refused[0].hasPrefix("--map-name "), asked.refused[0])
         }
-        // An unquoted name: its later words are not in the message.
+        // An unquoted name: its other words are not in the message.
         let said = ProfileChange(flags: CLIFlags(["--map-name=Lorem", "Ipsum", "Map"]), settings: store.settings).apply(
             to: &choices
         )
@@ -104,7 +104,7 @@ final class ProfileChangeTests: XCTestCase {
         XCTAssertEqual(choices, before)
     }
 
-    /// As in a build; left at `fit`, the count would change nothing.
+    /// As in a build: with `fit` the count would have no effect.
     func testPartsAloneMeanACustomSplit() {
         var choices = BuildChoices()
         XCTAssertEqual(ProfileChange(flags: CLIFlags(["--parts=4"]), settings: store.settings).apply(to: &choices), [])
@@ -168,7 +168,7 @@ final class ProfileChangeTests: XCTestCase {
         expected.labelLanguageID = LabelLanguage.russian.id
         expected.codePage = 1251
         expected.theme = "night"
-        expected.descriptions = BuildRecipe.DescriptionCarrier.inName.rawValue
+        expected.descriptions = DescriptionCarrier.inName.rawValue
         expected.hiddenFeatures = ["amenity-cafe"]
         expected.splitMode = "country"
         expected.parts = 3
@@ -200,7 +200,7 @@ final class ProfileChangeTests: XCTestCase {
         XCTAssertEqual(choices.zoomPlanID, "")
     }
 
-    /// A build uses the smooth ones in their place.
+    /// A build uses the smooth ones instead.
     func testAPlanIsFoundThoughTheStoredLevelsAreUnknown() {
         let plans = store.settings.zoomPlans
         addTeardownBlock { [store] in store.update { $0.zoomPlans = plans } }

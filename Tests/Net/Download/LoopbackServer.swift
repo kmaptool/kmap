@@ -9,77 +9,90 @@ import Glibc
 
 /// An HTTP/1.1 server on 127.0.0.1. Each connection gets 1 reply and is closed.
 final class LoopbackServer: Sendable {
-    struct Request {
-        let method: String
-        let path: String
-        let headers: [String: String]
-
-        func header(_ name: String) -> String? { headers[name.lowercased()] }
-    }
-
-    struct Reply {
-        var status: Int
-        var headers: [(String, String)] = []
-        var body = Data()
-        /// The bytes of the body sent before the connection is dropped, or nil for all.
-        var cut: Int?
-        /// The connection ends without a byte.
-        var isDropped = false
-        /// Seconds after each 64 KB, as in a network: a client on Linux acts on a stop in the gaps.
-        var pause: TimeInterval = 0
-    }
+    #if canImport(Glibc)
+    private static let stream = Int32(SOCK_STREAM.rawValue)
+    #else
+    private static let stream = SOCK_STREAM
+    #endif
 
     let port: UInt16
     /// The bytes sent.
     let sent = Locked(0)
-    private let listener: Int32
     private let isStopped = Locked(false)
+    /// Made with the listener, as at a stop there may be no free file or port.
+    private let waking: Int32
+    /// Signalled when the listener is closed.
+    private let ended = DispatchSemaphore(value: 0)
 
-    init(respond: @escaping @Sendable (Request) -> Reply) throws {
-        #if canImport(Glibc)
-        let stream = Int32(SOCK_STREAM.rawValue)
-        #else
-        let stream = SOCK_STREAM
-        #endif
-        let fd = socket(AF_INET, stream, 0)
-        guard fd >= 0 else { throw POSIXError(.EIO) }
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        address.sin_port = 0
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        guard bound == 0, listen(fd, 128) == 0 else {
+    init(respond: @escaping @Sendable (LoopbackRequest) -> LoopbackReply) throws {
+        let fd = try Self.boundSocket()
+        do { waking = try Self.boundSocket() } catch {
             close(fd)
+            throw error
+        }
+        guard listen(fd, 128) == 0 else {
+            close(fd)
+            close(waking)
             throw POSIXError(.EADDRINUSE)
         }
+        var address = Self.address(port: 0)
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
         _ = withUnsafeMutablePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
         }
         port = UInt16(bigEndian: address.sin_port)
-        listener = fd
-        let accepting = Thread { [respond, sent] in
+        let accepting = Thread { [respond, sent, isStopped, ended] in
+            defer {
+                close(fd)
+                ended.signal()
+            }
             while true {
                 let connection = accept(fd, nil, nil)
+                if isStopped.withLock({ $0 }) {
+                    if connection >= 0 { close(connection) }
+                    return
+                }
                 if connection < 0 {
                     // A signal, such as the end of a child process, interrupts the wait.
                     if errno == EINTR { continue }
                     return
                 }
-                // Of its own: a server that hangs would hold all the threads of a shared pool.
+                // A thread of its own, as a hanging server would hold all those of a shared pool.
                 Thread { Self.serve(connection, respond, sent) }.start()
             }
         }
         accepting.start()
     }
 
+    /// On a port of its own.
+    private static func boundSocket() throws -> Int32 {
+        let fd = socket(AF_INET, stream, 0)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        var address = address(port: 0)
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0 else {
+            close(fd)
+            throw POSIXError(.EADDRINUSE)
+        }
+        return fd
+    }
+
+    private static func address(port: UInt16) -> sockaddr_in {
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = port.bigEndian
+        return address
+    }
+
     func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(port)\(path)")! }
 
-    /// Once: the number may belong to another file by the 2nd call.
+    /// Stops the server, once. The accepting thread closes the listener itself: closed here, its
+    /// number could go to the next server, whose requests this one would take.
     func stop() {
         guard
             isStopped.withLock({ was in
@@ -87,11 +100,19 @@ final class LoopbackServer: Sendable {
                 return !was
             })
         else { return }
-        shutdown(listener, Int32(SHUT_RDWR))
-        close(listener)
+        // A connection ends the wait for one.
+        defer { close(waking) }
+        var address = Self.address(port: port)
+        _ = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(waking, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        ended.wait()
     }
 
-    private static func serve(_ connection: Int32, _ respond: (Request) -> Reply, _ total: Locked<Int>) {
+    private static func serve(_ connection: Int32, _ respond: (LoopbackRequest) -> LoopbackReply, _ total: Locked<Int>)
+    {
         defer { close(connection) }
         #if canImport(Darwin)
         var on: Int32 = 1
@@ -114,7 +135,7 @@ final class LoopbackServer: Sendable {
             headers[line[..<colon].lowercased()] = line[line.index(after: colon)...]
                 .trimmingCharacters(in: .whitespaces)
         }
-        let request = Request(method: String(first[0]), path: String(first[1]), headers: headers)
+        let request = LoopbackRequest(method: String(first[0]), path: String(first[1]), headers: headers)
         let reply = respond(request)
         guard !reply.isDropped else { return }
         var head = "HTTP/1.1 \(reply.status) Reply\r\n"

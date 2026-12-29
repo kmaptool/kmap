@@ -2,17 +2,16 @@ import XCTest
 
 @testable import kmap
 
-/// The profile row at the top of the build form: choosing a profile fills the form in and
-/// is remembered, while a change made on the form is not written back to the profile.
-/// `@MainActor` because the screens are, and every test is `async` because Linux's
-/// generated test list cannot name a synchronous main-actor method.
+/// The profile row at the top of the build form: a chosen profile fills in the form and is
+/// remembered, and a change on the form is not written back.
+/// `@MainActor` because of the screens, and every test is `async` because the generated test list
+/// on Linux cannot name a synchronous main-actor method.
 @MainActor
 final class RecipeProfileTests: XCTestCase {
     private var ctx: AppContext!
 
     override func setUp() {
-        // On Linux `setUp` is nonisolated, so the isolation has to be stated to reach
-        // this class's own properties.
+        // On Linux `setUp` is nonisolated.
         MainActor.assumeIsolated {
             super.setUp()
             ctx = AppContext()
@@ -25,7 +24,7 @@ final class RecipeProfileTests: XCTestCase {
                 }
             }
 
-            // Two profiles that differ in something the form draws in plain sight.
+            // 2 profiles that differ in a visible row.
             var coarse = BuildChoices()
             coarse.contourInterval = 50
             var fine = BuildChoices()
@@ -40,7 +39,7 @@ final class RecipeProfileTests: XCTestCase {
         }
     }
 
-    /// No downloadable extract, so nothing is probed and no network is touched.
+    /// Without an extract, so that nothing is probed.
     private var region: Region {
         Region(
             id: "continent/inland-region",
@@ -52,8 +51,7 @@ final class RecipeProfileTests: XCTestCase {
         )
     }
 
-    /// Built without the seam patch unless a test asks for it: the overlap rows are the
-    /// only ones on the form that depend on the toolchain.
+    /// Without the seam patch by default. Only the overlap rows depend on it.
     private func screen(hasSeamPatch: Bool = false) -> RecipeScreen {
         RecipeScreen(region: region, settings: ctx.settings, hasSeamPatch: hasSeamPatch)
     }
@@ -66,7 +64,7 @@ final class RecipeProfileTests: XCTestCase {
         screen.tick(ctx)
         let rect = Rect(x: 2, y: 2, w: 136, h: 40)
         screen.render(into: surface, rect: rect, ctx: ctx)
-        // Both passes, the way the app draws: an open list is an overlay.
+        // An open list is an overlay.
         screen.renderOverlay(into: surface, rect: rect, ctx: ctx)
         return surface.compose()
     }
@@ -80,13 +78,12 @@ final class RecipeProfileTests: XCTestCase {
         let patched = drawn(screen(hasSeamPatch: true))
         XCTAssertTrue(patched.contains("Tile overlap"), "with the patch both rows are on offer")
         XCTAssertTrue(patched.contains("Land overlap"))
-        // The tile overlap and the ground it covers are both named.
         XCTAssertTrue(patched.contains("2048"), "the tile overlap says its own figure")
         XCTAssertTrue(patched.contains("640"), "and the land its own")
     }
 
-    /// The form carries the elevation download cost. The figure is measured against the
-    /// remote store, so offline the screen says only that it is being worked out.
+    /// The elevation download cost on the form. It is measured on the server, so offline there is
+    /// only a note.
     func testThePanelSaysWhatTheElevationWillCost() async {
         let frame = drawn(screen())
         XCTAssertTrue(
@@ -111,23 +108,23 @@ final class RecipeProfileTests: XCTestCase {
         let screen = self.screen()
         drawn(screen)
 
-        // The profile row is the first one, so the cursor is already on it.
+        // The profile row is the first one.
         _ = screen.handle(.right, ctx: ctx)
         let frame = drawn(screen)
         XCTAssertTrue(frame.contains("Fine"))
         XCTAssertTrue(frame.contains("5 m"), "changing the profile changes the choices")
         XCTAssertFalse(frame.contains("50 m"))
 
-        // Remembered in this instance and on disk.
-        XCTAssertEqual(ctx.settings.currentProfile.id, "fine")
-        XCTAssertEqual(SettingsStore().currentProfile.id, "fine")
+        // In memory and on disk.
+        XCTAssertEqual(ProfileStore(ctx.settings).current.id, "fine")
+        XCTAssertEqual(ProfileStore(SettingsStore()).current.id, "fine")
     }
 
     func testAChangeOnTheFormIsSaidOutLoudAndNotWrittenDown() async {
         let screen = self.screen()
         drawn(screen)
 
-        // Down to Contour lines, then Interval, and move it off what the profile says.
+        // Down to Contour lines, then Interval, and a value other than that of the profile.
         _ = screen.handle(.down, ctx: ctx)
         _ = screen.handle(.down, ctx: ctx)
         _ = screen.handle(.down, ctx: ctx)
@@ -140,12 +137,12 @@ final class RecipeProfileTests: XCTestCase {
             "a form moved off its profile has to say so"
         )
 
-        // The profile itself is exactly as it was, before and after backing out.
-        XCTAssertEqual(ctx.settings.profile("coarse")?.choices.contourInterval, 50)
+        // The profile is unchanged, before and after leaving.
+        XCTAssertEqual(ProfileStore(ctx.settings).profile("coarse")?.choices.contourInterval, 50)
         _ = screen.handle(.esc, ctx: ctx)
-        XCTAssertEqual(ctx.settings.profile("coarse")?.choices.contourInterval, 50)
+        XCTAssertEqual(ProfileStore(ctx.settings).profile("coarse")?.choices.contourInterval, 50)
 
-        // And the next map opens on the profile, not on what was left on the last screen.
+        // The next map opens on the profile.
         let again = self.screen()
         XCTAssertTrue(drawn(again).contains("50 m"))
     }
@@ -162,7 +159,7 @@ final class RecipeProfileTests: XCTestCase {
         XCTAssertTrue(frame.contains("Coarse") && frame.contains("Fine"))
     }
 
-    /// One arrow on the profile row does not drop the map's own changes; the list does.
+    /// An arrow on the profile row keeps the changes of the map. The list drops them.
     func testAnArrowOnTheProfileRowKeepsTheMapsChanges() async {
         let screen = self.screen()
         drawn(screen)
@@ -175,7 +172,7 @@ final class RecipeProfileTests: XCTestCase {
         XCTAssertTrue(frame.contains("changed for this map only"))
     }
 
-    /// The profile picked again from its list puts the form back on it.
+    /// The same profile chosen in the list resets the form.
     func testPickingTheProfileAgainDropsTheMapsChanges() async {
         let screen = self.screen()
         drawn(screen)

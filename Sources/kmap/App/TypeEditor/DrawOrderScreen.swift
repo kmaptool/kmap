@@ -1,10 +1,8 @@
 import Foundation
 
-/// The order polygons are painted in: level 1 first, every later level over it. Arrows
-/// move a polygon a level at a time, Enter takes a level by number. Polygons missing
-/// from the table are listed first: they are not drawn at all.
+/// The order polygons are painted in, level 1 first. Those missing from the table are first in the
+/// list, as they are not drawn.
 final class DrawOrderScreen: Screen {
-    /// Named as its siblings are: the style, then the part of it.
     var page: Page { Page(document.style.name, subject: t("draw order"), keys: keys) }
 
     private var keys: [Hint] {
@@ -84,9 +82,9 @@ final class DrawOrderScreen: Screen {
         return out
     }
 
-    /// One above the highest level the other polygons reach.
-    private func ceiling(for code: Int) -> Int {
-        (document.source?.drawOrder.filter { $0.code != code }.map(\.level).max() ?? 0) + 1
+    /// 1 above the highest level of the other polygons.
+    private static func ceiling(for code: Int, in source: TypSource) -> Int {
+        (source.drawOrder.filter { $0.code != code }.map(\.level).max() ?? 0) + 1
     }
 
     private var selectedRow: Row? { rows[safe: list.selected] }
@@ -98,8 +96,7 @@ final class DrawOrderScreen: Screen {
         settle(forward: delta > 0, wrap: wrap)
     }
 
-    /// Steps off a caption onto the nearest polygon: wrapping round, or turning back at
-    /// an end, as the move that landed there did.
+    /// Steps off a caption onto the nearest polygon, wrapping round or turning back at an end.
     func settle(forward: Bool, wrap: Bool = true) {
         let rows = self.rows
         guard rows.contains(where: { $0.code != nil }) else { return }
@@ -131,20 +128,21 @@ final class DrawOrderScreen: Screen {
         return .none
     }
 
-    /// One level down or up. A missing polygon goes in at level 1 either way.
+    /// 1 level down or up. A missing polygon goes in at level 1 either way.
     private func shift(_ delta: Int) {
-        guard case .polygon(let code, let level)? = selectedRow else { return }
-        guard let level else { return moveLevel(of: code, to: 1) }
-        let wanted = level + delta
-        guard wanted >= 1 else {
-            notice.say(t("level 1 is painted first — there is nothing under it"), error: true)
-            return
+        guard case .polygon(let code, let shown)? = selectedRow else { return }
+        moveLevel(of: code) { source in
+            // A table may have the polygon twice: from the level of the row, while the file has it.
+            let levels = source.drawOrder.filter { $0.code == code }.map(\.level)
+            guard let level = levels.first(where: { $0 == shown }) ?? levels.first else { return 1 }
+            guard level + delta >= 1 else {
+                throw TypLibraryError.failed(t("level 1 is painted first — there is nothing under it"))
+            }
+            guard delta < 0 || level + delta <= Self.ceiling(for: code, in: source) else {
+                throw TypLibraryError.failed(t("level %d is already on top of everything", level))
+            }
+            return level + delta
         }
-        guard wanted <= ceiling(for: code) else {
-            notice.say(t("level %d is already on top of everything", level), error: true)
-            return
-        }
-        moveLevel(of: code, to: wanted)
     }
 
     private func beginTyping() {
@@ -165,33 +163,43 @@ final class DrawOrderScreen: Screen {
         case .cancelled: typing = false
         case .accepted(let text):
             typing = false
-            guard case .polygon(let code, _)? = selectedRow else { break }
-            let top = ceiling(for: code)
-            guard let wanted = Int(text), (1...top).contains(wanted) else {
-                notice.say(t("a level is a number from 1 to %d", top), error: true)
-                break
+            guard let code = selectedRow?.code else { break }
+            moveLevel(of: code) { source in
+                let top = Self.ceiling(for: code, in: source)
+                guard let wanted = Int(text), (1...top).contains(wanted) else {
+                    throw TypLibraryError.failed(t("a level is a number from 1 to %d", top))
+                }
+                return wanted
             }
-            moveLevel(of: code, to: wanted)
         }
         return .none
     }
 
-    /// Rewrites the entry, re-reads the file and keeps the cursor on the polygon.
-    private func moveLevel(of code: Int, to wanted: Int) {
-        guard document.isEditable, let source = document.source, let url = document.sourceURL else {
+    /// Rewrites the entry in the current file and keeps the cursor on the polygon.
+    /// - Parameter level: the new one, or the reason why not.
+    private func moveLevel(of code: Int, to level: (TypSource) throws -> Int) {
+        guard document.isEditable, let url = document.sourceURL else {
             notice.say(t("this style is read-only — take an editable copy first"), error: true)
             return
         }
+        let shown = selectedRow
+        var said = "", refused = false
         do {
-            try TypLibrary.save(try TypEdit.setDrawOrderLevel(in: source, code: code, to: wanted), to: url)
-            document = StyleDocument.load(document.style)
-            rowsStale = true
-            if let index = rows.firstIndex(where: { $0.code == code }) {
-                list.jump(to: index, count: rows.count)
+            try TypLibrary.edit(url) { source in
+                guard source.section(.polygon, code) != nil || source.drawOrder.contains(where: { $0.code == code })
+                else { throw TypEditError.noSuchSection(.polygon, code) }
+                let wanted = try level(source)
+                said = t("%1$@ is now on level %2$d", TypeMeaning.hex(code), wanted)
+                return try DrawOrderEdit.setLevel(in: source, code: code, to: wanted)
             }
-            notice.say(t("%1$@ is now on level %2$d", TypeMeaning.hex(code), wanted))
         } catch {
-            notice.say(error.localizedDescription, error: true)
+            said = error.localizedDescription
+            refused = true
         }
+        document = document.reloaded()
+        rowsStale = true
+        let row = refused ? rows.firstIndex { $0 == shown } : nil
+        if let index = row ?? rows.firstIndex(where: { $0.code == code }) { list.jump(to: index, count: rows.count) }
+        notice.say(said, error: refused)
     }
 }

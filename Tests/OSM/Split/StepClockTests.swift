@@ -4,7 +4,7 @@ import XCTest
 
 final class StepClockTests: XCTestCase {
     func testAStepLongEnoughGetsALineAndAShortOneNone() throws {
-        try XCTSkipUnless(Measured.reported)
+        try XCTSkipUnless(Measured.isOn)
         let lines = Locked<[String]>([])
         var all = StepClock(indent: "> ", atLeast: 0) { line in lines.withLock { $0.append(line) } }
         all.took("first")

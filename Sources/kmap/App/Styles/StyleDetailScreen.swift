@@ -14,7 +14,7 @@ final class StyleDetailScreen: Screen {
     init(style: MapStyle) {
         document = StyleDocument.load(style)
         if case .importedTYP(let typ) = style.origin {
-            recoverableMap = TypLibrary.importedSource(of: typ)
+            recoverableMap = TypImportLog.source(of: typ)
         } else {
             recoverableMap = nil
         }
@@ -64,8 +64,12 @@ final class StyleDetailScreen: Screen {
             case nil: return .none
             }
         case .char("d"):
-            ctx.settings.update { $0.defaultStyleID = document.style.id }
-            message = t("%@ is now the default", document.style.name)
+            switch ctx.settings.update({ $0.defaultStyleID = document.style.id }) {
+            case .success: message = t("%@ is now the default", document.style.name)
+            case .failure(let error):
+                message = t("could not save the settings: %@", error.localizedDescription)
+                messageIsError = true
+            }
         case .ctrl("f"):
             return adopt()
         case .char("r"):
@@ -85,7 +89,7 @@ final class StyleDetailScreen: Screen {
         do {
             let landed = try TypLibrary.adopt(source: text, named: document.style.name, from: document.style.typURL)
             guard let style = StyleCatalog.libraryStyle(at: landed) else {
-                message = t("copied to %@", Paths.display(landed))
+                message = t("copied to %@", PathText.display(landed))
                 return .none
             }
             return .replace(StyleDetailScreen(style: style))

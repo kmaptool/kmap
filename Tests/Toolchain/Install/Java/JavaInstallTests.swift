@@ -8,7 +8,7 @@ final class JavaInstallTests: InstallTestCase {
         let tree = folder.appendingPathComponent("tree-\(UUID().uuidString)")
         try script(lines, at: tree.appendingPathComponent("jdk-21/bin/java"))
         let file = folder.appendingPathComponent("OpenJDK-\(UUID().uuidString).tar.gz")
-        let tar = try XCTUnwrap(Platform.which("tar"))
+        let tar = try XCTUnwrap(ProgramSearch.which("tar"))
         XCTAssertEqual(ProcessProbe.exitCode(tar, ["-czf", file.path, "-C", tree.path, "jdk-21"]), 0)
         let served = try serve(file)
         return JavaRelease(
@@ -56,7 +56,7 @@ final class JavaInstallTests: InstallTestCase {
         XCTAssertEqual(try names(in: Paths.tools), ["jdk"])
     }
 
-    /// Cancelled, the lookup fails with an error of its own.
+    /// After a cancellation the lookup fails with an error of its own.
     func testAStopGoesOnToNoOlderJava() async throws {
         let asked = Counter()
         let install = JavaInstall(context: context(), features: [25, 21]) { feature in

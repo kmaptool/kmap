@@ -10,7 +10,7 @@ final class RelationPlacerTests: SplitTestCase {
         nodes.table.seal()
         wayTable.append(ids: [10, 11], values: [0, 3])
         wayTable.seal()
-        let count = Int64(Machine.workers * 2048 * 2 + 777)
+        let count = Int64(Workers.besideIO * 2048 * 2 + 777)
         var relations: [Int64: RelationRecord] = [:], expected: [Int64: Set<UInt16>] = [:]
         for id in 0..<count {
             var record = RelationRecord()
@@ -39,7 +39,7 @@ final class RelationPlacerTests: SplitTestCase {
     }
 
     func testRelationsInACycleWithAMissingMemberGoToEveryTile() throws {
-        // 2 relations on tile 0 hold each other, and 1 of them a missing one.
+        // 2 relations on tile 0 contain each other, and 1 of them a missing one.
         for (holder, other) in [(Int64(30), Int64(31)), (31, 30)] {
             let input = try extract(
                 "cycle-\(holder).osm.pbf",

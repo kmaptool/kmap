@@ -22,7 +22,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
         XCTAssertTrue(said.contains { $0.contains("fetched again on the next build") }, "\(said)")
     }
 
-    /// The source has none such, so the header is damaged.
+    /// The source has no such format, so the header is damaged.
     func testATileOfAFormatNotReadIsFetchedAgain() throws {
         let copernicus = CopernicusDEM.glo30, files = try unreadable(copernicus)
         for file in files { try FileTools.write(Data([0x49, 0x49, 43, 0, 8, 0, 0, 0]) + Data(count: 100), to: file) }
@@ -30,14 +30,14 @@ final class TiledDEMFetchTests: ReliefTestCase {
         XCTAssertEqual(files.filter(FileTools.exists), [])
     }
 
-    /// Whole, and of another place.
+    /// Whole, but of another place.
     func testATileOfAnotherCellIsFetchedAgain() throws {
         let copernicus = CopernicusDEM.glo30, files = try unreadable(copernicus)
         let raster = try TIFFBuilder.wholeCell(cell(10, 10), of: 0x43)
         for file in files { try FileTools.write(raster, to: file) }
         try fetch(copernicus, context())
         XCTAssertEqual(files.filter(FileTools.exists), [])
-        XCTAssertEqual(FileTools.contents(of: copernicus.cacheDirectory, extension: "hgt"), [])
+        XCTAssertEqual(FolderListing.contents(of: copernicus.cacheDirectory, extension: "hgt"), [])
     }
 
     /// It opens, and 1 of its strips does not unpack.
@@ -52,12 +52,12 @@ final class TiledDEMFetchTests: ReliefTestCase {
         try fetch(copernicus, build, last: true)
         XCTAssertEqual(files.filter(FileTools.exists), [])
         XCTAssertEqual(
-            FileTools.contents(of: copernicus.cacheDirectory, extension: "hgt").map(\.lastPathComponent).sorted(),
+            FolderListing.contents(of: copernicus.cacheDirectory, extension: "hgt").map(\.lastPathComponent).sorted(),
             ["N44E035.hgt", "N45E034.hgt", "N45E035.hgt"]
         )
     }
 
-    /// It reads, and has no height. Fetched again it would be the same.
+    /// It reads, but has no heights. A new download would be the same.
     func testACellThatFailedKeepsADownloadThatReads() throws {
         let copernicus = CopernicusDEM.glo30, build = context(), empty = cell(44, 35)
         let files = try unreadable(copernicus)
@@ -82,7 +82,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
         XCTAssertEqual(files.filter(FileTools.exists), [])
     }
 
-    /// As older versions of kmap left them, and with no network.
+    /// As left by older versions of kmap, and with no network.
     func testEdgesThatDifferInTheCacheAreMadeToAgree() throws {
         try plant("COP3", "N44E034", side: 1201) { _, column in column == 1200 ? 0 : 100 }
         for name in ["N44E035", "N45E034", "N45E035"] { try plant("COP3", name, side: 1201) { _, _ in 200 } }
@@ -96,7 +96,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
         XCTAssertFalse(again.log.snapshot().contains { $0.text.contains("shared edges matched") })
     }
 
-    /// Or each build reads the edges of every tile.
+    /// Otherwise each build reads the edges of every tile.
     func testTilesThatAgreeAreRecorded() throws {
         let names = ["N44E034", "N44E035", "N45E034", "N45E035"], source = CopernicusDEM.glo90
         for name in names {
@@ -113,7 +113,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
     }
 
     #if canImport(Darwin)
-    /// Taken for settled, it would keep its edges for good.
+    /// As settled, it would keep its edges for good.
     func testATileThatCannotBeWrittenIsTriedAgain() throws {
         try plant("COP3", "N44E034", side: 1201) { _, column in column == 1200 ? 0 : 100 }
         for name in ["N44E035", "N45E034", "N45E035"] { try plant("COP3", name, side: 1201) { _, _ in 200 } }
@@ -123,7 +123,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
         for (isHeld, said) in [(true, "could not be written"), (true, "could not be written"), (false, "matched")] {
             try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: tile)
             // Tiles of seconds ago are never recorded.
-            for file in FileTools.contents(of: source.cacheDirectory, extension: "hgt") {
+            for file in FolderListing.contents(of: source.cacheDirectory, extension: "hgt") {
                 try FileDates.setModified(file, to: long)
             }
             try FileManager.default.setAttributes([.immutable: isHeld], ofItemAtPath: tile)
@@ -158,7 +158,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
         let server = try LoopbackServer { _ in .init(status: status, headers: [("Content-Length", "0")]) }
         defer { server.stop() }
         let source = TifTestSource(server: server), build = context()
-        Paths.ensure(source.tifCacheDirectory)
+        Folders.ensure(source.tifCacheDirectory)
         addTeardownBlock {
             for folder in [source.tifCacheDirectory, source.cacheDirectory] { FileTools.removeIfPresent(folder) }
         }
@@ -183,7 +183,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
         }
         defer { server.stop() }
         let source = TifTestSource(server: server), build = context()
-        Paths.ensure(source.tifCacheDirectory)
+        Folders.ensure(source.tifCacheDirectory)
         addTeardownBlock {
             for folder in [source.tifCacheDirectory, source.cacheDirectory] { FileTools.removeIfPresent(folder) }
         }
@@ -196,7 +196,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
         XCTAssertTrue(source.has(cell(45, 35)))
     }
 
-    /// Its tile is there, and the download is no more.
+    /// The tile is there, and the download is gone.
     func testATileThatAnotherKmapConvertedIsNoTrouble() async throws {
         let shared = cell(44, 34), made = Locked<(tif: URL, tile: URL)?>(nil)
         let server = try LoopbackServer { _ in
@@ -209,7 +209,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
         defer { server.stop() }
         let source = TifTestSource(server: server), build = context(), tif = source.downloadedTif(shared)
         for folder in [source.tifCacheDirectory, source.cacheDirectory] {
-            Paths.ensure(folder)
+            Folders.ensure(folder)
             addTeardownBlock { FileTools.removeIfPresent(folder) }
         }
         try FileTools.write(Data("not a tiff".utf8), to: tif)
@@ -269,7 +269,7 @@ final class TiledDEMFetchTests: ReliefTestCase {
     }
 
     private func unreadable(_ source: any DEMTileSource) throws -> [URL] {
-        Paths.ensure(source.tifCacheDirectory)
+        Folders.ensure(source.tifCacheDirectory)
         addTeardownBlock { FileTools.removeIfPresent(source.tifCacheDirectory) }
         let files = cells("N44E034", "N44E035", "N45E034", "N45E035").map(source.downloadedTif)
         for file in files { try FileTools.write(Data("not a tiff".utf8), to: file) }

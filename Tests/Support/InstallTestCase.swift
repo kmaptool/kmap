@@ -4,7 +4,7 @@ import XCTest
 
 @testable import kmap
 
-/// An empty tools folder, scripts for Java, and a local server for the sites.
+/// An empty tools folder, scripts in place of Java, and a local server in place of the sites.
 class InstallTestCase: XCTestCase {
     let settings = SettingsStore()
     let log = Log()
@@ -14,17 +14,17 @@ class InstallTestCase: XCTestCase {
 
     override func setUpWithError() throws {
         try XCTSkipIf(ProcessInfo.processInfo.environment["KMAP_ROOT"] != nil, "would move real tools aside")
-        try XCTSkipUnless(Archive.isAvailable && Platform.which("zip") != nil, "no zip on this machine")
+        try XCTSkipUnless(Archive.isAvailable && ProgramSearch.which("zip") != nil, "no zip on this machine")
         folder = try scratchFolder()
-        // A Java named there goes before one that is found.
+        // It has priority over a Java that is found.
         let home = ProcessInfo.processInfo.environment["JAVA_HOME"]
         unsetenv("JAVA_HOME")
         addTeardownBlock { if let home { setenv("JAVA_HOME", home, 1) } else { unsetenv("JAVA_HOME") } }
         // Other tests leave a real mkgmap there.
         let aside = Paths.root.appendingPathComponent("tools-aside-\(UUID().uuidString)")
         if FileTools.exists(Paths.tools) { try FileTools.move(Paths.tools, to: aside) }
-        Paths.ensure(Paths.tools)
-        Paths.ensure(Paths.locks)
+        Folders.ensure(Paths.tools)
+        Folders.ensure(Paths.locks)
         addTeardownBlock {
             FileTools.removeIfPresent(Paths.tools)
             if FileTools.exists(aside) { try FileTools.move(aside, to: Paths.tools) }
@@ -37,7 +37,7 @@ class InstallTestCase: XCTestCase {
     }
 
     func script(_ lines: String, at url: URL) throws {
-        Paths.ensure(url.deletingLastPathComponent())
+        Folders.ensure(url.deletingLastPathComponent())
         try FileTools.write("#!/bin/sh\n\(lines)\n", to: url)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
@@ -82,11 +82,11 @@ class InstallTestCase: XCTestCase {
         let tree = folder.appendingPathComponent("tree-\(UUID().uuidString)")
         for (name, text) in files {
             let file = tree.appendingPathComponent(name)
-            Paths.ensure(file.deletingLastPathComponent())
+            Folders.ensure(file.deletingLastPathComponent())
             try FileTools.write(text, to: file)
         }
-        Paths.ensure(url.deletingLastPathComponent())
-        let zip = try XCTUnwrap(Platform.which("zip"))
+        Folders.ensure(url.deletingLastPathComponent())
+        let zip = try XCTUnwrap(ProgramSearch.which("zip"))
         XCTAssertEqual(ProcessProbe.exitCode("/bin/sh", ["-c", "cd '\(tree.path)' && '\(zip)' -qr '\(url.path)' ."]), 0)
         return url
     }
@@ -96,7 +96,7 @@ class InstallTestCase: XCTestCase {
     func stock(in home: URL = MkgmapRelease.folder) throws -> URL {
         let jar = home.appendingPathComponent(MkgmapRelease.jarName)
         try zip(["mkgmap-version.properties": "svn.version: 7\n"], to: jar)
-        Paths.ensure(MkgmapJar.libraries(beside: jar))
+        Folders.ensure(MkgmapJar.libraries(beside: jar))
         try FileTools.write("library", to: MkgmapJar.libraries(beside: jar).appendingPathComponent("a.jar"))
         return jar
     }

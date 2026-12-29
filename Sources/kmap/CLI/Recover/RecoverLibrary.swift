@@ -3,7 +3,7 @@ import Foundation
 enum RecoverLibrary {
     /// Found by the TYP, as it may be renamed; else taken from the map.
     static func entry(forMap path: String) -> RecoverLibraryEntry {
-        let map = Paths.expand(path)
+        let map = PathText.expand(path)
         if let typ = RecoveredStyles().style(ofMap: map) { return .style(typ) }
         guard !CLIOutput.isJSON else {
             return .ended(
@@ -18,7 +18,7 @@ enum RecoverLibrary {
             return .ended(CLIExit.failed)
         }
         do {
-            let taken = try TypLibrary.take(at: map)
+            let taken = try TypImport.take(at: map)
             CLILog.line("\(taken.url.lastPathComponent) taken into the library")
             return .style(taken.url)
         } catch {
@@ -38,7 +38,7 @@ enum RecoverLibrary {
             StyleIDs.distinct(library, owners: StyleIDOwners.load()).first {
                 $0.typURL?.standardizedFileURL == saved.standardizedFileURL
             }?.id
-            ?? "typ:" + FileTools.slugify(saved.deletingPathExtension().lastPathComponent)
+            ?? "typ:" + Slug.of(saved.deletingPathExtension().lastPathComponent)
         if saved != typ {
             let kept = typ.lastPathComponent
             CLILog.line(t("%@ has changes and is kept; the recovered style is saved as a new style", kept))

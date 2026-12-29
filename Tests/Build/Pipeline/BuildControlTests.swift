@@ -14,7 +14,7 @@ final class BuildControlTests: XCTestCase {
         XCTAssertThrowsError(try control.stopIfCancelled()) { XCTAssertTrue($0 is CancellationError) }
     }
 
-    /// The 2 can race.
+    /// Both orders are possible.
     func testWhatIsMadeAfterAStopIsStoppedAtOnce() async {
         let control = BuildControl(), heard = Locked(false)
         control.cancel()
@@ -70,7 +70,7 @@ final class BuildControlTests: XCTestCase {
         XCTAssertNoThrow(try control.rethrowIfFinal(DownloadError.badStatus(502)))
         XCTAssertThrowsError(try control.rethrowIfFinal(CancellationError()))
         XCTAssertThrowsError(try control.rethrowIfFinal(CocoaError(.fileWriteOutOfSpace))) {
-            XCTAssertTrue(FileTools.isOutOfSpace($0))
+            XCTAssertTrue(OutOfSpace.isCause(of: $0))
         }
     }
 }

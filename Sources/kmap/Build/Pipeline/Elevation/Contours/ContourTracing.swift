@@ -10,7 +10,7 @@ struct ContourTracing: BuildStep {
     func run(_ extracts: [URL]) async throws -> [URL] {
         let folder = workDirectory.appendingPathComponent("contours", isDirectory: true)
         FileTools.removeIfPresent(folder)
-        Paths.ensure(folder)
+        Folders.ensure(folder)
         let cells = relief.ground.contourCells
         log.append("\(cells.count) cell(s) to contour at \(recipe.contourInterval) m")
         let (files, read) = try await trace(cells, of: extracts, into: folder)
@@ -28,7 +28,7 @@ struct ContourTracing: BuildStep {
     ///   A file of an earlier build may not have been deleted.
     private func trace(_ cells: [BBox], of extracts: [URL], into folder: URL) async throws -> (files: [URL], read: Int)
     {
-        let limits = ContourLimits(context: context), lanes = Machine.workers
+        let limits = ContourLimits(context: context), lanes = Workers.besideIO
         let outline = await limits.outline()
         let finding = board.report(.elevationBuild).part(.water, of: progress.course)
         let water = await timings.measure(.elevationBuild, "find the water") {
@@ -40,7 +40,7 @@ struct ContourTracing: BuildStep {
             mask: outline,
             water: water,
             folder: folder,
-            memory: MemoryBudget(bytes: Machine.bytesForLanes)
+            memory: MemoryBudget(bytes: MachineMemory.bytesForStage)
         )
         let traced = Counter(), files = Locked<[Int: URL]>([:])
         let watch = watch(of: cells.count) { traced.value }

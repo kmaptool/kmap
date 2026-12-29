@@ -29,7 +29,7 @@ final class InstallSequenceTests: XCTestCase {
         let made = await run(
             InstallSequence(plan: plan) { id, _, _ in
                 asked.withLock { $0.append(id) }
-                throw InstallStandIn.Failed()
+                throw InstallFailed()
             }
         )
         XCTAssertEqual(made.code, CLIExit.failed)

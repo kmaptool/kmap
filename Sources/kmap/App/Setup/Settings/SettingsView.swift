@@ -1,6 +1,6 @@
 import Foundation
 
-/// The settings drawn: a row per field with its help under it, and the open list.
+/// A row per field with its help under it, and the open list.
 @MainActor
 struct SettingsView {
     private static let helpIndent = 20
@@ -10,8 +10,7 @@ struct SettingsView {
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
         let fields = SettingsField.allCases
-        // 2 rows per field, and the last row for the message. On a short terminal the window
-        // follows the selected field.
+        // 2 rows per field, and the last row for the message.
         let visible = max(1, (rect.h - 1) / 2)
         let rowsRect = Widgets.rowsBeside(scrollBarOf: rect, count: fields.count, visible: visible)
         screen.pickerRow = nil
@@ -84,8 +83,8 @@ struct SettingsView {
         let settings = ctx.settings.settings
         switch field {
         case .uiLanguage: return L10n.current.nativeName
-        case .output: return Paths.display(settings.outputURL)
-        case .work: return Paths.display(settings.workURL)
+        case .output: return PathText.display(settings.outputURL)
+        case .work: return PathText.display(settings.workURL)
         case .connections: return "\(settings.downloadConnections)"
         case .toolchainUpdates: return settings.toolchainUpdates.title
         case .heap:
@@ -95,7 +94,7 @@ struct SettingsView {
         case .keepWork: return settings.keepWorkFiles ? t("on") : t("off")
         case .mkgmapJar:
             guard settings.mkgmapJar.isEmpty else { return settings.mkgmapJar }
-            return ctx.toolchain.findMkgmap().map { Paths.display($0.url) } ?? t("not found")
+            return ctx.toolchain.findMkgmap().map { PathText.display($0.url) } ?? t("not found")
         case .javaBinary:
             guard settings.javaBinary.isEmpty else { return settings.javaBinary }
             return ctx.toolchain.findJava()?.path ?? t("not found")

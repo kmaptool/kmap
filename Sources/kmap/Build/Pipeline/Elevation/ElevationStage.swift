@@ -17,8 +17,8 @@ struct ElevationStage: BuildStep {
         }
         board.set(.elevation, .running, t("preparing"))
         SummitHeights(context: context, relief: relief).clear()
-        Paths.ensure(Paths.hgtCache)
-        guard recipe.coverage.isValid else { throw BuildError.noBoundingBox(recipe.mapName) }
+        Folders.ensure(Paths.hgtCache)
+        guard recipe.coverage.isValid else { throw BuildError.noBoundingBox(recipe.names.regions) }
         await relief.ground.trim(log: log) { [control] in control.isCancelled }
         log.step("elevation data for \(max(1, relief.ground.cells.count)) × 1° tile(s) from \(recipe.demSources)")
 

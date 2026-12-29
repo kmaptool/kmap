@@ -18,8 +18,8 @@ struct HGTSeams {
         return apply(HGTSeam(of: cell, in: directory, grid, lines: lines), to: &tile, lines: lines, repeating: false)
     }
 
-    /// Gives the samples of a new tile, already in the folder, to those around it. Returns the
-    /// tiles changed, and those that could not be written. Under the lock of the folder.
+    /// Gives the samples of a new tile to those around it, under the lock of the folder.
+    /// - Returns: the tiles changed, and those that could not be written.
     func share(_ tile: HGTTile, of cell: DegreeCell) throws -> (changed: [DegreeCell], failed: [DegreeCell]) {
         var changed: [DegreeCell] = [], failed: [DegreeCell] = []
         for taker in Self.takers where differs(taker, from: tile, of: cell) {
@@ -33,9 +33,8 @@ struct HGTSeams {
         return (changed, failed)
     }
 
-    /// Settles tiles of a map, and the others of it that this changes. An edge with no heights at
-    /// all, that no other tile has, gets the last samples again. The folder is locked for a tile at
-    /// a time.
+    /// Settles tiles of a map, and those around that this changes. An edge without heights, that no
+    /// other tile has, repeats the last samples. The folder is locked per tile.
     /// - Parameter beforeEach: a stop throws from here.
     func settle(
         _ cells: [DegreeCell],
@@ -105,7 +104,7 @@ struct HGTSeams {
         do {
             try FileTools.write(Data(tile.bytes), to: file, through: ElevationPart(of: file).url)
             return .changed
-        } catch  where !FileTools.isOutOfSpace(error) {
+        } catch  where !OutOfSpace.isCause(of: error) {
             // On Windows another program may hold the file open.
             return .unwritten
         }

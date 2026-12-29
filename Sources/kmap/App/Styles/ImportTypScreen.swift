@@ -1,7 +1,6 @@
 import Foundation
 
-/// Imports a TYP from the Garmin folders of every volume, or from a path. The original is never
-/// written to.
+/// Imports a TYP from the Garmin folders of the volumes, or from a path. The original stays.
 final class ImportTypScreen: Screen {
     typealias Pending = (url: URL, detail: [(label: String, value: String)])
 
@@ -14,14 +13,14 @@ final class ImportTypScreen: Screen {
     var path = ""
     var notice = Notice()
 
-    /// A bare TYP leaves the rules out. Asked before the rights.
+    /// For a bare TYP, which has no rules. Before the question of rights.
     var warning: Question<Pending>?
     var asking: Question<Pending>?
-    /// After a `.img`. Asked, as reading a map takes minutes.
+    /// After a `.img`, as reading a map takes minutes.
     var offering: Question<(img: URL, typ: URL)>?
 
     /// By fingerprint and by product.
-    var held = TypLibrary.Held()
+    var held = HeldTyps()
 
     var page: Page {
         Page(t("import a TYP"), subject: mode == .found ? nil : t("by path"), keys: keys)
@@ -61,7 +60,7 @@ final class ImportTypScreen: Screen {
         refreshHeld()
         let output = ctx.settings.settings.outputURL
         scan = Task.detached(priority: .utility) { [weak self] in
-            let found = TypLibrary.discover(excluding: output)
+            let found = TypDiscovery.discover(excluding: output)
             guard !Task.isCancelled, let self else { return }
             await MainActor.run {
                 self.candidates = found
@@ -71,7 +70,7 @@ final class ImportTypScreen: Screen {
     }
 
     func refreshHeld() {
-        held = TypLibrary.held()
+        held = HeldTyps(in: TypLibrary.directory)
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
@@ -143,7 +142,7 @@ final class ImportTypScreen: Screen {
         case .enter:
             let trimmed = path.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { return .none }
-            ask(about: Paths.expand(trimmed), candidate: nil)
+            ask(about: PathText.expand(trimmed), candidate: nil)
         case .esc:
             scan?.cancel()
             return .pop
@@ -156,7 +155,7 @@ final class ImportTypScreen: Screen {
     private func startingPoint() -> URL? {
         let trimmed = path.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
-        let url = Paths.expand(trimmed)
+        let url = PathText.expand(trimmed)
         return FileTools.exists(url) ? url : nil
     }
 }

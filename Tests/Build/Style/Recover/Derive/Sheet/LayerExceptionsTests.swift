@@ -14,7 +14,7 @@ final class LayerExceptionsTests: DeriveTestCase {
         to sheet: [String] = []
     ) throws -> [String] {
         try FileTools.write((rule ?? layer) + "\n", to: folder.appendingPathComponent("polygons"))
-        let rules = DefaultRuleBook.load(from: folder)
+        let rules = DefaultRuleBookReader.book(from: folder)
         func objects(_ kinds: [([String: String], Int)], from first: Int64) -> [Int64: [String: String]] {
             var id = first
             return kinds.reduce(into: [:]) { sources, kind in

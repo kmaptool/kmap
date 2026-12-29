@@ -41,7 +41,7 @@ enum WarmStartFiles {
     /// A cache read is marked used; a recording gets its folder.
     static func prepare(for plan: WarmStartPlan) {
         if let recording = plan.recording {
-            Paths.ensure(recording.deletingLastPathComponent())
+            Folders.ensure(recording.deletingLastPathComponent())
         } else if let cache = plan.cache, !plan.options.isEmpty {
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: cache.path)
         }
@@ -53,7 +53,7 @@ enum WarmStartFiles {
 
     /// A younger one may be another build's.
     static func leftovers(keeping keep: URL?, in directory: URL = directory, now: Date = Date()) -> [URL] {
-        FileTools.contents(of: directory).filter {
+        FolderListing.contents(of: directory).filter {
             guard isOurs($0), $0.lastPathComponent != keep?.lastPathComponent,
                 let touched = FileTools.modified(of: $0)
             else { return false }
@@ -64,7 +64,8 @@ enum WarmStartFiles {
 
     static func forgetAll(for jar: URL, in directory: URL = directory) {
         let start = prefix(of: jar)
-        for file in FileTools.contents(of: directory) where isOurs(file) && file.lastPathComponent.hasPrefix(start) {
+        for file in FolderListing.contents(of: directory) where isOurs(file) && file.lastPathComponent.hasPrefix(start)
+        {
             FileTools.removeIfPresent(file)
         }
     }

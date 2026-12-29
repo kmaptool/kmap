@@ -22,7 +22,7 @@ final class InstalledToolsTests: InstallTestCase {
         XCTAssertNil(toolchain.mkgmapSearch.stock(of: ["7"]))
     }
 
-    /// `--version` works, and its classes would not load.
+    /// `--version` works, but the classes would not load.
     func testAPatchTooNewForTheJavaGivesWayToTheStockJarAndIsShown() throws {
         useJava(try jdk())
         try stock()
@@ -81,7 +81,7 @@ final class InstalledToolsTests: InstallTestCase {
         useJava(try jdk())
         try stock()
         try patched("patch-version: 1\n")
-        try FileTools.move(MkgmapPatch.jar, to: FileTools.setAside(MkgmapPatch.jar))
+        try FileTools.move(MkgmapPatch.jar, to: SideNames.aside(MkgmapPatch.jar))
         XCTAssertTrue(toolchain.patchIsStale)
     }
 
@@ -120,7 +120,7 @@ final class InstalledToolsTests: InstallTestCase {
         XCTAssertNil(JavaProbe.runtime(at: java.path, compilerNeeded: true))
     }
 
-    /// Builds pass over such a path too.
+    /// Builds skip such a path too.
     func testAPathOfTheSettingsThatIsNoMkgmapDoesNotHideTheStockJar() throws {
         try stock()
         let junk = folder.appendingPathComponent("junk.jar")
@@ -153,7 +153,7 @@ final class InstalledToolsTests: InstallTestCase {
         let java = folder.appendingPathComponent("broken/java")
         try script("echo \"Error: Invalid or corrupt jarfile $2\"; echo 'openjdk version \"21\"'", at: java)
         useJava(java)
-        Paths.ensure(MkgmapRelease.folder)
+        Folders.ensure(MkgmapRelease.folder)
         try FileTools.write("cut", to: MkgmapRelease.jar)
         XCTAssertNil(toolchain.findMkgmap())
         XCTAssertNil(toolchain.mkgmapSearch.stock(of: ["7"]))
@@ -221,7 +221,7 @@ final class InstalledToolsTests: InstallTestCase {
 
     func testAJavaOfTheSettingsThatDoesNotRunIsOnTheRow() throws {
         settings.overrideForRun { $0.javaBinary = "/nowhere/java" }
-        // With no other Java, how to get one follows.
+        // Without another Java the note also has the way to get one.
         let note = try XCTUnwrap(try row(.java, toolchain).note)
         XCTAssertTrue(note.hasPrefix(t("java from the settings does not work — not used")), note)
     }
@@ -235,7 +235,7 @@ final class InstalledToolsTests: InstallTestCase {
         XCTAssertEqual(toolchain.mkgmapSearch.stock(of: ["9"])?.path, other.path)
     }
 
-    /// The path stays in the settings, and is not the one in use.
+    /// The path stays in the settings, but is not in use.
     func testAPathOfTheSettingsThatIsNotUsedIsOnTheRow() throws {
         useJava(try jdk())
         try stock()
@@ -246,7 +246,7 @@ final class InstalledToolsTests: InstallTestCase {
         XCTAssertEqual(mkgmap.note, t("mkgmap.jar from the settings does not work — not used"))
     }
 
-    /// kmap can have installed unzip meanwhile.
+    /// kmap may have installed unzip meanwhile.
     func testTheArchiverIsLookedForAgainAfterAnInstall() throws {
         Archive.forget()
         XCTAssertNil(Archive.remembered { nil })
@@ -254,7 +254,7 @@ final class InstalledToolsTests: InstallTestCase {
         XCTAssertTrue(Archive.isAvailable)
     }
 
-    /// A 2nd run takes time, and may answer otherwise where Java is being replaced.
+    /// A 2nd run takes time, and may differ while Java is being replaced.
     func testJavaIsRunOncePerSearch() throws {
         let java = folder.appendingPathComponent("jdk/bin/java"), runs = folder.appendingPathComponent("runs")
         try script("echo run >> '\(runs.path)'; echo 'openjdk version \"21.0.1\"' >&2", at: java)
@@ -266,7 +266,7 @@ final class InstalledToolsTests: InstallTestCase {
     func testAJavaSetAsideByAnInstallCutShortIsPutBack() throws {
         let java = OwnJava.home.appendingPathComponent("bin/java")
         try script("echo 'openjdk version \"99.0.1\"' >&2", at: java)
-        try FileTools.move(OwnJava.home, to: FileTools.setAside(OwnJava.home))
+        try FileTools.move(OwnJava.home, to: SideNames.aside(OwnJava.home))
         XCTAssertEqual(toolchain.findJava()?.path, java.path)
     }
 

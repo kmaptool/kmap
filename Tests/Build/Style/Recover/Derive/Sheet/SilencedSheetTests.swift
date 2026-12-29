@@ -38,7 +38,7 @@ final class SilencedSheetTests: DeriveTestCase {
     func testARuleWithAnyWitnessOnItsOwnNumberIsNotSilenced() throws {
         try "amenity=police [0x3001 resolution 24]\nbarrier=border_control [0x3006 resolution 20]\n"
             .write(to: folder.appendingPathComponent("points"), atomically: true, encoding: .utf8)
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
         for (posts, isSilenced) in [(2, false), (0, true)] {
             var seed: Int64 = 0
             let seen = [(["amenity": "police"], 80), (["barrier": "border_control"], posts)]
@@ -58,7 +58,7 @@ final class SilencedSheetTests: DeriveTestCase {
     func testASettlementIsNotSilenced() throws {
         try "place=city [0x0300 resolution 12]\ntourism=hotel [0x2c01 resolution 24]\n"
             .write(to: folder.appendingPathComponent("points"), atomically: true, encoding: .utf8)
-        rules = DefaultRuleBook.load(from: folder)
+        rules = DefaultRuleBookReader.book(from: folder)
         var seed: Int64 = 0
         let report = derive(
             ["P2f01": forCode(.point, 0x2f01, seed: &seed, [(["amenity": "fuel"], 90)])],
@@ -158,7 +158,7 @@ final class SilencedSheetTests: DeriveTestCase {
             typDefined: [.point: [0x2a0a, 0x2a0b]],
             undrawn: .of([.point: [0x2a0a]]),
             readings: [DeriveKeys.code(.point, 0x2a0c): MiniRuleBook.reading(.point, 0x2a0c, foreign: false, [:])],
-            rules: DefaultRuleBook.load(from: folder)
+            rules: DefaultRuleBookReader.book(from: folder)
         ).lines().filter { $0.contains("cuisine") }
         XCTAssertEqual(
             sheet,
@@ -198,7 +198,7 @@ final class SilencedSheetTests: DeriveTestCase {
                 reached: ReachedRules(claimed: [:], witnessed: WitnessedRules()),
                 typDefined: [.point: [0x2f12, 0x2f13]],
                 witnesses: RuleWitnesses(report, numbers),
-                rules: DefaultRuleBook.load(from: folder)
+                rules: DefaultRuleBookReader.book(from: folder)
             ).lines().filter { $0.hasPrefix("- ") && $0.contains("0x2f1") }
             XCTAssertEqual(
                 sheet,
@@ -223,7 +223,7 @@ final class SilencedSheetTests: DeriveTestCase {
             reached: ReachedRules(claimed: [:], witnessed: WitnessedRules()),
             typDefined: [.line: [0x2c]],
             undrawn: .of([.line: [0x2c, 0x2d]]),
-            rules: DefaultRuleBook.load(from: folder)
+            rules: DefaultRuleBookReader.book(from: folder)
         ).lines().filter { !$0.hasPrefix("#") }
         XCTAssertEqual(
             Array(sheet.prefix(8)),
@@ -256,7 +256,7 @@ final class SilencedSheetTests: DeriveTestCase {
             claims: RuleClaims(defaultsOf: []),
             reached: ReachedRules(claimed: [:], witnessed: WitnessedRules()),
             typDefined: [.area: [0x01]],
-            rules: DefaultRuleBook.load(from: folder)
+            rules: DefaultRuleBookReader.book(from: folder)
         ).lines().filter { $0.contains("natural=scrub") || $0.contains("natural=heath") }
         XCTAssertEqual(
             sheet,
@@ -282,7 +282,7 @@ final class SilencedSheetTests: DeriveTestCase {
             reached: ReachedRules(claimed: [:], witnessed: WitnessedRules()),
             typDefined: [.point: [0x2c0e]],
             undrawn: undrawn,
-            rules: DefaultRuleBook.load(from: folder)
+            rules: DefaultRuleBookReader.book(from: folder)
         ).lines()
         XCTAssertTrue(sheet.contains("+ sport=climbing & tourism!=attraction [0x2c0e resolution 25]"), "\(sheet)")
     }
@@ -298,7 +298,7 @@ final class SilencedSheetTests: DeriveTestCase {
             reached: ReachedRules(claimed: [:], witnessed: WitnessedRules()),
             typDefined: [.line: [0x01]],
             undrawn: undrawn,
-            rules: DefaultRuleBook.load(from: folder)
+            rules: DefaultRuleBookReader.book(from: folder)
         ).lines(after: sheet).prefix { $0 != "@@ polygons" }
     }
 

@@ -9,7 +9,7 @@ final class ExtractFetchTests: WholeBuildTestCase {
     private var sum: String { MD5.hex(of: bytes) }
 
     func testAWholeFileAStoppedRunLeftIsOnlyChecked() async throws {
-        Paths.ensure(landing.deletingLastPathComponent())
+        Folders.ensure(landing.deletingLastPathComponent())
         try FileTools.write(bytes, to: landing)
         let build = try await fetch()
         XCTAssertEqual(server.fetches.value, 0)
@@ -19,7 +19,7 @@ final class ExtractFetchTests: WholeBuildTestCase {
     }
 
     func testAFileOfAnotherSumLeftThereIsFetchedOver() async throws {
-        Paths.ensure(landing.deletingLastPathComponent())
+        Folders.ensure(landing.deletingLastPathComponent())
         try FileTools.write(Data("an older extract".utf8), to: landing)
         _ = try await fetch()
         XCTAssertEqual(try Data(contentsOf: cachedExtract), bytes)
@@ -55,7 +55,7 @@ final class ExtractFetchTests: WholeBuildTestCase {
         XCTAssertEqual(CacheStamp.read(besides: cachedExtract)?.md5, sum)
     }
 
-    /// It is of the check by then.
+    /// By then the line is of the check.
     func testTheProgressLineIsNotWrittenAfterTheDownload() async throws {
         let isMute = server.isMute, size = bytes.count, landing = landing
         server.md5.withLock { $0 = nil }
@@ -71,7 +71,7 @@ final class ExtractFetchTests: WholeBuildTestCase {
         _ = try await settled(run, "the download").get()
     }
 
-    /// It was published between the question and the download.
+    /// It was published between the probe and the download.
     func testTheStampHasTheDateOfTheFileThatCame() async throws {
         let later = "Wed, 07 Oct 2026 20:00:00 GMT"
         server.dates.withLock { $0.append(later) }
@@ -79,12 +79,12 @@ final class ExtractFetchTests: WholeBuildTestCase {
         XCTAssertEqual(CacheStamp.read(besides: cachedExtract)?.lastModified, later)
     }
 
-    /// Or an older one that a proxy offers later is taken for a newer.
+    /// Otherwise an older one offered later by a proxy would count as newer.
     func testACheckedCopyKeepsItsDateWhereTheServerTellsNone() async throws {
         _ = try await fetch()
         server.headFails.withLock { $0 = true }
-        for (recorded, date) in [(sum, LoopbackServer.Reply.modified), (nil, nil)] {
-            CacheStamp(size: Int64(bytes.count), lastModified: LoopbackServer.Reply.modified, md5: recorded)
+        for (recorded, date) in [(sum, LoopbackReply.modified), (nil, nil)] {
+            CacheStamp(size: Int64(bytes.count), lastModified: LoopbackReply.modified, md5: recorded)
                 .write(besides: cachedExtract)
             let build = try await fetch()
             XCTAssertTrue(said(build, "cached extract is current"))
@@ -92,12 +92,12 @@ final class ExtractFetchTests: WholeBuildTestCase {
         }
     }
 
-    /// Or the next build fetches it all again.
+    /// Otherwise the next build downloads it again.
     func testAnExtractWithNoSumIsStampedAnyway() async throws {
         server.md5.withLock { $0 = nil }
         let build = try await fetch()
         XCTAssertTrue(said(build, "no .md5 to be had"))
-        XCTAssertEqual(CacheStamp.read(besides: cachedExtract)?.lastModified, LoopbackServer.Reply.modified)
+        XCTAssertEqual(CacheStamp.read(besides: cachedExtract)?.lastModified, LoopbackReply.modified)
         let again = try await fetch()
         XCTAssertEqual(again.board.status(of: .download), .skipped)
     }
@@ -117,21 +117,21 @@ final class ExtractFetchTests: WholeBuildTestCase {
     }
 
     func testWhatAnotherKmapFetchedMeanwhileIsNotFetchedAgain() async throws {
-        try await fetchAfterAnother(dated: LoopbackServer.Reply.modified)
+        try await fetchAfterAnother(dated: LoopbackReply.modified)
     }
 
-    /// Proxies of a mirror differ, and this one still has the extract before.
+    /// Proxies of a mirror differ, and this one still has the older extract.
     func testANewerExtractOfAnotherKmapStays() async throws {
         try await fetchAfterAnother(dated: "Fri, 01 Jan 2100 00:00:00 GMT")
     }
 
-    /// The mirror gave nothing on the file. The copy there at the start was not enough.
+    /// The mirror has no data on the file, and the copy found at the start was not enough.
     func testWhatAnotherKmapFetchedFromASilentMirrorIsTaken() async throws {
         for (hasOld, comes) in [(false, true), (true, true), (true, false)] {
             let build = context(), server = server!
             FileTools.removeIfPresent(cachedExtract)
             if hasOld { try FileTools.write("old", to: cachedExtract) }
-            Paths.ensure(landing.deletingLastPathComponent())
+            Folders.ensure(landing.deletingLastPathComponent())
             let held = Locked<HeldLock?>(try await Downloader(log: Log()).holdingDownload(of: landing))
             let job = ExtractJob(
                 region: build.recipe.regions[0],
@@ -148,7 +148,7 @@ final class ExtractFetchTests: WholeBuildTestCase {
             try await eventually("the wait") { said(build, "another kmap") }
             if comes {
                 try FileTools.write(bytes, to: cachedExtract)
-                CacheStamp(size: Int64(bytes.count), lastModified: LoopbackServer.Reply.modified, md5: nil)
+                CacheStamp(size: Int64(bytes.count), lastModified: LoopbackReply.modified, md5: nil)
                     .write(besides: cachedExtract)
             } else {
                 // Put back by a repair that failed.
@@ -162,7 +162,7 @@ final class ExtractFetchTests: WholeBuildTestCase {
     }
 
     private func fetchAfterAnother(dated modified: String) async throws {
-        Paths.ensure(landing.deletingLastPathComponent())
+        Folders.ensure(landing.deletingLastPathComponent())
         let held = Locked<HeldLock?>(try await Downloader(log: Log()).holdingDownload(of: landing))
         let build = context()
         let run = Task { try await DownloadStage(context: build).run() }
@@ -186,7 +186,7 @@ final class ExtractFetchTests: WholeBuildTestCase {
 
     /// The answer from before the first region is old by the last.
     func testAServerThatIsGoneStaysSoForTheNextExtract() async throws {
-        Paths.ensure(landing.deletingLastPathComponent())
+        Folders.ensure(landing.deletingLastPathComponent())
         try FileTools.write(bytes, to: landing)
         let build = context(), sum = sum
         var job = ExtractJob(

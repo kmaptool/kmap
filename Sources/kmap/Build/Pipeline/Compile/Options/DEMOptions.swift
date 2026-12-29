@@ -1,8 +1,8 @@
 import Foundation
 
 struct DEMOptions {
-    /// In map units, for the far zooms; smaller is finer and slower. Goes with
-    /// `LevelsProfile.demBands`.
+    /// In map units, for the far zooms; smaller is finer and slower. Goes with the bands of
+    /// `DEMSpacing`.
     static let overviewDistance = 424192
 
     let recipe: BuildRecipe
@@ -17,7 +17,7 @@ struct DEMOptions {
     func all(_ cells: [URL], runIn outputDir: URL) -> [String] {
         var options = [
             Self.cells(cells, runIn: outputDir),
-            "--dem-dists=" + recipe.levels.demDists(oneArcSecond: relief.store.isOneArcSecond),
+            "--dem-dists=" + DEMSpacing.list(for: recipe.levels, oneArcSecond: relief.store.isOneArcSecond),
             "--dem-interpolation=auto"
         ]
         if FileTools.exists(relief.outline.file) { options.append("--dem-poly=\(relief.outline.file.nativePath)") }

@@ -27,7 +27,7 @@ final class CodeReaderTests: DeriveTestCase {
             "man_made=* & man_made ~ '.*pipe.*' [0x28 resolution 22]\n",
             to: folder.appendingPathComponent("lines")
         )
-        let rules = DefaultRuleBook.load(from: folder)
+        let rules = DefaultRuleBookReader.book(from: folder)
         var seed: Int64 = 0
         let code = forCode(
             .line,
@@ -46,7 +46,7 @@ final class CodeReaderTests: DeriveTestCase {
             "shop=* { set x:y=z; add name='${shop}' }\nshop=ticket & name=* & ref=* [0x01]\nshop=ticket & name=* [0x02]\n",
             to: folder.appendingPathComponent("points")
         )
-        let rules = DefaultRuleBook.load(from: folder)
+        let rules = DefaultRuleBookReader.book(from: folder)
         XCTAssertTrue(rules.absent.made.isSuperset(of: ["x:y", "name"]))
         var seed: Int64 = 0
         let code = forCode(.point, 0x2f01, seed: &seed, [(["shop": "ticket"], 5)])
@@ -138,7 +138,7 @@ final class CodeReaderTests: DeriveTestCase {
             """,
             to: folder.appendingPathComponent("lines")
         )
-        let rules = DefaultRuleBook.load(from: folder)
+        let rules = DefaultRuleBookReader.book(from: folder)
         var seed: Int64 = 0
         let code = forCode(
             .line,
@@ -213,7 +213,7 @@ final class CodeReaderTests: DeriveTestCase {
             code.sightings[id]?.add(SourceSighting(resolution: 21))
         }
         let levels = MapLevels(closest: ZoomSet([24]), others: ZoomSet([19, 21, 23]))
-        let reader = CodeReader(rules: DefaultRuleBook.load(from: folder), levels: levels)
+        let reader = CodeReader(rules: DefaultRuleBookReader.book(from: folder), levels: levels)
         XCTAssertEqual(
             try XCTUnwrap(reader.reading("Pa", code).reading).buckets.values.map(\.resolutions),
             [[21: 5, 22: 5, 23: 5]]

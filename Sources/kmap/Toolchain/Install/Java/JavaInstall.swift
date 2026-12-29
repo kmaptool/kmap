@@ -1,9 +1,10 @@
 import Foundation
 
-/// A JDK in kmap's own folder: by request, or where the package manager gives none.
+/// A JDK in kmap's own folder: on request, or where the package manager has none.
 struct JavaInstall: InstallStep {
     let context: InstallContext
     var features = AdoptiumCatalog.features
+
     var latest: @Sendable (_ feature: Int) async throws -> JavaRelease = {
         try await AdoptiumCatalog.latest($0)
     }
@@ -18,7 +19,7 @@ struct JavaInstall: InstallStep {
             do {
                 return try await install(feature)
             } catch {
-                // A stop comes as an error of whatever was under way.
+                // A stop appears as the error of the current operation.
                 if error.isStop || Task.isCancelled { throw CancellationError() }
                 guard let older, JavaInstallError.allowsOlder(error, than: feature) else { throw error }
                 log.append("Java \(feature): \(ErrorWords.of(error)) — Java \(older) instead")
@@ -38,11 +39,11 @@ struct JavaInstall: InstallStep {
         try await fetch(release, to: archive)
 
         let staging = StagingSweep.folder(StagingSweep.java)
-        Paths.ensure(staging)
+        Folders.ensure(staging)
         defer { FileTools.removeIfPresent(staging) }
         begin(t("unpacking"))
         try await context.unpack(archive, into: staging, format: format)
-        // A build for a newer system unpacks and does not start.
+        // A build for a newer system unpacks but does not start.
         guard let unpacked = OwnJava.java(under: staging), JavaProbe.runtime(at: unpacked.path) != nil else {
             throw JavaInstallError.doesNotRun
         }
@@ -56,7 +57,7 @@ struct JavaInstall: InstallStep {
     }
 
     private func fetch(_ release: JavaRelease, to archive: URL) async throws {
-        Paths.ensure(Paths.tools)
+        Folders.ensure(Paths.tools)
         let downloader = Downloader(log: log)
         progress?.downloading(t("downloading %@", release.name), downloader.progress)
         try await downloader.download(url: release.link, to: archive, connections: Downloader.connections)

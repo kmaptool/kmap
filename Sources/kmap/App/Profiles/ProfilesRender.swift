@@ -1,13 +1,12 @@
 import Foundation
 
-/// Drawing the profiles list, the summary of the selected one, and the last line.
 extension ProfilesScreen {
     /// Rows kept under the list for the summary and the last line.
     private static let summaryRows = 8
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
         let theme = ctx.theme
-        let currentID = ctx.settings.currentProfile.id
+        let currentID = ProfileStore(ctx.settings).current.id
         var y = s.paragraph(
             t(
                 "A profile is a saved set of build settings. Pick one on the New "

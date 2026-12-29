@@ -3,7 +3,7 @@ import Foundation
 /// Their look on kmap's numbers, from the neutral rules where given: the last build's rules lack
 /// what it hid.
 struct RecoveredLook {
-    /// Nil where the map has no TYP.
+    /// Nil where no TYP was read from the map.
     let theirs: TypSource?
     private let log: Log
     private let rules: RuleSetIndex?
@@ -30,7 +30,7 @@ struct RecoveredLook {
 
     func write(_ ported: [PortedCode], into report: inout RecoveryReport) {
         guard let theirs else {
-            log.append("the map carries no TYP — there is no look to recover")
+            log.append("no TYP was read from the map — there is no look to recover")
             return
         }
         guard let rules else {

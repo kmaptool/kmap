@@ -1,7 +1,7 @@
 // The one translation unit that turns stb_image.h into code.
 //
-// stb_image is a single public-domain header that reads PNG, JPEG, BMP and GIF —
-// the formats a person actually hands to an icon importer — and it is here because
+// stb_image is a single public-domain header that reads PNG, JPEG, BMP and GIF -
+// the formats a person actually hands to an icon importer - and it is here because
 // the alternative was ImageIO, which exists only on Apple's platforms. One decoder
 // on both means an icon imported under Linux and the same icon imported on a Mac
 // produce the same drawing, which for a file that ends up inside a map matters more

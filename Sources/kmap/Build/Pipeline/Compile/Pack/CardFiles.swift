@@ -67,7 +67,7 @@ struct CardFiles: BuildStep {
     private func writeCard(_ group: [CompiledTile], named name: String, report: ProgressReport) async throws -> Int64 {
         let produced = file(of: name), outDir = produced.deletingLastPathComponent()
         FileTools.removeIfPresent(outDir)
-        Paths.ensure(outDir)
+        Folders.ensure(outDir)
 
         // With the overview, so the far zooms read 1 small map, not every tile.
         let tileDir = group.first?.url.deletingLastPathComponent() ?? buildRoot.appendingPathComponent("tiles")

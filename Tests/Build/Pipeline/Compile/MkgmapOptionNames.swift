@@ -1,8 +1,7 @@
 import Foundation
 
-/// The options mkgmap r4924 knows, as its `help/en/options` lists them: it refuses any
-/// other with "Invalid option", whatever its own code reads. The patched jar lists the
-/// same.
+/// The options in `help/en/options` of mkgmap r4924, the same in the patched jar. Any other is
+/// refused with "Invalid option".
 enum MkgmapOptionNames {
     static let known: Set<String> = [
         "add-boundary-nodes-at-admin-boundaries",

@@ -1,16 +1,16 @@
 import Foundation
 
-/// Damage that keeps an extract's size shows only when it will not decode. The extracts are then
-/// checked, and the damaged fetched again, once.
+/// Damage that keeps an extract's size shows only when it is decoded. The damaged extracts are then
+/// fetched again, once.
 struct ExtractRepair: BuildStep {
     let context: BuildContext
 
     static func isDamage(_ error: Error) -> Bool {
-        error is PBFError || error is Deflate.Failure
+        error is PBFError || error is DeflateFailure
     }
 
-    /// The running stages go back to pending, or they keep spinning beside the download.
-    /// - Returns: nil where none was damaged and the failure is another's.
+    /// The running stages go back to pending for the download.
+    /// - Returns: nil where no extract was damaged.
     func refetch(among extracts: [URL]) async throws -> [URL]? {
         let (closingStatus, closingLine) = (board.status(of: .download), board.detail(of: .download))
         board.set(.download, .running, t("verifying cached copy"))
@@ -48,8 +48,7 @@ struct ExtractRepair: BuildStep {
         }
     }
 
-    /// By what the build has read. One without a recorded checksum counts as damaged: only a new
-    /// fetch can tell.
+    /// Without a recorded checksum an extract counts as damaged.
     func damaged(among extracts: [URL]) -> [URL] {
         let pins = ExtractPins(workDirectory: workDirectory)
         return extracts.filter { !isSound(pins.held($0), of: $0) }

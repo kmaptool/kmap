@@ -1,8 +1,7 @@
 import Foundation
 
-/// Paths of local maps the functional tests read, with the results they must produce.
-/// Located by `KMAP_TEST_MAPS`, else `~/.kmap/test-maps.json`; the tests skip when the
-/// file is absent.
+/// Local maps for the tests, with the expected results: the file in `KMAP_TEST_MAPS`, else
+/// `~/.kmap/test-maps.json`. Without it the tests are skipped.
 ///
 /// ```json
 /// { "suggestion": [ { "path": "...", "first": "region-id", "never": ["region-id"] } ],

@@ -15,7 +15,7 @@ struct ViewfinderUnpack {
         log: (String) -> Void
     ) async throws {
         let folder = ViewfinderStaging.unpackFolder(in: source.cacheDirectory)
-        try Paths.make(folder)
+        try Folders.make(folder)
         defer { FileTools.removeIfPresent(folder) }
         func trouble(unpacking names: [String] = []) async throws -> Int32? {
             let unpack = unpacker.unpack(archive, into: folder, matching: names)
@@ -36,12 +36,13 @@ struct ViewfinderUnpack {
         tiles = try Self.land(folder, for: source, log: log)
     }
 
-    /// Returns the names of the tiles. One of another size is not moved, and one in the cache
-    /// stays. A tile that does not move is an error once the others are moved.
+    /// A tile of another size stays, and so does one in the cache. A failed move is an error once
+    /// the others are moved.
+    /// - Returns: the names of the tiles.
     static func land(_ folder: URL, for source: ViewfinderDEM, log: (String) -> Void) throws -> [String] {
         var names = Set<String>()
         var trouble: Error?
-        for file in FileTools.allFiles(under: folder) where isTile(file) {
+        for file in FolderListing.allFiles(under: folder) where isTile(file) {
             let cell = DegreeCell(name: file.deletingPathExtension().lastPathComponent)
             if let cell { names.insert(cell.name) }
             guard let cell, source.grid.isWhole(file) else {
@@ -67,7 +68,7 @@ struct ViewfinderUnpack {
 
     /// Of an archive unpacked there. The path of an entry has a `/` on any system.
     private static func entries(of folder: URL, at path: String = "") -> [(name: String, file: URL)] {
-        FileTools.contents(of: folder).flatMap { file -> [(name: String, file: URL)] in
+        FolderListing.contents(of: folder).flatMap { file -> [(name: String, file: URL)] in
             let name = path + file.lastPathComponent
             return FileTools.isDirectoryItself(file) ? entries(of: file, at: name + "/") : [(name, file)]
         }
@@ -81,7 +82,7 @@ struct ViewfinderUnpack {
         defer { FileTools.removeIfPresent(trial) }
         do {
             try FileTools.fill(trial, with: Data(count: grid.bytes))
-        } catch  where FileTools.isOutOfSpace(error) {
+        } catch  where OutOfSpace.isCause(of: error) {
             throw error
         } catch {
             // Any other failure is left to the unpacker.

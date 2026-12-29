@@ -1,15 +1,15 @@
 import Foundation
 
-/// Shows a file in the desktop's file manager. Nothing happens where there is none.
+/// Nothing happens where there is no file manager.
 enum Reveal {
     /// False where there is no file manager or it did not start.
     @discardableResult
     static func show(_ url: URL) -> Bool {
-        guard let command = Platform.revealCommand(for: url) else { return false }
+        guard let command = FileReveal.command(for: url) else { return false }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: command.executable)
         process.arguments = command.arguments
-        // Not the raw-mode terminal: a file manager reading it would take kmap's keys.
+        // Not the terminal: a file manager reading it would take the keys.
         process.standardInput = ChildStreams.empty
         process.standardOutput = ChildStreams.discarded
         process.standardError = ChildStreams.discarded

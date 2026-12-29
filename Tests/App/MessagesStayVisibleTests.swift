@@ -16,7 +16,7 @@ final class MessagesStayVisibleTests: XCTestCase {
                 source: TypFixture.source,
                 named: "zz-visible-\(UUID().uuidString.prefix(8))"
             )
-            addTeardownBlock { try? TypLibrary.delete(library) }
+            addTeardownBlock { try? TypEntry.delete(library) }
             style = try XCTUnwrap(StyleCatalog.libraryStyle(at: library))
         }
     }
@@ -35,7 +35,7 @@ final class MessagesStayVisibleTests: XCTestCase {
         }
     }
 
-    /// A question whose key is not on screen must not be live: it is drawn, whole.
+    /// A question must be drawn whole, or its key must not work.
     func testTheToolchainsQuestionIsDrawnWhole() async {
         var tools: [ToolStatus] = []
         for id in [ToolID.java, .mkgmap, .patch, .sea, .bounds, .unzip] {
@@ -119,7 +119,7 @@ final class MessagesStayVisibleTests: XCTestCase {
         XCTAssertTrue(drawn(screen, 110, 40).contains(said))
     }
 
-    /// A palette longer than the terminal follows the colour painted with.
+    /// The palette scrolls to the current colour.
     func testTheColourPaintedWithIsInSight() async throws {
         let screen = try XCTUnwrap(
             PixelEditorScreen(style: style, kind: .point, code: TypFixture.iconCode, onSaved: {})
@@ -134,7 +134,7 @@ final class MessagesStayVisibleTests: XCTestCase {
         XCTAssertLessThan(screen.selected, screen.paletteScroll + screen.paletteShown)
     }
 
-    /// A finished recovery not saved is not left on 1 key, Esc or ^C.
+    /// An unsaved recovery is not closed by 1 key, Esc or ^C.
     func testAnUnsavedRecoveryIsNotLeftUnasked() async {
         let screen = RecoverScreen(img: URL(fileURLWithPath: "/tmp/x.img"), typ: URL(fileURLWithPath: "/tmp/r18.txt"))
         var report = RecoveryReport()

@@ -13,7 +13,7 @@ final class ExtractServer: Sendable {
     /// The checksum is not answered meanwhile.
     let isMute = Locked(false)
     /// The date at each HEAD in turn, the last one from then on.
-    let dates = Locked([LoopbackServer.Reply.modified])
+    let dates = Locked([LoopbackReply.modified])
     /// Run once, at the first request for the extract.
     let meanwhile = Locked<(@Sendable () -> Void)?>(nil)
     let fetches = Counter()
@@ -24,7 +24,7 @@ final class ExtractServer: Sendable {
         md5 = Locked(MD5.hex(of: bytes))
         let (body, md5, failing, headFails, meanwhile, fetches) = (body, md5, failing, headFails, meanwhile, fetches)
         let (latestIsGone, isMute, dates) = (latestIsGone, isMute, dates)
-        let refusal = LoopbackServer.Reply(status: 404, headers: [("Content-Length", "0")])
+        let refusal = LoopbackReply(status: 404, headers: [("Content-Length", "0")])
         server = try LoopbackServer { request in
             let isExtract = request.path.hasSuffix(".pbf")
             if request.path.contains("latest"), latestIsGone.withLock({ $0 }) { return refusal }

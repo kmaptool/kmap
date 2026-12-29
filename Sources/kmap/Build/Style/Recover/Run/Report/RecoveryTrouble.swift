@@ -42,9 +42,9 @@ enum RecoveryTrouble: Error, CustomStringConvertible, LocalizedError {
         case .unreadableExtract(let url, let error):
             return "\(url.lastPathComponent): \(error)"
         case .noSuchMap(let url):
-            return "no such map: \(Paths.display(url))"
+            return "no such map: \(PathText.display(url))"
         case .noSuchExtract(let url):
-            return "no such extract: \(Paths.display(url))"
+            return "no such extract: \(PathText.display(url))"
         case .noExtracts(let frame):
             return "no cached extract covers \(frame.display) — download the region"
                 + " first, or pass --extract"

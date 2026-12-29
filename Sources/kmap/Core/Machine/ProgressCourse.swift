@@ -20,15 +20,13 @@ struct ProgressCourse<Part: Hashable & Sendable>: Sendable {
         self.widths = widths
     }
 
+    init(weights: [Double]) where Part == Int {
+        self.init(weights.enumerated().map { (part: $0.offset, weight: $0.element) })
+    }
+
     /// 0 for an unknown part.
     func position(_ part: Part, at fraction: Double = 0) -> Double {
         guard let start = starts[part], let width = widths[part] else { return 0 }
         return start + width * min(1, max(0, fraction))
-    }
-}
-
-extension ProgressCourse where Part == Int {
-    init(weights: [Double]) {
-        self.init(weights.enumerated().map { (part: $0.offset, weight: $0.element) })
     }
 }

@@ -41,7 +41,7 @@ final class UnfinishedFilesTests: XCTestCase {
     func testAFolderBeingCopiedIsGoneForGood() async throws {
         let place = try scratchFolder()
         let source = place.appendingPathComponent("source")
-        Paths.ensure(source)
+        Folders.ensure(source)
         for at in 0..<400 { try FileTools.write(Data(count: 20_000), to: source.appendingPathComponent("\(at)")) }
         for round in 0..<20 {
             let files = UnfinishedFiles()
@@ -56,7 +56,7 @@ final class UnfinishedFilesTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: place.path), ["source"])
     }
 
-    /// Windows removes no open file: the wait for them is 1 for all.
+    /// Windows removes no open file. The wait is 1 for all of them.
     func testManyOpenFilesDoNotHoldUpTheEnd() throws {
         let files = UnfinishedFiles()
         let handles = try (0..<12).map { at in

@@ -16,7 +16,7 @@ struct TypinfoListing {
         let ladders = ZoomLadders(of: url, in: directory)
         for line in ladders.lines { CLILog.line(line) }
         let hasTyp = directory.contains { $0.ext.uppercased() == "TYP" }
-        let header = ImgContainer.typHeader(in: url)
+        let header = ImgTyp.header(in: url, files: directory)
         let identity = header.flatMap { $0.familyID > 0 ? $0 : nil }
         if let identity {
             CLILog.line(

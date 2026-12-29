@@ -1,4 +1,4 @@
-# kmap — OpenStreetMap to Garmin, in the terminal
+# kmap - OpenStreetMap to Garmin, in the terminal
 
 BINARY    := kmap
 BUILD_DIR := .build

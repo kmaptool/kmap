@@ -1,6 +1,5 @@
 import Foundation
 
-/// What the type editor does with the keys: field editing, the pickers, the saves.
 extension TypeEditScreen {
     private static let readOnlyNote = "this style is read-only — take an editable copy first"
     private static let mostStyleColours = 48
@@ -19,7 +18,10 @@ extension TypeEditScreen {
         case .left, .char("h"): onNight = false
         case .right, .char("l"): onNight = true
         case .enter:
-            guard let field = fields[safe: list.selected] else { return .none }
+            // Another program may have changed the file, and the field may be gone.
+            let shown = fields[safe: list.selected]?.id
+            reload()
+            guard let field = self.fields[safe: list.selected], field.id == shown else { return .none }
             switch field {
             case .picture: return borrowDrawing()
             case .drawPicture: return drawPicture()
@@ -74,26 +76,27 @@ extension TypeEditScreen {
                 onSaved: { [weak self] in self?.reload() }
             )
         else {
-            say(t("there is no drawing here to edit — borrow one first"), error: true)
+            if let file = document.sourceURL, !FileTools.exists(file) {
+                say(TypLibraryError.notFound(PathText.display(file)).localizedDescription, error: true)
+            } else {
+                say(t("there is no drawing here to edit — borrow one first"), error: true)
+            }
             return .none
         }
         return .push(editor)
     }
 
     private func apply(_ picture: XpmBlock) {
-        guard let source = document.source, let url = document.sourceURL else { return }
+        guard let url = document.sourceURL else { return }
         do {
-            var edited = try TypEdit.setPicture(
-                in: source,
-                kind: kind,
-                code: code,
-                to: picture
-            )
-            // A point's old night picture would show the old icon after dark: the new
-            // drawing takes its place, in the day's colours until changed.
-            let night = kind == .point && source.section(.point, code)?.nightXpm != nil
-            if night {
-                edited = try TypEdit.setPicture(
+            var night = false
+            try TypLibrary.edit(url) { source in
+                let edited = try TypPictureEdit.setPicture(in: source, kind: kind, code: code, to: picture)
+                // An old night picture would show the old icon after dark, so the new drawing
+                // replaces it.
+                night = kind == .point && source.section(.point, code)?.nightXpm != nil
+                guard night else { return edited }
+                return try TypPictureEdit.setPicture(
                     in: TypSource.parse(edited),
                     kind: kind,
                     code: code,
@@ -101,7 +104,6 @@ extension TypeEditScreen {
                     tag: "NightXpm"
                 )
             }
-            try TypLibrary.save(edited, to: url)
             reload()
             say(
                 t(
@@ -111,40 +113,47 @@ extension TypeEditScreen {
                 ) + (night ? " · " + t("the night picture too, in these colours") : "")
             )
         } catch {
+            reload()
             say(error.localizedDescription, error: true)
         }
     }
 
     private func addNightColours() {
-        guard document.isEditable, let source = document.source, let url = document.sourceURL else {
+        guard document.isEditable, let url = document.sourceURL else {
             say(t(Self.readOnlyNote), error: true)
             return
         }
         do {
-            try TypLibrary.save(try TypEdit.addNightColours(in: source, kind: kind, code: code), to: url)
+            try TypLibrary.edit(url) { try TypNightEdit.addNightColours(in: $0, kind: kind, code: code) }
             reload()
             say(t("night colours added, the same as day to start — now change them"))
         } catch {
+            reload()
             say(error.localizedDescription, error: true)
         }
     }
 
     private func addNightPicture() {
-        guard document.isEditable, let source = document.source, let url = document.sourceURL else {
+        guard document.isEditable, let url = document.sourceURL else {
             say(t(Self.readOnlyNote), error: true)
             return
         }
         do {
-            try TypLibrary.save(try TypEdit.addNightPicture(in: source, code: code), to: url)
+            try TypLibrary.edit(url) { try TypNightEdit.addNightPicture(in: $0, code: code) }
             reload()
             say(t("night version added, drawn the same — now change its colours"))
         } catch {
+            reload()
             say(error.localizedDescription, error: true)
         }
     }
 
+    /// The cursor stays on the field.
     private func reload() {
-        document = StyleDocument.load(style)
+        let shown = fields[safe: list.selected]?.id
+        document = document.reloaded()
+        let fields = self.fields
+        if let at = fields.firstIndex(where: { $0.id == shown }) { list.jump(to: at, count: fields.count) }
         onEdited()
     }
 
@@ -159,7 +168,7 @@ extension TypeEditScreen {
             return
         case .colourPair(_, let day, let night):
             guard let slot = onNight ? night : day else {
-                // No night pair yet: the block grows from two colours to four.
+                // No night pair yet: the block grows from 2 colours to 4.
                 addNightColours()
                 return
             }
@@ -206,58 +215,76 @@ extension TypeEditScreen {
         return .none
     }
 
-    /// Rewrites the one line this field lives on.
+    /// Rewrites the line of this field alone.
     private func apply() {
-        guard let field = editing, let source = document.source,
-            let url = document.sourceURL
-        else { return }
+        guard let field = editing, let url = document.sourceURL else { return }
         let value = draft.trimmingCharacters(in: .whitespaces)
 
         do {
-            let edited: String
+            let change: (TypSource) throws -> String
             switch field {
             case .picture, .drawPicture, .addNight, .fontStyle:
                 return
             case .labelColour:
-                edited = try TypEdit.setLabelColour(
-                    in: source,
-                    kind: kind,
-                    code: code,
-                    night: onNight,
-                    to: meansNone(value) ? nil : value
-                )
+                change = { [kind, code, onNight] in
+                    try TypLabelEdit.setLabelColour(
+                        in: $0,
+                        kind: kind,
+                        code: code,
+                        night: onNight,
+                        to: ColourWord.isNone(value) ? nil : value
+                    )
+                }
             case .colourPair(_, let day, let night):
                 guard let slot = onNight ? night : day else { return }
-                edited = try TypEdit.setColour(
-                    in: source,
-                    kind: kind,
-                    code: code,
-                    colourIndex: slot.index,
-                    to: meansNone(value) ? nil : value,
-                    tag: slot.tag
-                )
+                change = { [kind, code] in
+                    // Written by its place in the palette, where another program may have put another colour.
+                    guard $0.section(kind, code)?.colourSlots.contains(slot) == true else {
+                        throw TypLibraryError.failed(
+                            t("%@ was changed by another program — the edit was not saved", url.lastPathComponent)
+                        )
+                    }
+                    return try TypColourEdit.setColour(
+                        in: $0,
+                        kind: kind,
+                        code: code,
+                        colourIndex: slot.index,
+                        to: ColourWord.isNone(value) ? nil : value,
+                        tag: slot.tag
+                    )
+                }
             case .label(let language, _):
-                edited = try TypEdit.setLabel(
-                    in: source,
-                    kind: kind,
-                    code: code,
-                    language: language,
-                    to: value
-                )
+                change = { [kind, code] in
+                    try TypLabelEdit.setLabel(in: $0, kind: kind, code: code, language: language, to: value)
+                }
             }
-            try TypLibrary.save(edited, to: url)
+            try TypLibrary.edit(url, change)
             reload()
             say(t("saved"))
             editing = nil
             draft = ""
         } catch {
+            reload()
             say(error.localizedDescription, error: true)
+            if !isThere(field) {
+                editing = nil
+                draft = ""
+            }
         }
     }
 
-    /// Steps through the font sizes the compiler accepts, wrapping round.
+    /// Whether the row is still there with its colour. The rows of a file that is gone stay, as it
+    /// may come back.
+    private func isThere(_ field: Field) -> Bool {
+        guard let now = fields.first(where: { $0.id == field.id }) else { return false }
+        guard case .colourPair(_, let day, let night) = field, case .colourPair(_, let dayNow, let nightNow) = now
+        else { return true }
+        return onNight ? night == nightNow : day == dayNow
+    }
+
+    /// The font sizes that the compiler accepts, in a circle.
     private func cycleFontStyle() {
-        guard document.isEditable, let source = document.source, let url = document.sourceURL, let section else {
+        guard document.isEditable, let url = document.sourceURL, let section else {
             say(t(Self.readOnlyNote), error: true)
             return
         }
@@ -265,23 +292,18 @@ extension TypeEditScreen {
         let current = styles.firstIndex(of: section.fontStyle ?? "") ?? 0
         let next = styles[(current + 1) % styles.count]
         do {
-            try TypLibrary.save(
-                try TypEdit.setFontStyle(
-                    in: source,
-                    kind: kind,
-                    code: code,
-                    to: next.isEmpty ? nil : next
-                ),
-                to: url
-            )
+            try TypLibrary.edit(url) {
+                try TypLabelEdit.setFontStyle(in: $0, kind: kind, code: code, to: next.isEmpty ? nil : next)
+            }
             reload()
             say(next.isEmpty ? t("font style left to the device") : t("font style: %@", next))
         } catch {
+            reload()
             say(error.localizedDescription, error: true)
         }
     }
 
-    /// Every colour this style already uses, most-used first.
+    /// Most-used first.
     private func styleColours() -> [String] {
         guard let source = document.source else { return [] }
         var tally: [String: Int] = [:]
@@ -297,7 +319,7 @@ extension TypeEditScreen {
                 tally[colour.uppercased(), default: 0] += 1
             }
         }
-        // Ties broken by the colour itself, so the row does not shuffle between frames.
+        // Ties by colour, so that the row does not change between frames.
         return tally.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
             .prefix(Self.mostStyleColours).map(\.key)
     }

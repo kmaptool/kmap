@@ -2,8 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// A reassignment replaces an exact line: 1 that differs finds nothing, and 1 there twice moves
-/// both.
+/// A reassignment replaces an exact line. One that differs is not found, and one present twice
+/// moves in both places.
 final class RuleReassignmentsTests: XCTestCase {
     private var store: URL!
 
@@ -178,7 +178,7 @@ final class RuleReassignmentsTests: XCTestCase {
         XCTAssertEqual(RuleReassignments.text(in: store), "")
     }
 
-    /// Nil where the rule was not found as it is.
+    /// Nil where the exact rule was not found.
     private func applied(to text: String) throws -> String? {
         let files = RuleFiles(
             directory: FileManager.default.temporaryDirectory.appendingPathComponent("applied-\(UUID().uuidString)")
@@ -380,5 +380,40 @@ final class RuleReassignmentsTests: XCTestCase {
         try Data(bytes).write(to: store)
         XCTAssertThrowsError(try RuleReassignments.add(move("b=2 [0x03 resolution 24]", from: 3, to: 4), to: store))
         XCTAssertEqual([UInt8](try Data(contentsOf: store)), bytes)
+    }
+
+    func testALineOfAnotherRuleFileIsAnotherRule() throws {
+        for file in ["points", "polygons"] {
+            try RuleReassignments.add(
+                move("leisure=park [0x17 resolution 20]", from: 0x17, to: 0x18, file: file),
+                to: store
+            )
+        }
+        XCTAssertEqual(RuleReassignments.entries(in: store).map(\.file), ["points", "polygons"])
+    }
+
+    /// As 2 kmaps may.
+    func testRulesMovedAtOnceAreAllKept() throws {
+        let store = try XCTUnwrap(store)
+        let rules = (0..<12).map { move("shop=s\($0) [0x2f0a resolution 24]", from: 0x2f0a, to: 0x2f03) }
+        DispatchQueue.concurrentPerform(iterations: rules.count) { number in
+            do { try RuleReassignments.add(rules[number], to: store) } catch { XCTFail("\(error)") }
+        }
+        XCTAssertEqual(RuleReassignments.entries(in: store).count, rules.count)
+    }
+
+    func testRulesTakenOutAtOnceAreAllGone() throws {
+        let store = try XCTUnwrap(store)
+        for number in 0..<12 {
+            try RuleReassignments.add(
+                move("shop=s\(number) [0x2f0a resolution 24]", from: 0x2f0a, to: 0x2f03),
+                to: store
+            )
+        }
+        let entries = RuleReassignments.entries(in: store)
+        DispatchQueue.concurrentPerform(iterations: entries.count - 1) { number in
+            do { try RuleReassignments.remove(entries[number], from: store) } catch { XCTFail("\(error)") }
+        }
+        XCTAssertEqual(RuleReassignments.entries(in: store), [entries[entries.count - 1]])
     }
 }

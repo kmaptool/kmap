@@ -6,12 +6,13 @@ enum Gzip {
         static let headerCheck: UInt8 = 2, extra: UInt8 = 4, name: UInt8 = 8, comment: UInt8 = 16
     }
 
+    /// The signature, then deflate.
     private static let magic: [UInt8] = [0x1F, 0x8B, 8]
     private static let headerLength = 10, trailerLength = 8
     /// The most that deflate shrinks: a larger length in the trailer is damage.
     private static let mostRatio = 1032
 
-    private static var damage: Deflate.Failure { .corrupt(Deflate.badData) }
+    private static let damage = DeflateFailure.corrupt(Deflate.badData)
 
     static func contents(of file: Data) throws -> [UInt8] {
         let bytes = [UInt8](file), end = bytes.count - trailerLength
@@ -22,7 +23,7 @@ enum Gzip {
             filled = try bytes.withUnsafeBytes {
                 try Deflate.inflateBody(UnsafeRawBufferPointer(rebasing: $0[start..<end]), into: out)
             }
-            guard filled == length else { throw Deflate.Failure.unexpectedSize(expected: length, got: filled) }
+            guard filled == length else { throw DeflateFailure.unexpectedSize(expected: length, got: filled) }
         }
     }
 

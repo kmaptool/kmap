@@ -1,28 +1,19 @@
-import Foundation
+/// A count that tasks on any thread add to.
+final class Counter: Sendable {
+    private let count = Locked(0)
 
-/// A thread-safe counter, for progress incremented from concurrent tasks. `count` is
-/// reached only under `lock`, which is what `@unchecked Sendable` stands on.
-final class Counter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
+    var value: Int { count.withLock { $0 } }
 
-    var value: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return count
-    }
-
-    func increment() {
-        lock.lock()
-        count += 1
-        lock.unlock()
-    }
+    func increment() { count.withLock { $0 += 1 } }
 
     /// Counts 1 more and returns the count.
     func incremented() -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        count += 1
-        return count
+        count.withLock {
+            $0 += 1
+            return $0
+        }
     }
+
+    /// Returns the count and counts 1 more: the number of the next item, from 0.
+    func takeNext() -> Int { incremented() - 1 }
 }

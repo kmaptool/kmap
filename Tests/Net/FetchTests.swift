@@ -8,7 +8,7 @@ import FoundationNetworking
 @testable import kmap
 
 final class FetchTests: XCTestCase {
-    /// On Linux a stop that met the end of a request hung for good.
+    /// On Linux a stop at the end of a request hung for good.
     func testAFetchStoppedAtAnyMomentEnds() async throws {
         let server = try LoopbackServer { .serving(Data(count: 100), to: $0) }
         addTeardownBlock { server.stop() }
@@ -26,7 +26,7 @@ final class FetchTests: XCTestCase {
         XCTAssertEqual(ended.value, 600)
     }
 
-    /// Those past its connections wait no longer for it than for an answer.
+    /// Requests past its connections wait no longer than for an answer.
     func testTheTimesOfASilentServerDoNotAddUp() async throws {
         let atOnce = URLSession.shared.configuration.httpMaximumConnectionsPerHost
         let asked = Counter(), mayAnswer = Locked(false)
@@ -85,7 +85,8 @@ final class FetchTests: XCTestCase {
         XCTAssertEqual(ended.value, 1)
     }
 
-    /// Its time begins with its connection. The last ones wait here for longer than that.
+    /// The time of a request begins with its connection. The last ones wait here for longer than
+    /// that.
     func testARequestThatWaitsForAConnectionHasAllItsTime() async throws {
         let server = try LoopbackServer { request in
             usleep(800_000)
@@ -114,7 +115,7 @@ final class FetchTests: XCTestCase {
             _ = try await Fetch.data(server.url("/y"))
             XCTFail("there is none")
         } catch {
-            guard case DownloadError.badStatus(404) = error else { return XCTFail("\(error)") }
+            guard case DownloadError.badStatus(404, _) = error else { return XCTFail("\(error)") }
         }
     }
 }

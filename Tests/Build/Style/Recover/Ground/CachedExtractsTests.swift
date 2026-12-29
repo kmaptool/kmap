@@ -23,7 +23,7 @@ final class CachedExtractsTests: GroundTestCase {
         let name = "zz-own-\(UUID().uuidString.prefix(8)).osm.pbf"
         let extract = Paths.pbfCache.appendingPathComponent(name)
         addTeardownBlock { FileTools.removeIfPresent(extract) }
-        Paths.ensure(Paths.pbfCache)
+        Folders.ensure(Paths.pbfCache)
         let writer = try PBFWriter(to: extract)
         writer.header(bbox: BBox(minLon: 100, minLat: 10, maxLon: 103, maxLat: 12))
         try writer.finish()
@@ -38,7 +38,7 @@ final class CachedExtractsTests: GroundTestCase {
         XCTAssertNil(on.first { $0.file.lastPathComponent == name }?.outline, "a box is no outline")
         let off = CachedExtracts(index: try index()).extracts(drawnOn: drawn([[33, 44.3, 36.6, 46.2]]))
         XCTAssertFalse(off.contains { $0.file.lastPathComponent == name })
-        // A corner of the map with next to nothing drawn.
+        // A corner of the map with almost nothing drawn.
         let edge = DrawnGround(
             spots: [
                 .init(box: box([100.5, 10.5, 102.5, 11.5]), weight: 1), .init(box: box([90, 10, 92, 11]), weight: 1000)
@@ -69,7 +69,7 @@ final class CachedExtractsTests: GroundTestCase {
         let extract = CachedExtracts.destination(for: region)
         addTeardownBlock { FileTools.removeIfPresent(extract) }
         XCTAssertFalse(CachedExtracts.holds(region))
-        Paths.ensure(extract.deletingLastPathComponent())
+        Folders.ensure(extract.deletingLastPathComponent())
         try FileTools.write(Data([1]), to: extract)
         XCTAssertFalse(CachedExtracts.holds(region), "damaged")
         let writer = try PBFWriter(to: extract)

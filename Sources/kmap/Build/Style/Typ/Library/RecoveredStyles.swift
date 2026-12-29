@@ -1,7 +1,7 @@
 import Foundation
 
-/// Saves recovered styles in the library. A style edited there is kept, and the recovered one
-/// becomes a new style.
+/// Saves recovered styles in the library. An edited style is kept, and the recovered one is saved
+/// as new.
 struct RecoveredStyles {
     var library = TypLibrary.directory
 
@@ -13,69 +13,69 @@ struct RecoveredStyles {
         return TextLines.of(text).filter { !$0.isEmpty }
     }
 
-    private static func mark(_ bytes: Data) -> String { String(format: "%016llx", TypLibrary.fingerprint(bytes)) }
-
     /// An editable style with the TYP of this map, preferably one without edits.
     func style(ofMap map: URL) -> URL? {
-        let wanted = TypLibrary.fingerprint(ofTypAt: map)
+        let wanted = TypFingerprint.of(map)
         guard wanted != 0 else { return nil }
         let taken = TypLibrary.contents(in: library).filter {
-            TypLibrary.original(of: $0, library: library).map(TypLibrary.fingerprint(ofTypAt:)) == wanted
+            TypKeptFiles.original(of: $0, library: library).map(TypFingerprint.of) == wanted
         }
         return taken.last { !isEdited($0) } ?? taken.last
     }
 
     /// Returns the style written: `typ`, or a new one where `typ` was edited.
     func save(_ text: String, to typ: URL) throws -> URL {
-        guard TypLibrary.mayWrite(to: typ, library: library), isEdited(typ) else {
-            try TypLibrary.save(text, to: typ, library: library)
-            remember(typ)
-            // No foreign numbers are left for the old list.
-            if let stale = TypLibrary.sheet(of: typ, library: library) { FileTools.removeIfPresent(stale) }
-            return typ
+        return try TypLibrary.alone(in: library) {
+            guard TypLibrary.mayWrite(to: typ, library: library), isEdited(typ) else {
+                try TypLibrary.save(text, to: typ, library: library)
+                remember(typ)
+                // The recovered style has no foreign numbers, so the old list is obsolete.
+                if let stale = TypKeptFiles.sheet(of: typ, library: library) { FileTools.removeIfPresent(stale) }
+                return typ
+            }
+            let name = typ.deletingPathExtension().lastPathComponent
+            let new = try TypLibrary.adopt(source: text, named: name, from: typ, into: library)
+            remember(new)
+            carryOrigin(of: typ, to: new)
+            return new
         }
-        let name = typ.deletingPathExtension().lastPathComponent
-        let new = try TypLibrary.adopt(source: text, named: name, from: typ, into: library)
-        remember(new)
-        carryOrigin(of: typ, to: new)
-        return new
     }
 
-    /// False for a text as kmap wrote it: decompiled from the original, or recovered.
+    /// False for a text as written by kmap: decompiled from the original, or recovered.
     func isEdited(_ typ: URL) -> Bool {
         guard let bytes = try? Data(contentsOf: typ) else { return false }
         return !written.contains(Self.mark(bytes)) && bytes != imported(typ, as: bytes)
     }
 
+    private static func mark(_ bytes: Data) -> String { String(format: "%016llx", FNV1a.hash(bytes)) }
+
     /// The text the import wrote. The header names the file it came from.
     private func imported(_ typ: URL, as bytes: Data) -> Data? {
-        guard let original = TypLibrary.original(of: typ, library: library),
-            let decoded = try? TypBinary.read(original)
+        guard let original = TypKeptFiles.original(of: typ, library: library),
+            let decoded = try? TypBinaryReader.read(original)
         else { return nil }
-        let lines = TextLines.of(TypSource.decoding([UInt8](bytes)).text)
-        let origin = lines.firstResult(TypDecompiler.origin(inHeaderLine:))
-        return TypSource.bytesOfWritten(TypDecompiler.source(decoded, origin: origin), codePage: decoded.codePage)
+        let lines = TextLines.of(TypText(decoding: [UInt8](bytes)).text)
+        let origin = lines.firstResult(TypSourceHeader.origin(in:))
+        return TypEncoder.bytes(of: TypDecompiler.source(decoded, origin: origin), codePage: decoded.codePage)
     }
 
     private func remember(_ typ: URL) {
         guard let bytes = try? Data(contentsOf: typ) else { return }
-        let mark = Self.mark(bytes), known = written
+        let mark = Self.mark(bytes)
+        let known = written
         guard !known.contains(mark) else { return }
         try? FileTools.write((known + [mark]).joined(separator: "\n") + "\n", to: log)
     }
 
     /// The new style has the same original and the same map.
     private func carryOrigin(of typ: URL, to new: URL) {
-        guard let original = TypLibrary.original(of: typ, library: library) else { return }
-        let kept = TypLibrary.originalsDirectory(in: library)
-            .appendingPathComponent(new.deletingPathExtension().lastPathComponent + ".typ")
-        FileTools.removeIfPresent(kept)
-        try? FileTools.copy(original, to: kept)
-        guard let map = TypLibrary.importedSource(of: typ, library: library) else { return }
-        TypLibrary.recordImport(
+        guard let original = TypKeptFiles.original(of: typ, library: library) else { return }
+        TypKeptFiles.keepOriginal(original, for: new, library: library)
+        guard let map = TypImportLog.source(of: typ, library: library) else { return }
+        TypImportLog.record(
             from: map,
             to: new,
-            fingerprint: TypLibrary.fingerprint(ofTypAt: original),
+            fingerprint: TypFingerprint.of(original),
             note: "recovered",
             in: library
         )

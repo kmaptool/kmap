@@ -53,8 +53,8 @@ struct TilePacker {
 
     private func key(of tile: PackedTile) -> String {
         let region = TileRegion(regions: regions).id(of: tile.bbox) ?? slug
-        guard case .perCountry = mode else { return FileTools.slugify(region) }
-        return FileTools.slugify(countryOf[region] ?? region)
+        guard case .perCountry = mode else { return Slug.of(region) }
+        return Slug.of(countryOf[region] ?? region)
     }
 
     private func pack(_ order: [Int], _ tiles: [PackedTile], upTo limit: Int64) -> [[Int]] {

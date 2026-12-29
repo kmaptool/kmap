@@ -1,11 +1,8 @@
 import Foundation
 
-/// Regular-expression extraction from text.
-///
-/// Used on pages and banners not meant to be parsed, so an invalid pattern or a failed
-/// match returns nothing rather than throwing; the caller reports the missing value.
+/// Regular expressions for pages and version texts.
 extension String {
-    /// Returns every non-overlapping whole match of `pattern`.
+    /// Whole matches, 1 after another.
     func allMatches(_ pattern: String) -> [String] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let range = NSRange(startIndex..<endIndex, in: self)
@@ -14,7 +11,7 @@ extension String {
         }
     }
 
-    /// Returns the first capture group of the first match of `pattern`, or nil.
+    /// The first group of the first match.
     func firstCapture(_ pattern: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         let range = NSRange(startIndex..<endIndex, in: self)

@@ -14,7 +14,7 @@ struct ExtractLanding {
     /// Every kmap fetching it holds its lock.
     static func file(for destination: URL) -> URL { destination.appendingPathExtension(ending) }
 
-    /// A run stopped while checking leaves a whole download with no parts beside it.
+    /// Whether the whole file is there. A run stopped during its check leaves one.
     /// - Parameter published: the checksum, where there is one.
     func isWhole(_ published: String?) throws -> Bool {
         guard let published, FileTools.exists(file), !PartFiles(destination: file).hasParts else { return false }
@@ -43,7 +43,7 @@ struct ExtractLanding {
     func settle() throws {
         try SuspectExtract.holding(destination) {
             // Where the older copy cannot be replaced it is kept, and so is its stamp.
-            try FileTools.replace(destination, with: file)
+            try FileReplacement.replace(destination, with: file)
             CacheStamp.remove(besides: destination)
         }
         // A damaged copy set aside is not wanted any more.

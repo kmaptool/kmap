@@ -45,7 +45,7 @@ struct StyleSnapshot: BuildStep {
             // mkgmap would compile its own style in silence.
             guard FileTools.exists(shared) else {
                 if case .customDirectory = recipe.style.origin {
-                    throw BuildError.styleFolderGone(Paths.display(shared))
+                    throw BuildError.styleFolderGone(PathText.display(shared))
                 }
                 missing = shared
                 continue
@@ -56,7 +56,7 @@ struct StyleSnapshot: BuildStep {
             log.append("another build changed the shared style meanwhile — preparing it again")
         }
         // Rules that never came, as from an unreadable recover sheet, are gone, not changed.
-        if let missing { throw BuildError.styleFolderGone(Paths.display(missing)) }
+        if let missing { throw BuildError.styleFolderGone(PathText.display(missing)) }
         throw BuildError.styleKeptChanging
     }
 }

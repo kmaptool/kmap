@@ -13,9 +13,9 @@ struct DoctorAnswer {
             if let path = tool.path { CLILog.line("         \(path)") }
         }
         CLILog.line("")
-        CLILog.line("output  \(Paths.display(settings.outputURL))")
-        CLILog.line("work    \(Paths.display(settings.workURL))")
-        CLILog.line("cache   \(Paths.display(Paths.pbfCache))")
+        CLILog.line("output  \(PathText.display(settings.outputURL))")
+        CLILog.line("work    \(PathText.display(settings.workURL))")
+        CLILog.line("cache   \(PathText.display(Paths.pbfCache))")
         CLILog.line("")
         CLILog.line("vector code  \(VectorCode.name)")
         let allReady = tools.allSatisfy { $0.isReady || $0.isOptional }

@@ -2,9 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// The panel beside the new-map form carries what the form itself does not: what the
-/// build will cost, where it lands, what will bite, and what the row under the cursor
-/// is for.
+/// The panel beside the new-map form: the cost of the build, the output folder, the warnings and
+/// the help for the current row.
 final class RecipePanelTests: XCTestCase {
     private var ctx: AppContext!
 
@@ -47,13 +46,13 @@ final class RecipePanelTests: XCTestCase {
         XCTAssertTrue(text.contains("Large Inland Region"))
     }
 
-    /// A profile naming a source kmap does not have says so where the cost would be.
+    /// An unknown source in a profile is reported in place of the cost.
     @MainActor
     func testASourceKmapDoesNotHaveIsSaidInsteadOfTheCost() async {
         var choices = BuildChoices()
         choices.contours = true
         choices.demSources = "srtm1,view3"
-        let profile = ctx.settings.addProfile(named: "old sources", choices: choices)
+        let profile = ProfileStore(ctx.settings).add(named: "old sources", choices: choices)
         let before = ctx.settings.settings.lastProfileID
         defer {
             ctx.settings.update {
@@ -61,20 +60,19 @@ final class RecipePanelTests: XCTestCase {
                 $0.lastProfileID = before
             }
         }
-        ctx.settings.useProfile(profile.id)
+        ProfileStore(ctx.settings).use(profile.id)
         let text = drawn(screen())
         XCTAssertTrue(text.contains("no elevation source called srtm1"), text)
         XCTAssertFalse(text.contains("working out what this costs"), text)
     }
 
-    /// The explanation on the panel belongs to the row under the cursor, and goes away
-    /// when the cursor leaves it.
+    /// The help on the panel is that of the row under the cursor.
     @MainActor
     func testTheExplanationFollowsTheCursor() async {
         let screen = self.screen()
-        _ = drawn(screen)  // rows exist only after a render
+        _ = drawn(screen)  // The rows exist only after a render.
 
-        // Walk to the road-repair row and read its explanation.
+        // The road-repair row.
         var found = false
         for _ in 0..<40 {
             if drawn(screen).contains("that is a dead end") { found = true; break }
@@ -82,7 +80,6 @@ final class RecipePanelTests: XCTestCase {
         }
         XCTAssertTrue(found, "the road-repair row should explain itself")
 
-        // And it goes away again when the cursor does.
         _ = screen.handle(.up, ctx: ctx)
         XCTAssertFalse(
             drawn(screen).contains("that is a dead end"),
@@ -90,13 +87,13 @@ final class RecipePanelTests: XCTestCase {
         )
     }
 
-    /// A warning is only worth a line when it is true of this map.
+    /// Only a warning true for this map is shown.
     @MainActor
     func testAWarningAppearsOnlyWhenItApplies() async {
         let screen = self.screen()
         let text = drawn(screen)
-        // The default code page cannot hold Cyrillic, and the fixture's ground lies east
-        // of the meridian the warning is drawn from.
+        // The default code page has no Cyrillic, and the fixture is east of the meridian of the
+        // warning.
         XCTAssertTrue(text.contains("1252"), "a western code page over Cyrillic ground is worth saying")
         XCTAssertTrue(text.contains("WORTH KNOWING"))
     }

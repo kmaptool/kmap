@@ -33,9 +33,8 @@ struct ToolCheck: BuildStep {
             log.warn("java in the settings, \(named), does not work - using \(java.path)")
         }
         if let jar = toolchain.mkgmapSearch.configured, jar != mkgmap.url {
-            log.warn(
-                "mkgmap.jar in the settings, \(Paths.display(jar)), does not work - using \(Paths.display(mkgmap.url))"
-            )
+            let named = PathText.display(jar), used = PathText.display(mkgmap.url)
+            log.warn("mkgmap.jar in the settings, \(named), does not work - using \(used)")
         }
     }
 }
