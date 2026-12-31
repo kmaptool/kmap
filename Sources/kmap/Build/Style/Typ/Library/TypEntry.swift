@@ -6,8 +6,7 @@ enum TypEntry {
     static func delete(_ url: URL, library: URL = TypLibrary.directory) throws {
         try TypLibrary.alone(in: library) {
             try requireOwn(url, library)
-            guard FileTools.exists(url) else { return }
-            try TypLibraryError.wrapping { try FileTools.remove(url) }
+            if FileTools.exists(url) { try TypLibraryError.wrapping { try FileTools.remove(url) } }
             TypKeptFiles.remove(of: url, library: library)
             TypImportLog.carry(url, to: nil, library: library)
         }
@@ -20,7 +19,7 @@ enum TypEntry {
         return try TypLibrary.alone(in: library) {
             try requireOwn(url, library)
             let base = Slug.of(name)
-            guard !base.isEmpty else { throw TypLibraryError.failed("a style needs a name") }
+            guard !base.isEmpty else { throw TypLibraryError.noName }
             guard base != url.deletingPathExtension().lastPathComponent.lowercased() else { return url }
             let destination = TypNames.free(base, extension: url.pathExtension, in: library, ignoring: url)
             guard destination != url else { return url }
@@ -38,7 +37,7 @@ enum TypEntry {
             try requireOwn(url, library)
             let base = url.deletingPathExtension().lastPathComponent
             let destination = TypNames.dated(base, extension: url.pathExtension, in: library, on: day)
-            try TypLibraryError.wrapping { try FileTools.copy(url, to: destination) }
+            try TypLibraryError.wrapping { try TypKeptFiles.copyBytes(of: url, to: destination) }
             TypKeptFiles.copy(from: url, to: destination, library: library)
             return destination
         }
@@ -65,7 +64,7 @@ enum TypEntry {
 
     private static func requireOwn(_ url: URL, _ library: URL) throws {
         guard TypLibrary.mayWrite(to: url, library: library) else {
-            throw TypLibraryError.failed("\(PathText.display(url)) is not in kmap's TYP library")
+            throw TypLibraryError.outside(PathText.display(url))
         }
     }
 }

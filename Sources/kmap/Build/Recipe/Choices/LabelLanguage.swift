@@ -4,8 +4,7 @@ struct LabelLanguage: Equatable {
     static let local = LabelLanguage(
         id: "local",
         nameKey: "Local",
-        tagList: "",
-        noteKey: "whatever the local mappers wrote — Russian in Russia, German in Germany"
+        tagList: ""
     )
 
     /// `name` before `int_name`, which is in Latin letters: a place in Russia without `name:ru` has
@@ -13,25 +12,24 @@ struct LabelLanguage: Equatable {
     static let russian = LabelLanguage(
         id: "ru",
         nameKey: "Russian",
-        tagList: "name:ru,name,int_name",
-        noteKey: "prefer the Russian name where OSM has one"
+        tagList: "name:ru,name,int_name"
     )
 
     static let english = LabelLanguage(
         id: "en",
         nameKey: "English",
-        tagList: "name:en,int_name,name",
-        noteKey: "prefer the English name where OSM has one"
+        tagList: "name:en,int_name,name"
     )
 
     static let all = [local, russian, english]
+
+    /// Local for an unknown list of tags.
+    static func of(tagList: String) -> LabelLanguage { all.first { $0.tagList == tagList } ?? .local }
 
     let id: String
     let nameKey: String
     /// For `--name-tag-list` of mkgmap. Empty where it is not passed.
     let tagList: String
-    let noteKey: String
 
     var name: String { t(nameKey) }
-    var note: String { t(noteKey) }
 }

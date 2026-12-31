@@ -2,16 +2,15 @@ import XCTest
 
 @testable import kmap
 
-/// The lines the profiles screen sums a profile up in.
 @MainActor
 final class ProfileSummaryTests: XCTestCase {
     func testCardFilesAreSummedUpByHowTheyAreCut() async {
-        let lines = ProfilesScreen.summary(of: BuildChoices())
+        let lines = ProfileSummary.lines(of: BuildChoices(), styles: [])
         XCTAssertTrue(lines.contains(SplitMode.fitCard.label))
         XCTAssertFalse(lines.contains(OutputFormat.img.label), "the default format goes unsaid")
     }
 
-    /// The style by the name the New map form shows, not by its id.
+    /// By its name, not its id.
     func testTheStyleIsNamedAsTheFormNamesIt() async {
         var choices = BuildChoices()
         let style = MapStyle(
@@ -25,19 +24,22 @@ final class ProfileSummaryTests: XCTestCase {
             productID: 1
         )
         choices.styleID = style.id
-        XCTAssertTrue(ProfilesScreen.summary(of: choices, styles: [style]).contains(t("style: %@", "mine")))
-        XCTAssertTrue(ProfilesScreen.summary(of: choices).contains(t("style: %@", "typ:mine")), "unknown: its id")
+        XCTAssertTrue(ProfileSummary.lines(of: choices, styles: [style]).contains(t("style: %@", "mine")))
+        XCTAssertTrue(
+            ProfileSummary.lines(of: choices, styles: []).contains(t("style: %@", "typ:mine")),
+            "unknown: its id"
+        )
     }
 
     func testAFolderIsNamedInsteadOfACut() async {
         var choices = BuildChoices()
         choices.format = OutputFormat.gmap.rawValue
-        let lines = ProfilesScreen.summary(of: choices)
+        let lines = ProfileSummary.lines(of: choices, styles: [])
         XCTAssertTrue(lines.contains(OutputFormat.gmap.label))
         XCTAssertFalse(lines.contains(SplitMode.fitCard.label), "a folder is never cut")
 
         choices.format = OutputFormat.both.rawValue
-        let both = ProfilesScreen.summary(of: choices)
+        let both = ProfileSummary.lines(of: choices, styles: [])
         XCTAssertTrue(both.contains(SplitMode.fitCard.label))
         XCTAssertTrue(both.contains(OutputFormat.both.label))
     }

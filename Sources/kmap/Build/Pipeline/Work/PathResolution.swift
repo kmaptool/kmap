@@ -7,15 +7,22 @@ enum PathResolution {
         return head
     }
 
-    /// A folder not made yet reads as it will once made. On Windows also past `subst` and mapped
+    /// A folder not made yet resolves to its future path. On Windows also past `subst` and mapped
     /// drives.
     static func resolved(_ url: URL) -> String {
         let head = nearestPresent(url)
         let tail = Array(url.standardizedFileURL.pathComponents.dropFirst(head.pathComponents.count))
         #if os(Windows)
-        if let final = Win32Path.final(of: head.nativePath) {
-            let trimmed = final.hasSuffix("\\") ? String(final.dropLast()) : final
-            return ([trimmed] + tail).joined(separator: "\\")
+        // A file that does not open for a moment resolves by its folder, as a missing one.
+        var folder = head, below = tail
+        while true {
+            if let final = Win32Path.final(of: folder.nativePath) {
+                let trimmed = final.hasSuffix("\\") ? String(final.dropLast()) : final
+                return ([trimmed] + below).joined(separator: "\\")
+            }
+            guard folder.pathComponents.count > 1 else { break }
+            below.insert(folder.lastPathComponent, at: 0)
+            folder = folder.deletingLastPathComponent()
         }
         #endif
         var resolved = FileTools.resolvingLinks(head)
@@ -23,7 +30,7 @@ enum PathResolution {
         return resolved.path
     }
 
-    /// Case-folded where the volume ignores case, so 2 spellings of 1 folder compare equal.
+    /// Case-folded where the volume ignores case, so that 2 spellings of a folder are equal.
     static func comparable(_ url: URL) -> String {
         let path = resolved(url)
         #if os(Linux)

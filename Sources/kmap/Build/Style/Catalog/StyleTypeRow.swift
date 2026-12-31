@@ -17,21 +17,13 @@ struct StyleTypeRow {
     /// Of this style, or of the default rules where it is silent.
     var tags: [String] { meaning?.tags ?? reference?.tags ?? [] }
 
-    /// Night is nil where the file says nothing.
-    var representativeColours: (day: String?, night: String?) {
-        section?.representativeColours ?? (nil, nil)
-    }
-
     /// 1 drawing serves them all.
     var meaningCount: Int { tags.count }
 
     /// As the device prints it: `String=`, then what Garmin means by the exact code, the OSM tag,
     /// what Garmin means by the type, the number.
     func name(preferringRussian russian: Bool) -> String {
-        if let section {
-            if russian, let label = section.russianLabel, !label.isEmpty { return label }
-            if let label = section.englishLabel, !label.isEmpty { return label }
-        }
+        if let name = section?.name(preferringRussian: russian) { return name }
         // The same words in every style, so the 8 rows of place=city read apart.
         if let universal = GarminStandard.exactMeaning(kind, code, russian: russian) {
             return universal
@@ -49,10 +41,8 @@ struct StyleTypeRow {
             let rest = tags.first == shown ? Array(tags.dropFirst()) : tags
             return rest.joined(separator: ", ")
         }
-        guard
-            section?.englishLabel?.isEmpty == false
-                || section?.russianLabel?.isEmpty == false
-        else { return "" }
-        return GarminStandard.meaning(kind, code, russian: russian) ?? ""
+        guard section?.name(preferringRussian: true) != nil else { return "" }
+        let meaning = GarminStandard.meaning(kind, code, russian: russian) ?? ""
+        return meaning == shown ? "" : meaning
     }
 }

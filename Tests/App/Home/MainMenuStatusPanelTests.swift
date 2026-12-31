@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class MainMenuStatusPanelTests: XCTestCase {
-    /// The settings are the default ones then.
+    /// The settings are then the defaults.
     func testADamagedSettingsFileIsNamed() async throws {
         let file = Paths.settingsFile, kept = try? Data(contentsOf: file)
         Paths.bootstrap()
@@ -26,7 +26,7 @@ final class MainMenuStatusPanelTests: XCTestCase {
         let surface = Surface()
         surface.resize(80, 30)
         surface.clear(ctx.theme.base)
-        MainMenuStatusPanel(selected: nil).draw(into: surface, rect: Rect(x: 2, y: 2, w: 60, h: 26), ctx: ctx)
+        MainMenuStatusPanel(selected: nil, ctx: ctx).draw(into: surface, rect: Rect(x: 2, y: 2, w: 60, h: 26))
         return surface.compose()
     }
 }

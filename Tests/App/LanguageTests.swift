@@ -26,7 +26,7 @@ final class LanguageTests: XCTestCase {
     }
 
     override func tearDown() {
-        // Nonisolated on Linux; see `setUp`.
+        // Nonisolated on Linux, see `setUp`.
         MainActor.assumeIsolated {
             let stored = storedBefore ?? ""
             ctx.settings.update { $0.uiLanguage = stored }
@@ -97,11 +97,7 @@ final class LanguageTests: XCTestCase {
             L10n.use(.ru)
             let russian = words(screen)
             XCTAssertNotEqual(english.count, 0)
-            XCTAssertNotEqual(
-                english,
-                russian,
-                "\(type(of: screen)) says the same thing in both languages"
-            )
+            XCTAssertNotEqual(english, russian, "\(type(of: screen)) says the same thing in both languages")
             XCTAssertTrue(
                 russian.contains(where: { $0.isCyrillic }),
                 "\(type(of: screen)) has no Russian on it at all"
@@ -216,11 +212,7 @@ final class LanguageTests: XCTestCase {
         L10n.use(.ru)
         let russian = whatReachesTheMap(made)
 
-        XCTAssertEqual(
-            english,
-            russian,
-            "something the interface says is being written into the map"
-        )
+        XCTAssertEqual(english, russian, "something the interface says is being written into the map")
         XCTAssertEqual(made.names.regions, "Parent Region and Child Region")
     }
 
@@ -257,7 +249,7 @@ final class LanguageTests: XCTestCase {
     func testAnEnglishMapInTheCyrillicCodePageSpeaksEnglish() async {
         var recipe = BuildRecipe(
             region: Region(id: "r", name: "R", parentID: nil, pbfURL: nil, bbox: .empty, boxes: []),
-            style: .standIn,
+            style: .placeholder,
             outputDirectory: URL(fileURLWithPath: NSTemporaryDirectory())
         )
         recipe.codePage = CodePage.cyrillic

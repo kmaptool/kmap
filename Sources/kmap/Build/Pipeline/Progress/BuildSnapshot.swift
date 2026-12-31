@@ -8,9 +8,11 @@ struct BuildSnapshot {
     var outputs: [BuildOutput]
     var startedAt: Date
     var finishedAt: Date?
-    /// So a re-split does not take the bar back.
+    /// So that a new split does not move the bar back.
     var overallFloor: Double = 0
     var weights = StageWeights.measured
+
+    var isSuccess: Bool { finished && failure == nil && !cancelled }
 
     var overall: Double { max(rawOverall, overallFloor) }
 

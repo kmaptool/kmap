@@ -2,19 +2,18 @@ import XCTest
 
 @testable import kmap
 
-/// 1 object a line, `start` first, `end` last, `seq` without gaps, and a failure explained.
+/// An object per line, `start` first, `end` last, `seq` without gaps, and a failure with its
+/// reason.
 final class CLIJSONEnvelopeTests: XCTestCase {
     private typealias Run = (code: Int32, events: [[String: Any]], error: String)
 
     override func tearDown() {
-        CLILog.proseSuppressed = false
+        CLIOutput.begin(CLIOptions(), command: "test")
         super.tearDown()
     }
 
     private func run(_ arguments: [String]) async throws -> Run {
         var code: Int32 = 0
-        let previous = CLILog.proseSuppressed
-        defer { CLILog.proseSuppressed = previous }
         let collected = await CLICapture.awaiting {
             code = await CLI.run(arguments)
         }

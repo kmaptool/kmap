@@ -10,8 +10,9 @@ struct TypSectionWriter {
             out.append("; NOT FULLY DECODED - this element did not end where the next one begins.")
             out.append("; What follows is the best reading of it; check it against the device.")
         }
-        if let english = element.labels.first(where: { $0.language == TypLanguage.english })?.text, !english.isEmpty {
-            out.append("; \(Self.line(english))")
+        // Not the English label: a change here would make every imported style an edited one.
+        if let common = element.labels.first(where: { $0.language == TypLanguage.common })?.text, !common.isEmpty {
+            out.append("; \(Self.line(common))")
         }
         out += drawing + label
         out.append("[end]")

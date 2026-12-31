@@ -1,7 +1,7 @@
 import Foundation
 
-/// A modal dialog together with what it is about: the row being deleted, the file being
-/// imported. The two leave together, so the answer always names its subject.
+/// A modal dialog with its subject, as the row to delete or the file to import. Both are dropped
+/// together.
 struct Question<Subject> {
     var dialog: Dialog
     let subject: Subject
@@ -14,8 +14,8 @@ struct Question<Subject> {
 }
 
 extension Optional {
-    /// Routes a key to the open question, if any. An answer closes it and comes back with
-    /// the subject; nil when no question is up.
+    /// Passes a key to the open question. An answer closes it and is returned with the subject. Nil
+    /// without a question.
     mutating func take<S>(_ key: KeyEvent) -> (answer: Dialog.Outcome, subject: S)?
     where Wrapped == Question<S> {
         guard var open = self else { return nil }

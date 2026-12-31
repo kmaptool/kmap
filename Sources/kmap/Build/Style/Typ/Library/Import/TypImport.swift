@@ -3,15 +3,6 @@ import Foundation
 /// Copies a TYP, or the TYP in a `.img`, into the library. A file there is never overwritten, as it
 /// may be edited.
 enum TypImport {
-    @discardableResult
-    static func take(
-        _ candidate: TypCandidate,
-        into directory: URL = TypLibrary.directory,
-        on day: Date = Date()
-    ) throws -> ImportedTyp {
-        try take(at: candidate.url, into: directory, on: day)
-    }
-
     /// To be called after the user has confirmed the rights, which are logged with the source.
     @discardableResult
     static func take(
@@ -42,7 +33,7 @@ enum TypImport {
         let lifted = directory.appendingPathComponent(".lifting-\(UUID().uuidString).typ")
         defer { FileTools.removeIfPresent(lifted) }
         guard (try? ImgTyp.extract(from: url, to: lifted)) != nil else {
-            throw TypLibraryError.failed("could not lift the TYP out of \(url.lastPathComponent)")
+            throw TypLibraryError.failed(t("the TYP could not be extracted from %@", url.lastPathComponent))
         }
         return try body(lifted)
     }
@@ -51,14 +42,21 @@ enum TypImport {
         guard let info = TypInfo.read(typ) else { throw TypLibraryError.notATyp(url.lastPathComponent) }
         let name = name(for: url, familyID: info.familyID)
         guard info.isBinary else {
-            return try copySource(typ, to: TypNames.dated(name, extension: "txt", in: directory, on: day))
+            let destination = TypNames.dated(name, extension: "txt", in: directory, on: day)
+            let taken = try copySource(typ, to: destination)
+            TypKeptFiles.removeLeft(for: destination, library: directory)
+            return taken
         }
         guard let decoded = try? TypBinaryReader.read(typ) else {
             let destination = TypNames.dated(name, extension: "typ", in: directory, on: day)
-            try TypLibraryError.wrapping { try FileTools.copy(typ, to: destination) }
+            try TypLibraryError.wrapping { try TypKeptFiles.copyBytes(of: typ, to: destination) }
+            TypKeptFiles.removeLeft(for: destination, library: directory)
             throw TypLibraryError.failed(
-                "\(url.lastPathComponent) could not be decoded — the copy at "
-                    + "\(PathText.display(destination)) can still be built with, but not edited"
+                t(
+                    "%@ could not be decoded — the copy %@ can be used in a build but not edited",
+                    url.lastPathComponent,
+                    PathText.display(destination)
+                )
             )
         }
         let destination = TypNames.dated(name, extension: "txt", in: directory, on: day)
@@ -82,7 +80,7 @@ enum TypImport {
     private static func name(for url: URL, familyID: Int) -> String {
         let file = url.deletingPathExtension().lastPathComponent
         let folder = url.deletingLastPathComponent().lastPathComponent
-        let stem = Slug.of(ImgContainer.isImg(url) ? "\(folder)-\(file)" : file)
+        let stem = TypNames.stem(of: ImgContainer.isImg(url) ? "\(folder)-\(file)" : file)
         return stem.contains("\(familyID)") ? stem : "\(stem)-\(familyID)"
     }
 
@@ -92,7 +90,7 @@ enum TypImport {
         try TypLibraryError.wrapping {
             let bytes = try Data(contentsOf: typ)
             if bytes.allSatisfy({ $0 < 0x80 }) {
-                try FileTools.copy(typ, to: destination)
+                try FileTools.write(bytes, to: destination)
             } else {
                 let read = TypText(decoding: [UInt8](bytes))
                 let written = TypEncoder.bytes(of: read.text, declaring: true, byteForByte: read.byteForByte)

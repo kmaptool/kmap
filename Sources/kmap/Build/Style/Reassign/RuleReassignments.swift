@@ -24,12 +24,24 @@ enum RuleReassignments {
         (try? String(contentsOf: file, encoding: .utf8)) ?? ""
     }
 
-    static func entries(in file: URL = RuleReassignments.file) -> [SubstitutionEntry] {
-        SubstitutionSheet.parse(text(in: file))
+    /// `text` for a change or a build, empty without a file. Throws for one that does not read, as
+    /// a new one in its place would lose every entry.
+    static func readable(_ file: URL = RuleReassignments.file) throws -> String {
+        guard FileTools.exists(file) else { return "" }
+        let data: Data
+        do { data = try Data(contentsOf: file) } catch {
+            throw RuleReassignmentError.failed(error.localizedDescription)
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw RuleReassignmentError.failed(
+                t("%@ is not UTF-8 text, so it is left as it is", PathText.display(file))
+            )
+        }
+        return text
     }
 
-    static func isEmpty(in file: URL = RuleReassignments.file) -> Bool {
-        entries(in: file).isEmpty
+    static func entries(in file: URL = RuleReassignments.file) -> [SubstitutionEntry] {
+        SubstitutionSheet.parse(text(in: file))
     }
 
     /// Part of the identity of the rules, so a new reassignment makes them again.
@@ -61,17 +73,10 @@ enum RuleReassignments {
     private static func append(_ reassignment: RuleReassignment, to file: URL) throws {
         // Of 2 entries of a rule file with the same `-` line the second would find nothing.
         let old = reassignment.oldLines
-        guard !entries(in: file).contains(where: { $0.file == reassignment.file && $0.old == old }) else {
+        var body = try readable(file)
+        guard !SubstitutionSheet.parse(body).contains(where: { $0.file == reassignment.file && $0.old == old }) else {
             throw RuleReassignmentError.alreadyMoved(old.first ?? "")
         }
-
-        // Overwriting it would lose every entry.
-        if FileTools.exists(file), (try? String(contentsOf: file, encoding: .utf8)) == nil {
-            throw RuleReassignmentError.failed(
-                t("%@ is not UTF-8 text, so it is left as it is", PathText.display(file))
-            )
-        }
-        var body = text(in: file)
         if body.isEmpty { body = header }
         // A hand edit may have changed the line ends.
         let newline = newline(of: body)
@@ -83,7 +88,7 @@ enum RuleReassignments {
     }
 
     private static func takeOut(_ entry: SubstitutionEntry, of file: URL) throws {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return }
+        let text = try readable(file)
         var lines = TextLines.keepingTrailingBlank(text)
         let located = SubstitutionSheet.located(in: lines)
         guard let at = located.firstIndex(where: { $0.entry == entry }) else { return }

@@ -10,10 +10,10 @@ final class PackNewsCheck {
     /// Those whose server gave no answer.
     private(set) var unreached: Set<ToolID> = []
     private(set) var isDone = false
+    private(set) var isRunning = false
 
     private let packs: [DataPack]
     private let ask: Ask
-    private var isRunning = false
     private var isAskedAgain = false
 
     init(packs: [DataPack] = DataPack.all, ask: @escaping Ask = { try await DataPackMirror.news(of: $0) }) {

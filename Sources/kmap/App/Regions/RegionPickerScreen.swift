@@ -1,160 +1,136 @@
 import Foundation
 
-/// Browses the Geofabrik region tree and hands the chosen regions to the recipe screen.
+/// The tree of the Geofabrik regions. The marked ones go to the recipe screen.
 final class RegionPickerScreen: Screen {
+    let sizes = ExtractSizes()
+    /// The region whose parts are listed, nil for the top.
+    private(set) var currentID: String?
+    var list = ListState()
+    private(set) var search = SearchBox()
+    private(set) var basket = RegionBasket()
+    private(set) var message: String?
+
+    /// The lists above, each with its row and search.
+    private var trail: [(id: String?, selected: Int, query: String)] = []
+    private var isIndexMissing = false
+    private var isRefreshing = false
+
     var page: Page { Page(t("regions"), subject: search.subject, keys: keys) }
+
+    private var isAtTop: Bool { trail.isEmpty && search.query.isEmpty }
 
     private var keys: [Hint] {
         if search.open { return search.hints }
-        // With no index to browse, the keys that would move through it say nothing.
-        if indexMissing {
+        if isIndexMissing {
             return [Hint(key: "r", label: t("try again")), Hint(key: "esc", label: t("back"))]
         }
-        // At the top Left has nowhere to go: Esc leaves.
-        let atTop = currentID == nil && trail.isEmpty && search.query.isEmpty
-        if !marked.isEmpty {
+        if !basket.isEmpty {
             return [
                 Hint(key: "↑↓", label: t("move")),
-                atTop ? Hint(key: "→", label: t("open")) : Hint(key: "→←", label: t("browse")),
+                isAtTop ? Hint(key: "→", label: t("open")) : Hint(key: "→←", label: t("browse")),
                 Hint(key: "space", label: t("mark")),
-                Hint(key: Glyph.enter, label: t("build %d", marked.count)),
+                Hint(key: Glyph.enter, label: t("build %d", basket.count)),
                 Hint(key: "c", label: t("clear")),
                 Hint(key: "/", label: t("search"))
-            ] + (atTop ? [Hint(key: "esc", label: t("back"))] : [])
+            ] + (isAtTop ? [Hint(key: "esc", label: t("back"))] : [])
         }
         return [
             Hint(key: "↑↓", label: t("move")),
             Hint(key: "→", label: t("open")),
-            atTop ? Hint(key: "esc", label: t("back")) : Hint(key: "←", label: t("back")),
+            Hint(key: isAtTop ? "esc" : "←", label: t("back")),
             Hint(key: Glyph.enter, label: t("choose")),
             Hint(key: "space", label: t("mark several")),
             Hint(key: "/", label: t("search"))
         ]
     }
 
-    var currentID: String? = nil
-    /// No region to list: the index failed and nothing was kept from before.
-    private var indexMissing = false
-    var list = ListState()
-    /// A query stays applied once kept, so search results can be marked and opened.
-    var search = SearchPrompt()
-    var message: String?
-    /// An `r` under way: its outcome replaces the message once known.
-    private var refreshing = false
-    /// Each list left for a region inside it: its place and the search it was found by, so
-    /// going back lands where it was.
-    private var trail: [(id: String?, selected: Int, query: String)] = []
-    let sizes = ExtractSizes()
-    /// Regions to build as one map, in the order marked; the first names the map. An
-    /// overlap is refused, since the shared ground would be built twice.
-    var marked: [String] = []
-
-    func visibleRegions(_ ctx: AppContext) -> [Region] {
-        if !search.query.isEmpty { return ctx.index.search(search.query) }
-        return ctx.index.children(of: currentID)
+    func tick(_ ctx: AppContext) {
+        let regions = ctx.regions
+        regions.loadIfNeeded()
+        if case .failed = regions.state {
+            isIndexMissing = regions.index.regions.isEmpty
+        } else {
+            isIndexMissing = false
+        }
+        if isRefreshing { endRefresh(regions) }
+        if let region = visibleRegions(regions.index)[safe: list.selected] { sizes.probe(region) }
     }
 
-    // MARK: Input
+    func render(into s: Surface, rect: Rect, ctx: AppContext) {
+        RegionPickerView(screen: self, theme: ctx.theme, frame: ctx.frame).draw(into: s, rect: rect, ctx.regions)
+    }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         if search.open { return search.take(key, list: &list) }
-        let regions = visibleRegions(ctx)
+        let index = ctx.regions.index
+        let regions = visibleRegions(index)
         if list.navigate(key, count: regions.count) { return .none }
 
+        let selected = regions[safe: list.selected]
         switch key.command {
         case .char(" "):
-            guard let region = regions[safe: list.selected] else { return .none }
-            mark(region, ctx)
+            guard let selected else { return .none }
+            message = basket.toggle(selected, in: index)
+            if basket.contains(selected) { sizes.probe(selected) }
             list.move(1, count: regions.count)
         case .char("c"):
-            guard !marked.isEmpty else { return .none }
-            marked.removeAll()
+            guard !basket.isEmpty else { return .none }
+            basket.clear()
             message = nil
-        case .char("/"): search.open = true
+        case .char("/"):
+            search.open = true
+            message = nil
         case .char("r"):
             message = t("refreshing the region index…")
-            refreshing = true
-            ctx.loadIndexIfNeeded(force: true)
+            isRefreshing = true
+            ctx.regions.loadIfNeeded(force: true)
         case .right, .char("l"), .tab:
-            guard let region = regions[safe: list.selected], region.hasChildren else { return .none }
-            descend(into: region.id)
+            if let selected, selected.hasChildren { descend(into: selected.id) }
         case .left, .char("h"):
-            // As Esc: a kept search goes first. At the top it stays, the marks with it:
-            // only Esc leaves.
-            if search.drop(list: &list) { return .none }
-            guard currentID != nil || !trail.isEmpty else { return .none }
-            return ascend()
+            // At the top only Esc leaves, as the marks are lost with the screen.
+            if !search.drop(list: &list) { ascend() }
         case .esc:
-            if search.drop(list: &list) { return .none }
-            if currentID == nil { return .pop }
-            return ascend()
+            if search.drop(list: &list) || ascend() { return .none }
+            return .pop
         case .enter:
-            if !marked.isEmpty { return buildMarked(ctx) }
-            guard let region = regions[safe: list.selected] else { return .none }
-            return open(region, ctx)
+            let marked = basket.regions(in: index)
+            if !marked.isEmpty {
+                message = nil
+                return .push(recipe(for: marked, ctx))
+            }
+            return selected.map { open($0, ctx) } ?? .none
         case .ctrl("c"): return .quit
         default: break
         }
         return .none
     }
 
-    /// Enter with marks builds the marks. They stay: Esc back from the form finds them as
-    /// they were, and space unmarks.
-    private func buildMarked(_ ctx: AppContext) -> Route {
-        let chosen = marked.compactMap { ctx.index.region($0) }
-        guard !chosen.isEmpty else { return .none }
-        message = nil
-        return .push(recipe(for: chosen, ctx))
+    func visibleRegions(_ index: RegionIndex) -> [Region] {
+        search.query.isEmpty ? index.children(of: currentID) : index.search(search.query)
     }
 
-    private func recipe(for regions: [Region], _ ctx: AppContext) -> RecipeScreen {
-        RecipeScreen(
-            regions: regions,
-            index: ctx.index,
-            settings: ctx.settings,
-            hasSeamPatch: ctx.toolchain.mkgmapIsPatched
-        )
-    }
+    // MARK: Commands
 
-    /// Adds a region to the basket, or takes it out. Marking one drops any marked inside
-    /// it; marking inside an already marked one is refused.
-    private func mark(_ region: Region, _ ctx: AppContext) {
-        guard region.pbfURL != nil else {
-            message = t("%@ has no extract of its own — open it and mark inside", region.name)
-            return
-        }
-        if let at = marked.firstIndex(of: region.id) {
-            marked.remove(at: at)
-            message = nil
-            return
-        }
-        if let covering = marked.first(where: { ctx.index.isAncestor($0, of: region.id) }) {
-            message = t("%@ already covers that", ctx.index.region(covering)?.name ?? covering)
-            return
-        }
-        let inside = marked.filter { ctx.index.isAncestor(region.id, of: $0) }
-        if !inside.isEmpty {
-            marked.removeAll { inside.contains($0) }
-            message = tn("%2$@ replaces %1$d marked inside it", inside.count, region.name)
-        } else {
-            message = nil
-        }
-        marked.append(region.id)
-        sizes.probe(region)
-    }
-
-    /// Leaving the list, by either door, drops a kept search.
     private func open(_ region: Region, _ ctx: AppContext) -> Route {
         if region.pbfURL != nil {
-            search.query = ""
+            message = nil
             return .push(recipe(for: [region], ctx))
         }
         if region.hasChildren {
             descend(into: region.id)
-            return .none
+        } else {
+            message = t("%@ has no downloadable extract", region.name)
         }
-        message = t("%@ has no downloadable extract", region.name)
         return .none
+    }
+
+    private func recipe(for regions: [Region], _ ctx: AppContext) -> Screen {
+        RecipeScreen(
+            regions: regions,
+            index: ctx.regions.index,
+            settings: ctx.settings,
+            hasSeamPatch: ctx.toolchain.mkgmapIsPatched
+        )
     }
 
     private func descend(into id: String) {
@@ -162,41 +138,31 @@ final class RegionPickerScreen: Screen {
         search.query = ""
         currentID = id
         list = ListState()
+        message = nil
     }
 
-    private func ascend() -> Route {
-        guard let previous = trail.popLast() else {
-            if currentID == nil { return .pop }
-            currentID = nil
-            list = ListState()
-            return .none
-        }
-        // Back where it was left: on the same row of the same search.
-        currentID = previous.id
-        search.query = previous.query
+    /// Back to the same row of the same search.
+    /// - Returns: false at the top.
+    @discardableResult
+    private func ascend() -> Bool {
+        guard let outer = trail.popLast() else { return false }
+        currentID = outer.id
+        search.query = outer.query
         list = ListState()
-        list.selected = previous.selected
-        return .none
+        list.selected = outer.selected
+        message = nil
+        return true
     }
 
-    func tick(_ ctx: AppContext) {
-        ctx.loadIndexIfNeeded()
-        if case .failed = ctx.indexState { indexMissing = ctx.index.regions.isEmpty } else { indexMissing = false }
-        if refreshing {
-            switch ctx.indexState {
-            case .ready:
-                refreshing = false
-                let kept = FileTools.modified(of: Paths.indexCache).map(Fmt.day) ?? "?"
-                message =
-                    ctx.indexFetched
-                    ? t("the region index is up to date")
-                    : t("Geofabrik did not answer — the region index kept is from %@", kept)
-            case .failed(let error):
-                refreshing = false
-                message = t("could not refresh the region index: %@", error)
-            default: break
-            }
+    private func endRefresh(_ regions: RegionIndexLoader) {
+        switch regions.state {
+        case .idle, .loading: return
+        case .ready where regions.isFromServer: message = t("the region index is up to date")
+        case .ready:
+            let day = FileTools.modified(of: Paths.indexCache).map(Fmt.day) ?? "?"
+            message = t("Geofabrik did not answer — the region index kept is from %@", day)
+        case .failed(let error): message = t("could not refresh the region index: %@", error)
         }
-        if let region = visibleRegions(ctx)[safe: list.selected] { sizes.probe(region) }
+        isRefreshing = false
     }
 }

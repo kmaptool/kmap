@@ -13,6 +13,12 @@ enum Strings {
         "%@ already covers that": "%@ уже включает это",
         "%@ already has a section — press ⏎ to change it": "у %@ уже есть секция — ⏎, чтобы изменить",
         "%@ could not be decoded": "%@ не удалось разобрать",
+        "%@ could not be decoded — the copy %@ can be used in a build but not edited":
+            "%@ не удалось разобрать — копия %@ подходит для сборки, но не редактируется",
+        "%@ is outside the TYP library and cannot be edited":
+            "%@ вне библиотеки TYP и не редактируется",
+        "no style name is given": "название стиля не указано",
+        "the TYP could not be extracted from %@": "не удалось извлечь TYP из %@",
         "%@ could not be read": "не удалось прочитать %@",
         "%@ could not be read as a picture. PNG, JPEG, TIFF, GIF and BMP work; SVG works where the system can draw it.":
             "%@ не удалось прочитать как картинку. PNG, JPEG, TIFF, GIF и BMP годятся; SVG — там, где система умеет его нарисовать.",
@@ -257,7 +263,7 @@ enum Strings {
         "mkgmap.jar from the settings does not work — not used": "mkgmap.jar из настроек не работает — не используется",
         "mkgmap is being installed or rebuilt — wait for it to end":
             "mkgmap сейчас устанавливается или пересобирается — дождитесь окончания",
-        "%@ is not a full path — start it at the root or with ~": "%@ — не полный путь: начните его с корня или с ~",
+        "%@ is not a full path — start it at the root or with ~/": "%@ — не полный путь: начните его с корня или с ~/",
         "Java is being installed by another kmap process — wait for it to end":
             "Java уже устанавливается другим процессом kmap — дождитесь окончания",
         "rebuild failed: %@ — next attempt at the next start, or Enter here":
@@ -337,8 +343,6 @@ enum Strings {
         "a .gpi alongside the map": "файл .gpi рядом с картой",
         "a .gmap folder for BaseCamp as well, about the size of the tiles; the tiles are packed twice":
             "ещё и папка .gmap для BaseCamp, размером примерно с тайлы; тайлы упаковываются дважды",
-        "a line pattern is always 32 wide, and at most 7 deep": "узор линии всегда 32 в ширину и не глубже 7",
-        "a polygon hatch is always 32×32": "штриховка полигона всегда 32×32",
         "a tile still overflows Garmin's 16 MB drawing section at %dk nodes per tile — lower Nodes per tile in Settings and build again":
             "тайл всё ещё не помещается в 16-мегабайтную секцию отрисовки Garmin при %dk узлов на тайл — уменьшите «Узлов на тайл» в настройках и соберите снова",
         "mkgmap ran out of memory with %d GB of Java heap — raise Java heap in Settings, or lower Nodes per tile, and build again":
@@ -389,7 +393,10 @@ enum Strings {
         "already in the library as %@ · in styles: c copies it, o brings back the original":
             "уже есть как %@ · в стилях: c — копия, o — вернуть оригинал",
         "already in this style": "уже есть в этом стиле",
-        "a true-colour picture is not resized here": "размер полноцветной картинки здесь не изменяется",
+        "a true-colour drawing cannot be edited here": "полноцветный рисунок здесь не редактируется",
+        "%@ already has night colours": "у %@ уже есть ночные цвета",
+        "not saved: the drawing was changed outside — ^S again replaces it":
+            "не сохранено: рисунок изменён извне — повторное ^S заменит его",
         "a picture file gives a point its icon — lines and areas borrow another style's drawing":
             "файл с картинкой задаёт значок точки — для линий и площадей используется рисунок другого стиля",
         "another build is writing into %@ — wait for it to end, or stop it":
@@ -586,7 +593,6 @@ enum Strings {
         "family": "семейство",
         "family %d": "семейство %d",
         "family %d already here": "семейство %d уже есть",
-        "family id %d": "family id %d",
         "field": "поле",
         "file": "файл",
         "filter": "фильтр",
@@ -900,8 +906,6 @@ enum Strings {
         "polygons missing from the draw order, never drawn: %@":
             "полигоны, которых нет в порядке отрисовки, — не рисуются вовсе: %@",
         "precompiled coastline polygons (~344 MB)": "готовые береговые полигоны (~344 МБ)",
-        "prefer the English name where OSM has one": "предпочитать английское название, где оно есть в OSM",
-        "prefer the Russian name where OSM has one": "предпочитать русское название, где оно есть в OSM",
         "preview": "превью",
         "product %d": "продукт %d",
         "profile": "профиль",
@@ -1023,8 +1027,6 @@ enum Strings {
         "western Europe": "Западная Европа",
         "what it does not include": "что в него не входит",
         "whatever the device uses": "как решит прибор",
-        "whatever the local mappers wrote — Russian in Russia, German in Germany":
-            "как записано в OSM — по-русски в России, по-немецки в Германии",
         "where to": "куда",
         "which rule": "какое правило",
         "width %d": "ширина %d",
@@ -1048,7 +1050,6 @@ enum Strings {
         "Zoom plans": "Планы зума",
         "zoom plan": "план зума",
         "zoom plans": "планы зума",
-        "as measured": "как измерено",
         "zoom levels": "уровни зума",
         "name for the copy": "имя копии",
         "new name": "новое имя",
@@ -1064,7 +1065,6 @@ enum Strings {
             "Прибор показывает карту на нескольких уровнях зума. План зума задаёт, с какого уровня виден каждый вид объектов: тропы, дороги, лес и так далее.",
         "This plan comes with kmap and cannot be edited. Copy it on the plans page, and the copy is yours to change.":
             "Этот план встроен в kmap, его нельзя изменить. Скопируйте его на странице планов — копию можно менять.",
-        "from %@": "с %@",
         "from level %d": "с уровня %d",
         "%d m": "%d м",
         "build a map": "собрать карту",
@@ -1107,6 +1107,15 @@ enum Strings {
         "%1$d downloaded, %2$d from the cache": "скачано %1$d, из кэша %2$d",
         "mkgmap's own rendering, no TYP — whatever your device defaults to":
             "отрисовка самого mkgmap, без TYP — как решит прибор",
+        "the openstreetmap.org look — openstreetmap-carto's colours on kmap's rule set":
+            "оформление openstreetmap.org — цвета openstreetmap-carto, набор правил kmap",
+        "the opentopomap.org look — its own web style's colours and symbols (© OpenTopoMap, CC-BY-SA)":
+            "оформление opentopomap.org — цвета и условные знаки веб-стиля сайта (© OpenTopoMap, CC-BY-SA)",
+        "the CyclOSM look — an outdoor palette, warmer and quieter than carto's (© CyclOSM, BSD-3-Clause; colours from Hydda, Apache 2.0)":
+            "оформление CyclOSM — палитра для активного отдыха, теплее и спокойнее, чем у carto (© CyclOSM, BSD-3-Clause; цвета из Hydda, Apache 2.0)",
+        "a minimal topographic look — quiet ground, orange roads, contour browns (© OSM Liberty Topo, BSD; © OpenMapTiles, CC-BY 4.0)":
+            "минималистичный топографический вид — спокойный фон, оранжевые дороги, коричневые горизонтали (© OSM Liberty Topo, BSD; © OpenMapTiles, CC-BY 4.0)",
+        "custom style in %@": "свой стиль в %@",
         "somebody's front gate — the bulk of village clutter": "частные калитки — основной шум на карте в сёлах",
         "the drive itself is mapped as a road": "сам подъезд отмечен как дорога",
         "a gate here may be locked — usually worth keeping":

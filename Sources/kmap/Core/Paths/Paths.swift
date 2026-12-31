@@ -4,14 +4,14 @@ import Foundation
 enum Paths {
     static let home = FileManager.default.homeDirectoryForCurrentUser
 
-    /// `KMAP_ROOT` moves it.
-    static var root: URL {
+    /// `KMAP_ROOT` sets it, except in a test, which would change and delete the files there.
+    static let root: URL = {
+        if TestRun.isOn { return TestRun.root }
         if let told = ProcessInfo.processInfo.environment["KMAP_ROOT"], !told.isEmpty {
             return URL(fileURLWithPath: (told as NSString).expandingTildeInPath, isDirectory: true)
         }
-        // Set here and not in each test, so that no test writes the real settings.
-        return TestRun.isOn ? TestRun.root : defaultRoot()
-    }
+        return defaultRoot()
+    }()
 
     static var settingsFile: URL { root.appendingPathComponent("settings.json") }
 

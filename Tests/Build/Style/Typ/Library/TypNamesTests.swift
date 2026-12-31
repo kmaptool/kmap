@@ -90,4 +90,13 @@ final class TypNamesTests: XCTestCase {
         XCTAssertNil(TypKeptFiles.original(of: library.appendingPathComponent("base.typ"), library: library))
         XCTAssertNotNil(TypKeptFiles.original(of: library.appendingPathComponent("base.txt"), library: library))
     }
+
+    /// A file named only by its extension is hidden.
+    func testANameWithoutLettersGetsOne() throws {
+        let library = try scratchFolder()
+        let first = try TypLibrary.adopt(source: "", named: "!!!", into: library)
+        let second = try TypLibrary.adopt(source: "", named: "…", into: library)
+        XCTAssertEqual([first, second].map(\.lastPathComponent), ["style.txt", "style-2.txt"])
+        XCTAssertEqual(TypLibrary.contents(in: library).count, 2)
+    }
 }

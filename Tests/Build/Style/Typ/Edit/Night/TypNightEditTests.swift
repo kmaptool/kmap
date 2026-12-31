@@ -254,4 +254,15 @@ final class TypNightEditTests: XCTestCase {
             )
         )
     }
+
+    func testANightIsNotAddedTwice() throws {
+        let point = "[_point]\nType=0x2a00\nDayXpm=\"1 1 1 1\"\n\"a c #FFFFFF\"\n\"a\"\n[end]"
+        let polygon = "[_polygon]\nType=0x01\nXpm=\"0 0 1 0\"\n\"1 c #FFFFFF\"\n[end]"
+        for (text, kind, code) in [(point, MapElementKind.point, 0x2a00), (polygon, .polygon, 0x01)] {
+            let once = try TypNightEdit.addNightColours(in: .parse(text), kind: kind, code: code)
+            XCTAssertThrowsError(try TypNightEdit.addNightColours(in: .parse(once), kind: kind, code: code)) {
+                guard case TypEditError.nightAlreadyThere(code) = $0 else { return XCTFail("\($0)") }
+            }
+        }
+    }
 }

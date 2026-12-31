@@ -12,4 +12,12 @@ enum StyleOrigin: Equatable {
         case .customDirectory: return "directory"
         }
     }
+
+    /// The TYP or the folder of rules.
+    var file: URL? {
+        switch self {
+        case .builtin: nil
+        case .importedTYP(let url), .customDirectory(let url): url
+        }
+    }
 }

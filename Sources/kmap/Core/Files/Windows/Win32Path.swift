@@ -27,6 +27,30 @@ enum Win32Path {
     /// Past links, `subst` and mapped drives: a network folder as its server and share. Nil where
     /// the path does not open.
     static func final(of path: String) -> String? {
+        var last: String?
+        while let handle = open(path) {
+            defer { CloseHandle(handle) }
+            let final = final(of: handle)
+            // The file was replaced meanwhile: NTFS moves an open deleted file into a system
+            // folder. The same path again is of a disk without link counts.
+            var held = BY_HANDLE_FILE_INFORMATION()
+            guard GetFileInformationByHandle(handle, &held), held.nNumberOfLinks == 0, final != last else {
+                return final
+            }
+            last = final
+        }
+        return nil
+    }
+
+    /// The root of its volume, as `x:\`. Nil where unknown.
+    static func volume(of path: String) -> String? {
+        var root = [WCHAR](repeating: 0, count: Int(MAX_PATH))
+        let found = path.withCString(encodedAs: UTF16.self) { GetVolumePathNameW($0, &root, DWORD(root.count)) }
+        guard found else { return nil }
+        return root.withUnsafeBufferPointer { String(decodingCString: $0.baseAddress!, as: UTF16.self) }.lowercased()
+    }
+
+    private static func open(_ path: String) -> HANDLE? {
         let handle = path.withCString(encodedAs: UTF16.self) {
             CreateFileW(
                 $0,
@@ -38,20 +62,14 @@ enum Win32Path {
                 nil
             )
         }
-        guard let handle, handle != INVALID_HANDLE_VALUE else { return nil }
-        defer { CloseHandle(handle) }
+        return handle == INVALID_HANDLE_VALUE ? nil : handle
+    }
+
+    private static func final(of handle: HANDLE) -> String? {
         var buffer = [WCHAR](repeating: 0, count: 32_768)
         let length = GetFinalPathNameByHandleW(handle, &buffer, DWORD(buffer.count), DWORD(VOLUME_NAME_DOS))
         guard length > 0, Int(length) < buffer.count else { return nil }
         return String(decoding: buffer[0..<Int(length)], as: UTF16.self)
-    }
-
-    /// The root of its volume, as `x:\`. Nil where unknown.
-    static func volume(of path: String) -> String? {
-        var root = [WCHAR](repeating: 0, count: Int(MAX_PATH))
-        let found = path.withCString(encodedAs: UTF16.self) { GetVolumePathNameW($0, &root, DWORD(root.count)) }
-        guard found else { return nil }
-        return root.withUnsafeBufferPointer { String(decodingCString: $0.baseAddress!, as: UTF16.self) }.lowercased()
     }
 }
 #endif

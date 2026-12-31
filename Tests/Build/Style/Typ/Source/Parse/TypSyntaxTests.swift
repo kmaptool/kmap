@@ -18,7 +18,7 @@ final class TypSyntaxTests: XCTestCase {
         )
         let section = source.section(.point, 0x2a00)
         XCTAssertEqual(section?.labels.map(\.text), ["One", "Two", "Пять", "Twelve"])
-        XCTAssertEqual(section?.englishLabel, "One")
+        XCTAssertEqual(section?.englishLabel, "Two", "0x04 is English, 0x00 is any language")
     }
 
     func testLabelsKeepTheirLanguageIndex() throws {
@@ -77,5 +77,22 @@ final class TypSyntaxTests: XCTestCase {
         let source = TypSource.parse(text)
         XCTAssertNotNil(source.section(.polygon, 0x105))
         XCTAssertNotNil(source.section(.line, 0x10f05))
+    }
+
+    /// Other programs leave empty labels.
+    func testAnEmptyLabelIsNoName() throws {
+        func section(_ labels: String) throws -> TypSection {
+            let text = "[_polygon]\nType=0x16\n\(labels)\n[end]"
+            return try XCTUnwrap(TypSource.parse(text).section(.polygon, 0x16))
+        }
+        let filled = try section("String=0x00,Reserve\nString=0x04,\nString=0x19,")
+        XCTAssertEqual(filled.englishLanguage, TypLanguage.english, "the one to edit")
+        XCTAssertEqual(filled.englishLabel, "Reserve", "the one to show")
+        XCTAssertEqual(filled.name(preferringRussian: true), "Reserve")
+        let empty = try section("String=0x04,")
+        XCTAssertEqual(empty.englishLanguage, TypLanguage.english)
+        XCTAssertEqual(empty.englishLabel, "")
+        XCTAssertNil(empty.name(preferringRussian: false))
+        XCTAssertEqual(try section("LineWidth=1").englishLanguage, TypLanguage.common)
     }
 }

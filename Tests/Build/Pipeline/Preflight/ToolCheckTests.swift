@@ -3,9 +3,8 @@ import XCTest
 @testable import kmap
 
 final class ToolCheckTests: XCTestCase {
-    /// Other tests put a real mkgmap in the shared test root, so it is set aside.
+    /// Other tests put a real mkgmap into the test root, so it is set aside.
     func testAMissingToolStopsTheBuild() async throws {
-        try XCTSkipIf(ProcessInfo.processInfo.environment["KMAP_ROOT"] != nil, "would move a real mkgmap aside")
         let mkgmap = Paths.tools.appendingPathComponent("mkgmap", isDirectory: true)
         if FileTools.exists(mkgmap) {
             let aside = Paths.tools.appendingPathComponent("mkgmap-aside-\(UUID().uuidString)", isDirectory: true)

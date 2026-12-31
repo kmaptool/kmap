@@ -2,167 +2,127 @@ import XCTest
 
 @testable import kmap
 
-/// Every test is `async`, as the test list on Linux cannot name a synchronous main-actor method.
 @MainActor
-final class RecoverScreenTests: XCTestCase {
-    /// A run that left 9 of 189 codes unsure.
-    private let left = RecoveryRemainder(codes: 189, tooFew: 5, never: 3, mixed: 1, drawn: [])
-
-    private var region: Region {
-        let box = BBox(minLon: 40, minLat: 40, maxLon: 41, maxLat: 41)
-        return Region(id: "zz-test", name: "ZZ", parentID: nil, pbfURL: nil, bbox: box, boxes: [box])
-    }
-
-    private var thin: RecoveryReport {
-        var out = report(share: 0.4)
-        out.remainder = left
-        return out
-    }
-
-    func testTheQuestionSaysWhyAndWhat() async throws {
+final class RecoverScreenTests: ScreenTestCase {
+    func testTheOfferOfARegionTakesTheKeys() async {
         let screen = screen()
-        screen.offering = RecoverQuestions.moreGround(region, size: 846 << 20, settling: 7, of: left)
-        let more = try XCTUnwrap(screen.offering)
-        XCTAssertEqual(more.dialog.title, t("Download 1 more region?"))
-        for number in ["9", "189", "7"] { XCTAssertTrue(more.dialog.body[0].contains(number), more.dialog.body[0]) }
-        XCTAssertEqual(more.dialog.detail.first?.label, "ZZ")
-        XCTAssertEqual(more.dialog.detail.first?.value, "≈ " + Fmt.bytes(846 << 20))
-        XCTAssertEqual(more.subject.map(\.id), ["zz-test"])
-
-        let first = self.screen()
-        first.offering = RecoverQuestions.download([(region, nil)])
-        XCTAssertEqual(first.offering?.dialog.title, t("Download a region?"))
-        XCTAssertEqual(first.offering?.dialog.detail.first?.value, "…", "the server did not say")
-
-        let box = BBox(minLon: 42, minLat: 40, maxLon: 43, maxLat: 41)
-        let other = Region(id: "yy-test", name: "YY", parentID: nil, pbfURL: nil, bbox: box, boxes: [box])
-        let both = self.screen()
-        both.offering = RecoverQuestions.download([(region, 846 << 20), (other, 743 << 20)])
-        XCTAssertEqual(both.offering?.dialog.title, tn("Download %d region(s)?", 2))
-        XCTAssertEqual(both.offering?.dialog.detail.map(\.label), ["ZZ", "YY"])
-        XCTAssertEqual(both.offering?.subject.map(\.id), ["zz-test", "yy-test"])
-    }
-
-    func testARunThatDidNotLookOffersNoMore() async {
-        let more = await RecoverScreen.groundToAdd(after: report(share: 0.4), index: RegionIndex())
-        XCTAssertNil(more?.region.id)
-    }
-
-    func testARerunStartsItsStagesOver() async {
-        let screen = screen()
-        screen.progress.move(to: .deriving)
-        screen.start(AppContext())
-        XCTAssertEqual(screen.progress.snapshot.stage, .preparing)
-        _ = screen.handle(.esc, ctx: AppContext())
-    }
-
-    func testDecliningMoreGroundKeepsTheResult() async {
-        let ctx = AppContext()
-        let screen = screen()
-        screen.report = thin
-        screen.phase = .done
-        screen.offering = RecoverQuestions.moreGround(region, size: nil, settling: 7, of: left)
+        screen.run.report = report()
+        screen.run.phase = .done
+        screen.run.offering = RecoverQuestions.download([(region(), nil)])
         // The cursor starts on "not now".
-        _ = screen.handle(.enter, ctx: ctx)
-        XCTAssertNil(screen.offering)
-        XCTAssertEqual(screen.phase, .done)
-        XCTAssertTrue(screen.recovered)
+        press(.enter, on: screen)
+        XCTAssertNil(screen.run.offering)
+        XCTAssertEqual(screen.run.phase, .done)
+        XCTAssertFalse(screen.isSaved)
+    }
+
+    func testANoToTheFirstRegionCancels() async {
+        let screen = screen()
+        screen.run.offering = RecoverQuestions.download([(region(), nil)])
+        press(.esc, on: screen)
+        XCTAssertNil(screen.run.offering)
+        XCTAssertEqual(screen.run.phase, .cancelled)
+    }
+
+    func testAYesDownloads() async throws {
+        Folders.ensure(Paths.locks)
+        let clearing = try XCTUnwrap(HeldLock(trying: CacheUseLock.file(elevation: false)))
+        defer { withExtendedLifetime(clearing) {} }
+        let screen = screen()
+        screen.run.offering = RecoverQuestions.download([(region(), nil)])
+        press(.right, .enter, on: screen)
+        XCTAssertEqual(screen.run.phase, .downloading)
+        if case .none = press(.esc, on: screen) {} else { XCTFail("Esc stops the work and stays") }
+        await expectSettled { screen.run.phase == .cancelled }
     }
 
     func testASavedStyleIsNamedAndAnEditedOneIsKept() async throws {
-        let typ = try TypLibrary.create(named: "recover-\(UUID().uuidString)"), ctx = AppContext()
+        let typ = try TypLibrary.create(named: "recover-\(UUID().uuidString)")
         let name = typ.deletingPathExtension().lastPathComponent, before = try Data(contentsOf: typ)
         addTeardownBlock {
             for url in TypLibrary.contents() where url.lastPathComponent.hasPrefix(name) {
                 FileTools.removeIfPresent(url)
             }
         }
-        func saved() -> RecoverScreen {
-            let screen = RecoverScreen(img: URL(fileURLWithPath: "/tmp/x.img"), typ: typ)
-            screen.report = report(share: 0.4)
-            screen.phase = .done
-            _ = screen.handle(.enter, ctx: ctx)
-            return screen
-        }
         // The file is new, so all of it is the user's.
-        let first = saved()
-        XCTAssertTrue(first.saved)
-        XCTAssertNil(first.asking)
+        let first = screen(typ)
+        first.run.report = report()
+        first.run.phase = .done
+        press(.enter, on: first)
+        XCTAssertTrue(first.isSaved)
         let kept = t("%@ has changes and is kept; the recovered style is saved as %@", name, name + "-2")
-        XCTAssertEqual(first.message, kept)
+        XCTAssertEqual(first.notice.text, kept)
         XCTAssertEqual(try Data(contentsOf: typ), before)
+        if case .pop = press(.esc, on: first) {} else { XCTFail("saved, so nothing to ask") }
+
         try FileTools.write("; recovered\n", to: typ)
-        XCTAssertEqual(saved().message, t("the look of this map is saved in %@", name))
+        let second = screen(typ)
+        second.run.report = report()
+        second.run.phase = .done
+        press(.enter, on: second)
+        XCTAssertEqual(second.notice.text, t("the look of this map is saved in %@", name))
     }
 
-    func testDecliningTheFirstRegionCancels() async {
-        let ctx = AppContext()
+    func testAnUnsavedStyleIsNotLeftUnasked() async {
         let screen = screen()
-        screen.offering = RecoverQuestions.download([(region, nil)])
-        _ = screen.handle(.esc, ctx: ctx)
-        XCTAssertNil(screen.offering)
-        XCTAssertEqual(screen.phase, .cancelled)
+        screen.run.report = report()
+        screen.run.phase = .done
+        if case .none = press(.esc, on: screen) {} else { XCTFail("left on Esc") }
+        XCTAssertNotNil(screen.leaving)
+        press(.esc, on: screen)
+        XCTAssertNil(screen.leaving, "Esc on the question stays")
+        if case .none = press(.ctrl("c"), on: screen) {} else { XCTFail("quit on ^C") }
+        if case .quit = press(.right, .enter, on: screen) {} else { XCTFail("a yes leaves") }
     }
 
-    func testAStoppedDownloadOfMoreGroundKeepsTheResult() async throws {
-        let ctx = AppContext()
-        Folders.ensure(Paths.locks)
-        let clear = try XCTUnwrap(HeldLock(trying: CacheUseLock.file(elevation: false)))
+    func testARefusedSaveIsShownUnderALongList() async {
+        for (width, height) in [(80, 24), (110, 40)] {
+            let screen = screen(URL(fileURLWithPath: "/nonexistent-dir/r18.txt"))
+            var report = report()
+            for i in 0..<60 {
+                report.outcomes["L\(i)"] = CodeOutcome(
+                    kind: .line,
+                    type: i,
+                    witnesses: 1,
+                    elements: 1,
+                    unmatched: 0,
+                    ambiguous: 0,
+                    meaning: "highway=x\(i)",
+                    status: .noRule
+                )
+            }
+            screen.run.report = report
+            screen.run.phase = .done
+            press(.enter, on: screen)
+            XCTAssertFalse(screen.isSaved)
+            XCTAssertTrue(screen.notice.isError)
+            let said = String(screen.notice.text?.prefix(15) ?? "@@")
+            XCTAssertTrue(drawn(screen, width: width, height: height).contains(said), "\(width)x\(height)")
+        }
+    }
+
+    func testAFailureAfterAReportIsShownWithIt() async {
         let screen = screen()
-        screen.report = thin
-        screen.phase = .done
-        screen.offering = RecoverQuestions.moreGround(region, size: nil, settling: 7, of: left)
-        _ = screen.handle(.right, ctx: ctx)
-        _ = screen.handle(.enter, ctx: ctx)
-        XCTAssertEqual(screen.phase, .downloading)
-        _ = screen.handle(.esc, ctx: ctx)
-        for _ in 0..<100 where screen.phase == .downloading { try await Task.sleep(nanoseconds: 50_000_000) }
-        XCTAssertEqual(screen.phase, .done)
-        XCTAssertTrue(screen.recovered)
-        withExtendedLifetime(clear) {}
+        screen.run.report = report()
+        screen.run.fail("no region left")
+        let shown = drawn(screen)
+        XCTAssertTrue(shown.contains("no region left"))
+        XCTAssertTrue(shown.contains(tn("%d code(s) in this map", 0)))
     }
 
-    func testATroubleAfterAResultIsSaidBesideIt() async {
-        let screen = screen()
-        screen.report = report(share: 0.4)
-        screen.fail(RecoverRunBroke())
-        XCTAssertEqual(screen.phase, .done)
-        XCTAssertNotNil(screen.message)
-        XCTAssertTrue(screen.messageIsError)
-        XCTAssertNil(screen.failure)
-        screen.fail(saying: "no region left")
-        XCTAssertEqual(screen.phase, .done)
-        XCTAssertEqual(screen.message, "no region left")
-        XCTAssertTrue(screen.messageIsError)
-
-        let first = self.screen()
-        first.fail(RecoverRunBroke())
-        XCTAssertEqual(first.phase, .failed)
-        XCTAssertNotNil(first.failure)
+    private func screen(_ typ: URL = URL(fileURLWithPath: "/tmp/r18.txt")) -> RecoverScreen {
+        RecoverScreen(img: URL(fileURLWithPath: "/tmp/x.img"), typ: typ)
     }
 
-    func testStoppingWhileACacheClearRunsCancels() async throws {
-        let ctx = AppContext()
-        Folders.ensure(Paths.locks)
-        let clear = try XCTUnwrap(HeldLock(trying: CacheUseLock.file(elevation: false)))
-        XCTAssertEqual(clear.isHeld, true)
-        let screen = RecoverScreen(img: URL(fileURLWithPath: "/tmp/x.img"), typ: URL(fileURLWithPath: "/tmp/r18.txt"))
+    private func region() -> Region {
         let box = BBox(minLon: 40, minLat: 40, maxLon: 41, maxLat: 41)
-        screen.download([Region(id: "zz-test", name: "ZZ", parentID: nil, pbfURL: nil, bbox: box, boxes: [box])], ctx)
-        _ = screen.handle(.esc, ctx: ctx)
-        for _ in 0..<100 where screen.phase == .downloading { try await Task.sleep(nanoseconds: 50_000_000) }
-        XCTAssertEqual(screen.phase, .cancelled)
-        withExtendedLifetime(clear) {}
+        return Region(id: "zz-test", name: "ZZ", parentID: nil, pbfURL: nil, bbox: box, boxes: [box])
     }
 
-    private func screen() -> RecoverScreen {
-        RecoverScreen(img: URL(fileURLWithPath: "/tmp/x.img"), typ: URL(fileURLWithPath: "/tmp/r18.txt"))
-    }
-
-    private func report(share: Double) -> RecoveryReport {
+    private func report() -> RecoveryReport {
         var report = RecoveryReport()
         report.style = "; recovered\n"
-        report.share = share
+        report.share = 0.4
         return report
     }
 }

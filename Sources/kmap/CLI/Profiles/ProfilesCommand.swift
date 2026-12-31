@@ -107,7 +107,9 @@ struct ProfilesCommand: CLICommand {
         let name = new.trimmingCharacters(in: .whitespaces)
         if let refusal = names.refusal(ofNew: name, for: profile) { return CLIOutput.refuse(refusal) }
         ProfileStore(store).rename(profile.id, to: name)
-        let renamed = ProfileStore(store).profile(profile.id) ?? profile
+        guard let renamed = ProfileStore(store).profile(profile.id) else {
+            return CLIOutput.refuse(ProfileNames.notFound(profile.name))
+        }
         return unsaved() ?? answer(with: renamed, saying: "\(profile.name) → \(renamed.name)")
     }
 
@@ -129,7 +131,9 @@ struct ProfilesCommand: CLICommand {
     }
 
     private func use(_ profile: BuildProfile) -> Int32 {
-        ProfileStore(store).use(profile.id)
+        if case .success(false) = ProfileStore(store).use(profile.id) {
+            return CLIOutput.refuse(ProfileNames.notFound(profile.name))
+        }
         return unsaved()
             ?? answer(with: profile, saying: "\(profile.name) is now the profile selected when the interface starts")
     }

@@ -8,7 +8,7 @@ enum TypNightEdit {
         guard let section = source.section(kind, code) else { throw TypEditError.noSuchSection(kind, code) }
         guard kind != .point else { return try addNightPicture(in: source, code: code) }
         guard let block = section.xpm else { throw TypEditError.noPicture(code) }
-        guard section.colourSlots.night.isEmpty else { throw TypEditError.alreadyThere(kind, code) }
+        guard section.colourSlots.night.isEmpty else { throw TypEditError.nightAlreadyThere(code) }
         // The compiler documents no other shape.
         let dayCount = section.colourSlots.day.count
         guard block.palette.count == dayCount, dayCount == 2 || (dayCount == 1 && block.isSolid) else {
@@ -22,7 +22,7 @@ enum TypNightEdit {
     static func addNightPicture(in source: TypSource, code: Int) throws -> String {
         guard let section = source.section(.point, code) else { throw TypEditError.noSuchSection(.point, code) }
         guard let day = section.dayXpm ?? section.xpm else { throw TypEditError.noPicture(code) }
-        guard section.nightXpm == nil else { throw TypEditError.alreadyThere(.point, code) }
+        guard section.nightXpm == nil else { throw TypEditError.nightAlreadyThere(code) }
         guard let range = TypPictureLines.range(in: source, section: section) else {
             throw TypEditError.noPicture(code)
         }

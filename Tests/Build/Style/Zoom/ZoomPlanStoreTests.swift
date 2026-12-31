@@ -37,6 +37,63 @@ final class ZoomPlanStoreTests: XCTestCase {
         XCTAssertNil(ZoomPlanStore(settings).plan(copy.id))
     }
 
+    /// A profile with the plan, one with the plan and its own levels, and one with another plan.
+    private func addProfiles(with plan: ZoomPlan, _ other: String, to settings: SettingsStore) {
+        settings.update { settings in
+            settings.profiles = [(plan.id, plan.levelsID), (plan.id, other), ("other", plan.levelsID)].map {
+                var choices = BuildChoices()
+                (choices.zoomPlanID, choices.levelsID) = $0
+                return BuildProfile(name: "a", choices: choices)
+            }
+        }
+    }
+
+    func testTheProfilesFollowAPlanToAnotherLadder() throws {
+        let settings = store(), kept = settings.settings
+        defer { settings.update { $0 = kept } }
+        var plan = ZoomPlanStore(settings).copy(.asMeasured, named: "Hiking")
+        let old = plan.levelsID, new = try XCTUnwrap(LevelsProfile.all.first { $0.id != old }).id
+        addProfiles(with: plan, new, to: settings)
+        plan.windows["trails"] = ZoomWindow(finest: 0, coarsest: 1)
+        XCTAssertEqual(ZoomPlanStore(settings).save(plan), 0)
+        plan.levelsID = new
+        XCTAssertEqual(ZoomPlanStore(settings).save(plan), 1)
+        XCTAssertEqual(settings.settings.profiles.map(\.choices.levelsID), [new, new, old])
+        XCTAssertEqual(ZoomPlanStore(settings).plan(plan.id)?.levelsID, new)
+    }
+
+    /// Possible while the plan is open here.
+    func testTheProfilesFollowAPlanThatAnotherKmapHasDeleted() throws {
+        let settings = store(), kept = settings.settings
+        defer { settings.update { $0 = kept } }
+        var plan = ZoomPlanStore(settings).copy(.asMeasured, named: "Hiking")
+        let old = plan.levelsID, new = try XCTUnwrap(LevelsProfile.all.first { $0.id != old }).id
+        addProfiles(with: plan, new, to: settings)
+        XCTAssertTrue(ZoomPlanStore(SettingsStore()).delete(plan.id))
+        plan.levelsID = new
+        XCTAssertEqual(ZoomPlanStore(settings).save(plan), 1)
+        XCTAssertEqual(settings.settings.profiles.map(\.choices.levelsID), [new, new, old])
+        XCTAssertEqual(ZoomPlanStore(settings).plan(plan.id)?.levelsID, new)
+    }
+
+    /// The refused change is in the plan, but not in the file.
+    func testTheProfilesFollowAPlanAfterARefusedSave() throws {
+        let settings = store(), kept = settings.settings
+        defer { settings.update { $0 = kept } }
+        var plan = ZoomPlanStore(settings).copy(.asMeasured, named: "Hiking")
+        let old = plan.levelsID, new = try XCTUnwrap(LevelsProfile.all.first { $0.id != old }).id
+        addProfiles(with: plan, new, to: settings)
+        plan.levelsID = new
+        try withoutSettingsFile { ZoomPlanStore(settings).save(plan) }
+        XCTAssertNotNil(settings.saveFailure)
+
+        ZoomPlanStore(settings).save(plan)
+        XCTAssertNil(settings.saveFailure)
+        let saved = SettingsStore()
+        XCTAssertEqual(saved.settings.profiles.map(\.choices.levelsID), [new, new, old])
+        XCTAssertEqual(ZoomPlanStore(saved).plan(plan.id)?.levelsID, new)
+    }
+
     func testANameIsNeverHeldTwice() {
         let settings = store()
         let first = ZoomPlanStore(settings).copy(.asMeasured, named: "Hiking")
@@ -44,11 +101,8 @@ final class ZoomPlanStoreTests: XCTestCase {
         XCTAssertEqual(first.name, "Hiking")
         XCTAssertEqual(second.name, "hiking 2")
         XCTAssertEqual(ZoomPlanStore(settings).uniqueName("  "), "Zoom plan")
-        XCTAssertEqual(
-            ZoomPlanStore(settings).uniqueName("Hiking", ignoring: first.id),
-            "Hiking",
-            "a plan may keep its own name"
-        )
+        ZoomPlanStore(settings).rename(first.id, to: "Hiking")
+        XCTAssertEqual(ZoomPlanStore(settings).plan(first.id)?.name, "Hiking", "a plan may keep its own name")
     }
 
     func testRenamingKeepsNamesUniqueAndIgnoresABlank() {
@@ -61,21 +115,6 @@ final class ZoomPlanStoreTests: XCTestCase {
         XCTAssertEqual(ZoomPlanStore(settings).plan(second.id)?.name, "Hiking 2", "a blank name is not a name")
         ZoomPlanStore(settings).rename("no-such-plan", to: "Ghost")
         XCTAssertEqual(ZoomPlanStore(settings).plan(first.id)?.name, "Hiking")
-    }
-
-    func testAPlanForAnotherLadderFallsBackToWhatShips() {
-        let settings = store()
-        let smooth = ZoomPlanStore(settings).copy(.asMeasured, named: "Smooth one")
-        XCTAssertEqual(ZoomPlanStore(settings).plan(smooth.id, forLevels: LevelsProfile.smooth.id).id, smooth.id)
-        XCTAssertEqual(
-            ZoomPlanStore(settings).plan(smooth.id, forLevels: LevelsProfile.standard.id).id,
-            ZoomPlan.standard.id
-        )
-        XCTAssertEqual(
-            ZoomPlanStore(settings).plan("deleted-since", forLevels: LevelsProfile.smooth.id).id,
-            ZoomPlan.asMeasured.id
-        )
-        XCTAssertEqual(ZoomPlan.builtin(forLevels: "no-such-ladder").id, ZoomPlan.asMeasured.id)
     }
 
     func testAPlanFromAnOlderSettingsFileStillLoads() throws {
@@ -98,5 +137,17 @@ final class ZoomPlanStoreTests: XCTestCase {
         ZoomPlanStore(third).rename(other, to: "Walk")
         XCTAssertEqual(ZoomPlanStore(SettingsStore()).plan(id)?.name, "Walk")
         XCTAssertEqual(ZoomPlanStore(SettingsStore()).plan(other)?.name, "Walk 2")
+    }
+
+    /// The editor of a plan does not change its name.
+    func testARenameByAnotherKmapIsKept() {
+        let settings = store()
+        var plan = ZoomPlanStore(settings).copy(.asMeasured, named: "Hiking")
+        ZoomPlanStore(SettingsStore()).rename(plan.id, to: "Renamed")
+        plan.windows["trails"] = ZoomWindow(finest: 0, coarsest: 1)
+        ZoomPlanStore(settings).save(plan)
+        let saved = ZoomPlanStore(SettingsStore()).plan(plan.id)
+        XCTAssertEqual(saved?.name, "Renamed")
+        XCTAssertEqual(saved?.windows, plan.windows)
     }
 }

@@ -219,4 +219,55 @@ final class TypImportTests: XCTestCase {
         let log = try String(contentsOf: TypImportLog.file(in: library), encoding: .utf8)
         for name in names { XCTAssertTrue(log.contains("\t\(name)\t"), name) }
     }
+
+    #if canImport(Darwin)
+    /// The flag that Finder calls Locked.
+    func testALockedFileIsNotLockedInTheLibrary() throws {
+        let text = folder.appendingPathComponent("mine.txt")
+        try FileTools.write("[_id]\nFID=6324\nProductCode=1\n[end]\n", to: text)
+        for source in [text, try makeTyp(named: "borrowed.typ", family: 1535)] {
+            try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: source.path)
+            defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: source.path) }
+            let taken = try TypImport.take(at: source, into: library())
+            // As kept by an older kmap.
+            if let kept = TypKeptFiles.original(of: taken.url, library: library()) {
+                try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: kept.path)
+            }
+            let moved = try TypEntry.rename(taken.url, to: "renamed", library: library())
+            let original = TypKeptFiles.original(of: moved, library: library())
+            XCTAssertEqual(original != nil, taken.decompiled)
+            if let original {
+                try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: original.path)
+            }
+            try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: moved.path)
+            let copy = try TypEntry.duplicate(moved, library: library())
+            try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: moved.path)
+            try TypEntry.delete(copy, library: library())
+            XCTAssertFalse(FileTools.exists(copy))
+            try TypEntry.delete(moved, library: library())
+            XCTAssertEqual(original.map(FileTools.exists), taken.decompiled ? false : nil)
+        }
+    }
+    #endif
+
+    /// The original of a deleted namesake.
+    func testACopyThatIsNotDecodedHasNoOriginalOfAnother() throws {
+        var bytes = [UInt8](repeating: 0xFF, count: 0x100)
+        bytes[0] = 0x5B
+        for (i, b) in Array("GARMIN TYP".utf8).enumerated() { bytes[2 + i] = b }
+        let file = folder.appendingPathComponent("broken-65535.typ")
+        try FileTools.write(Data(bytes), to: file)
+        let left = TypKeptFiles.originalsDirectory(in: library()).appendingPathComponent("broken-65535.typ")
+        Folders.ensure(left.deletingLastPathComponent())
+        try FileTools.write("x", to: left)
+        XCTAssertThrowsError(try TypImport.take(at: file, into: library()))
+        XCTAssertEqual(TypLibrary.contents(in: library()).map(\.lastPathComponent), ["broken-65535.typ"])
+        XCTAssertFalse(FileTools.exists(left))
+    }
+
+    /// A file named only by its extension is hidden, and a dash is no name.
+    func testANameWithoutLettersGetsOne() throws {
+        let taken = try TypImport.take(at: try makeTyp(named: "!!!.typ", family: 1535), into: library())
+        XCTAssertEqual(taken.url.lastPathComponent, "style-1535.txt")
+    }
 }

@@ -39,4 +39,6 @@ struct LevelsProfile: Equatable {
         }
         .max() ?? 24
     }
+
+    static func with(id: String) -> LevelsProfile? { all.first { $0.id == id } }
 }

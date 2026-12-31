@@ -1,129 +1,89 @@
 import Foundation
 
-/// Edits a profile on the build form, without the rows that belong to a map.
+/// Edits a profile on the build form, without the rows of a map.
 final class ProfileEditScreen: Screen {
-    var page: Page { Page(t("profile"), subject: profile.name, keys: keys) }
-
-    private var keys: [Hint] {
-        var hints = form.keys
-        if !form.isPicking && !form.isEditingText { hints.append(Hint(key: "esc", label: t("save & back"))) }
-        return hints
-    }
-
-    private var profile: BuildProfile
     private let form: RecipeForm
+    private let profile: BuildProfile
+    /// Nil after a failed save, as the file has others.
+    private var opened: BuildChoices?
+    /// The key that could not save and leave. Pressed again at once, it leaves without saving.
+    private var refusedKey: KeyEvent?
 
     init(profile: BuildProfile, settings store: SettingsStore, hasSeamPatch: Bool) {
         self.profile = profile
-        var recipe = BuildRecipe(
-            region: ProfileEditScreen.anyRegion,
-            style: .standIn,
-            outputDirectory: store.settings.outputURL
-        )
-        // Code page 0: no region to suggest one; resolved at build time.
-        RecipeChoices.apply(
-            profile.choices,
-            to: &recipe,
-            style: nil,
-            regionCodePage: 0,
-            plans: ZoomPlanStore(store).all
-        )
-        self.form = RecipeForm(
+        // The form needs a region.
+        let nowhere = Region(id: "", name: "", parentID: nil, pbfURL: nil, bbox: .empty, boxes: [])
+        var recipe = BuildRecipe(region: nowhere, style: .placeholder, outputDirectory: store.settings.outputURL)
+        let plans = ZoomPlanStore(store).all
+        RecipeChoices.apply(profile.choices, to: &recipe, style: nil, regionCodePage: 0, plans: plans)
+        form = RecipeForm(
             mode: .profile,
             recipe: recipe,
             askedStyleID: profile.choices.styleID,
             hasSeamPatch: hasSeamPatch
         )
+        opened = store.saveFailure == nil ? Self.choices(form) : nil
     }
 
-    /// A placeholder so the form has a recipe to edit. Never built.
-    private static var anyRegion: Region {
-        Region(id: "", name: "", parentID: nil, pbfURL: nil, bbox: .empty, boxes: [])
+    var page: Page {
+        let leave = form.isModal ? [] : [Hint(key: "esc", label: t("save & back"))]
+        return Page(t("profile"), subject: profile.name, keys: form.keys + leave)
+    }
+
+    func tick(_ ctx: AppContext) { form.tick(ctx) }
+
+    func render(into s: Surface, rect: Rect, ctx: AppContext) {
+        let (formRect, panel) = Layout.split(rect)
+        RecipeFormView(form: form, ctx: ctx).draw(into: s, rect: formRect)
+        if let panel {
+            ProfileEditPanel(name: profile.name, levels: form.recipe.levels, theme: ctx.theme)
+                .draw(into: s, rect: panel)
+        }
+    }
+
+    func renderOverlay(into s: Surface, rect: Rect, ctx: AppContext) {
+        RecipeFormView(form: form, ctx: ctx).drawPicker(into: s, rect: Layout.split(rect).form)
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
-        // Only the very next key may be the same one again.
-        let refused = refusedKey
+        let isRepeated = refusedKey == key
         refusedKey = nil
-        // Leaving saves, ^C as Esc. After a refused save the same key again leaves without saving.
         switch key {
-        case .ctrl("c"): return save(ctx) || refused == key ? .quit : refuseLeaving(key)
-        case .esc where !form.isPicking && !form.isEditingText:
-            return save(ctx) || refused == key ? .pop : refuseLeaving(key)
+        case .ctrl("c"): return save(ctx) || isRepeated ? .quit : refuse(key)
+        case .esc where !form.isModal: return save(ctx) || isRepeated ? .pop : refuse(key)
         default: break
         }
         switch form.handle(key, ctx: ctx) {
-        case .none: return .none
+        case .none, .profileChosen: return .none
         case .route(let route): return route
         case .commit: return save(ctx) ? .pop : .none
-        case .profileChosen: return .none
         }
     }
 
-    /// The key whose leaving was refused for a failed save, until the next key.
-    private var refusedKey: KeyEvent?
+    func mayQuit(_ ctx: AppContext) -> Bool {
+        if case .quit = handle(.ctrl("c"), ctx: ctx) { return true }
+        return false
+    }
 
-    private func refuseLeaving(_ key: KeyEvent) -> Route {
+    private static func choices(_ form: RecipeForm) -> BuildChoices {
+        var choices = RecipeChoices.of(form.recipe)
+        choices.styleID = form.savedStyleID
+        return choices
+    }
+
+    private func refuse(_ key: KeyEvent) -> Route {
         refusedKey = key
         form.message = (form.message ?? "") + " — " + t("press it again to leave without saving")
         return .none
     }
 
-    /// False when the file could not be written: the screen stays.
     private func save(_ ctx: AppContext) -> Bool {
-        profile.choices = RecipeChoices.of(form.recipe)
-        profile.choices.styleID = form.savedStyleID
-        if case .failure(let error) = ProfileStore(ctx.settings).save(profile) {
-            form.message = t("could not save the settings: %@", error.localizedDescription)
-            return false
+        let edit = ChoicesEdit(old: opened, new: Self.choices(form))
+        guard !edit.isEmpty, case .failure(let error) = ProfileStore(ctx.settings).save(edit, of: profile) else {
+            return true
         }
-        return true
-    }
-
-    func tick(_ ctx: AppContext) {
-        form.tick(ctx)
-    }
-
-    func renderOverlay(into s: Surface, rect: Rect, ctx: AppContext) {
-        form.renderOverlay(into: s, rect: Layout.split(rect).form, ctx: ctx)
-    }
-
-    func render(into s: Surface, rect: Rect, ctx: AppContext) {
-        let theme = ctx.theme
-        let (formRect, panel) = Layout.split(rect)
-        form.render(into: s, rect: formRect, ctx: ctx)
-        guard let side = panel else { return }
-        s.vline(side.x - 2, side.y, side.h, Glyph.v, Style(fg: theme.rule, bg: theme.appBg))
-
-        var column = SummaryColumn(s: s, rect: side, theme: theme, y: side.y)
-        column.caption(t("profile"))
-        column.line(profile.name)
-        column.line(t("selected on the New map screen; fills in every field of the form"), tone: theme.faint)
-        column.gap()
-
-        column.caption(t("what it does not include"))
-        column.line(
-            t(
-                "The region, the family id and the output folder. The region and the"
-                    + " family id are set per map — the device hides maps that share a family id."
-                    + " The folder is set once, in Settings."
-            ),
-            tone: theme.faint
-        )
-        column.gap()
-
-        column.caption(t("changing it later"))
-        column.line(
-            t(
-                "A profile is edited on this page only. Changes made on the New map"
-                    + " screen apply to one map and do not touch the profile."
-            ),
-            tone: theme.faint
-        )
-        column.gap()
-
-        column.caption(t("zoom"))
-        column.line(form.recipe.levels.name, tone: theme.text)
-        column.line(form.recipe.levels.note, tone: theme.faint)
+        opened = nil
+        form.message = Notice.unsaved(error)
+        return false
     }
 }

@@ -94,4 +94,51 @@ final class RecoveredStylesTests: XCTestCase {
         XCTAssertEqual(try text(outside), "mine")
         XCTAssertEqual(names(), [])
     }
+
+    /// Its text may be edited.
+    func testAStyleThatDoesNotReadIsNotWrittenOver() throws {
+        let typ = try take(map(6324)), before = try text(typ)
+        try close(typ) {
+            XCTAssertTrue(styles.isEdited(typ))
+            let new = try styles.save(recovered, to: typ)
+            XCTAssertNotEqual(new, typ)
+            XCTAssertEqual(try text(new), recovered)
+            XCTAssertThrowsError(try TypLibrary.save(recovered, to: typ, library: styles.library))
+        }
+        XCTAssertEqual(try text(typ), before)
+        XCTAssertEqual(names().count, 2)
+        XCTAssertFalse(styles.isEdited(styles.library.appendingPathComponent("no-such.txt")))
+    }
+
+    func testALogThatDoesNotReadIsNotWrittenOver() throws {
+        let typ = try take(map(6324)), log = styles.library.appendingPathComponent("recovered.log")
+        _ = try styles.save(recovered, to: typ)
+        let before = try text(log)
+        try close(log) { _ = try styles.save(recovered + "; better\n", to: typ) }
+        XCTAssertEqual(try text(log), before)
+    }
+
+    private func close(_ file: URL, _ body: () throws -> Void) throws {
+        func allow(_ rights: Int) throws {
+            try FileManager.default.setAttributes([.posixPermissions: rights], ofItemAtPath: file.path)
+        }
+        try allow(0)
+        defer { try? allow(0o644) }
+        // As on Windows, and for root.
+        try XCTSkipIf((try? Data(contentsOf: file)) != nil, "the file cannot be closed here")
+        try body()
+    }
+
+    /// 1 byte that is not UTF-8 hides neither the other marks nor the next ones.
+    func testADamagedLogStillKnowsItsStyles() throws {
+        let typ = try take(map(6324)), log = styles.library.appendingPathComponent("recovered.log")
+        _ = try styles.save(recovered, to: typ)
+        let damaged = try Data(contentsOf: log) + [0xFF]
+        try FileTools.write(damaged, to: log)
+        for text in [recovered + "; better\n", recovered + "; best\n"] {
+            XCTAssertEqual(try styles.save(text, to: typ), typ)
+        }
+        XCTAssertEqual(names(), [typ.lastPathComponent])
+        XCTAssertTrue(try Data(contentsOf: log).starts(with: damaged))
+    }
 }

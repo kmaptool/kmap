@@ -3,7 +3,7 @@ import XCTest
 @testable import kmap
 
 final class PathResolutionTests: XCTestCase {
-    /// So 1 output folder has 1 lock.
+    /// So that an output folder has 1 lock.
     func testAFolderResolvesAlikeBeforeAndAfterItIsMade() throws {
         let folder = try scratchFolder().appendingPathComponent("out/2026-10-05")
         let before = PathResolution.resolved(folder)
@@ -38,6 +38,16 @@ final class PathResolutionTests: XCTestCase {
         )
         let drive = PathResolution.comparable(URL(fileURLWithPath: "/mnt/c/Maps"))
         XCTAssertEqual(drive == PathResolution.comparable(URL(fileURLWithPath: "/mnt/c/maps")), Platform.current.isWSL)
+    }
+    #endif
+
+    #if os(Windows)
+    /// Otherwise there would be 2 locks, one before the folder is made and one after.
+    func testAFolderNotMadeYetIsOfTheRootOfItsDrive() throws {
+        let volume = try XCTUnwrap(Win32Path.volume(of: Paths.home.nativePath))
+        let folder = URL(fileURLWithPath: volume + "zz-kmap-\(UUID().uuidString)")
+        XCTAssertFalse(FileTools.exists(folder))
+        XCTAssertTrue(PathResolution.resolved(folder).hasPrefix(#"\\?\"#), PathResolution.resolved(folder))
     }
     #endif
 }

@@ -97,7 +97,7 @@ struct StyleCatalog {
         return MapStyle(
             id: "dir:" + Slug.of(folder.lastPathComponent),
             name: folder.lastPathComponent,
-            summary: "custom style in \(PathText.display(Paths.styles))",
+            summary: t("custom style in %@", PathText.display(Paths.styles)),
             origin: .customDirectory(folder),
             styleDirectory: folder,
             typURL: typ,

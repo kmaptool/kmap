@@ -4,7 +4,6 @@ import XCTest
 
 final class GEDTM30ChunksTests: XCTestCase {
     func testOnlyStaleChunksAreDropped() throws {
-        try XCTSkipIf(ProcessInfo.processInfo.environment["KMAP_ROOT"] != nil, "KMAP_ROOT names a real cache")
         let chunks = GEDTM30Chunks().directory
         let names = [
             "0-100.deflate", "0-9000.deflate.part0", "N01E001.tif", "notes.txt", "Photos/IMG.jpg", "5-5.deflate",
@@ -46,7 +45,6 @@ final class GEDTM30ChunksTests: XCTestCase {
     }
 
     func testNothingIsDroppedUnderALockThatDoesNotOpen() throws {
-        try XCTSkipIf(ProcessInfo.processInfo.environment["KMAP_ROOT"] != nil, "KMAP_ROOT names a real cache")
         let chunks = GEDTM30Chunks(), old = chunks.file(GEDTM30Span(offset: 88, count: 3))
         let lock = DownloadLock.file(for: chunks.directory)
         addTeardownBlock { for file in [old, lock] { FileTools.removeIfPresent(file) } }
@@ -62,7 +60,6 @@ final class GEDTM30ChunksTests: XCTestCase {
     }
 
     func testAChunkCutShortIsNotThere() throws {
-        try XCTSkipIf(ProcessInfo.processInfo.environment["KMAP_ROOT"] != nil, "KMAP_ROOT names a real cache")
         let chunks = GEDTM30Chunks(), span = GEDTM30Span(offset: 77, count: 10)
         addTeardownBlock { FileTools.removeIfPresent(chunks.file(span)) }
         XCTAssertFalse(chunks.has(span))

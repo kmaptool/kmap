@@ -110,9 +110,7 @@ final class SettingsStoreTests: XCTestCase {
             if let content { try FileTools.write(content, to: file) }
             let store = SettingsStore(), first = try XCTUnwrap(store.settings.profiles.first)
             ProfileStore(store).add(named: "Two")
-            var renamed = first
-            renamed.name = "Main"
-            _ = ProfileStore(store).save(renamed)
+            ProfileStore(store).rename(first.id, to: "Main")
             let read = SettingsStore().settings
             XCTAssertEqual(read.profiles.map(\.name), ["Main", "Two"], content ?? "no file")
             XCTAssertEqual(read.lastProfileID, first.id, content ?? "no file")

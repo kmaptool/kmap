@@ -2,11 +2,11 @@ import XCTest
 
 @testable import kmap
 
-/// Nothing on a lifted ground is in faint or in the rule's colour: every screen is drawn
+/// The selected row has no text in the faint colour or that of the rules. Every screen is drawn
 /// with the cursor on each row, in both languages and at 2 sizes.
 @MainActor
 final class SelectionContrastTests: XCTestCase {
-    /// More than the longest form has.
+    /// More than in the longest form.
     private static let rows = 30
 
     private var ctx: AppContext!
@@ -49,7 +49,7 @@ final class SelectionContrastTests: XCTestCase {
             ("styles", { StyleListScreen() }),
             ("hide", { HideScreen(hidden: [], onChange: { _ in }) }),
             ("library", { LibraryScreen() }),
-            ("new map", { RecipeScreen(region: region, settings: ctx.settings, hasSeamPatch: true) }),
+            ("new map", { RecipeScreen(regions: [region], settings: ctx.settings, hasSeamPatch: true) }),
             (
                 "profile",
                 {
@@ -68,11 +68,11 @@ final class SelectionContrastTests: XCTestCase {
         ]
     }
 
-    /// A tool of each state, so the rows are drawn rather than the probe's wait.
+    /// A tool of each state, so that the rows are drawn without a probe.
     private func fakeTools() {
         let tools: [(ToolID, Bool)] = [(.java, true), (.mkgmap, false), (.sea, true)]
-        ctx.useForTesting(
-            tools: tools.map { id, isReady in
+        ctx = ToolsFixture.context(
+            with: tools.map { id, isReady in
                 ToolStatus(
                     id: id,
                     name: "tool \(id.rawValue)",

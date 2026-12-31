@@ -87,8 +87,18 @@ final class RecipeChoicesTests: XCTestCase {
         RecipeChoices.apply(choices, to: &western, style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
         XCTAssertEqual(western.codePage, 1252)
 
-        XCTAssertTrue(RecipeChoices.match(cyrillic, choices, regionCodePage: 1251, askedStyleID: "plain"))
-        XCTAssertTrue(RecipeChoices.match(western, choices, regionCodePage: 1252, askedStyleID: "plain"))
+        XCTAssertTrue(
+            RecipeChoices.match(
+                cyrillic,
+                choices,
+                regionCodePage: 1251,
+                askedStyleID: "plain",
+                plans: ZoomPlan.builtins
+            )
+        )
+        XCTAssertTrue(
+            RecipeChoices.match(western, choices, regionCodePage: 1252, askedStyleID: "plain", plans: ZoomPlan.builtins)
+        )
     }
 
     func testHiddenFeaturesInAnyOrderAreTheSameChoice() {
@@ -101,7 +111,9 @@ final class RecipeChoicesTests: XCTestCase {
 
         var map = recipe()
         RecipeChoices.apply(choices, to: &map, style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
-        XCTAssertTrue(RecipeChoices.match(map, choices, regionCodePage: 1252, askedStyleID: "plain"))
+        XCTAssertTrue(
+            RecipeChoices.match(map, choices, regionCodePage: 1252, askedStyleID: "plain", plans: ZoomPlan.builtins)
+        )
     }
 
     func testAStyleThatIsNotThereIsNotAChange() {
@@ -116,7 +128,8 @@ final class RecipeChoicesTests: XCTestCase {
                 map,
                 choices,
                 regionCodePage: 1252,
-                askedStyleID: "typ:borrowed"
+                askedStyleID: "typ:borrowed",
+                plans: ZoomPlan.builtins
             )
         )
     }
@@ -125,7 +138,15 @@ final class RecipeChoicesTests: XCTestCase {
         let profile = BuildProfile(name: "Garmin 67", choices: BuildChoices())
         var map = recipe()
         RecipeChoices.apply(profile.choices, to: &map, style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
-        XCTAssertTrue(RecipeChoices.match(map, profile.choices, regionCodePage: 1252, askedStyleID: "plain"))
+        XCTAssertTrue(
+            RecipeChoices.match(
+                map,
+                profile.choices,
+                regionCodePage: 1252,
+                askedStyleID: "plain",
+                plans: ZoomPlan.builtins
+            )
+        )
 
         map.contourInterval = 50
         XCTAssertFalse(
@@ -133,7 +154,8 @@ final class RecipeChoicesTests: XCTestCase {
                 map,
                 profile.choices,
                 regionCodePage: 1252,
-                askedStyleID: "plain"
+                askedStyleID: "plain",
+                plans: ZoomPlan.builtins
             )
         )
         XCTAssertEqual(
@@ -162,5 +184,37 @@ final class RecipeChoicesTests: XCTestCase {
         ZoomPlanStore(settings).delete(saved.id)
         RecipeChoices.apply(choices, to: &recipe, style: nil, regionCodePage: 0, plans: ZoomPlanStore(settings).all)
         XCTAssertTrue(recipe.zoomPlan.isBuiltin)
+    }
+
+    /// Nothing was changed on the screen.
+    func testAValueThatIsNotThereAnyMoreIsNotAChange() {
+        var gone = BuildChoices()
+        gone.zoomPlanID = "deleted"
+        var older = BuildChoices()
+        older.format = "?"
+        older.levelsID = "?"
+        older.labelLanguageID = "?"
+        var counted = BuildChoices()
+        counted.parts = 3
+        for choices in [gone, older, counted] {
+            var map = recipe()
+            RecipeChoices.apply(choices, to: &map, style: style, regionCodePage: 1252, plans: ZoomPlan.builtins)
+            func isAsApplied() -> Bool {
+                RecipeChoices.match(
+                    map,
+                    choices,
+                    regionCodePage: 1252,
+                    askedStyleID: choices.styleID,
+                    plans: ZoomPlan.builtins
+                )
+            }
+            XCTAssertTrue(isAsApplied())
+            let asked = "typ:other", plans = ZoomPlan.builtins
+            XCTAssertFalse(
+                RecipeChoices.match(map, choices, regionCodePage: 1252, askedStyleID: asked, plans: plans)
+            )
+            map.routable.toggle()
+            XCTAssertFalse(isAsApplied())
+        }
     }
 }

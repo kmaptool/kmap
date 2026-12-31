@@ -88,12 +88,6 @@ struct TypSourceParser {
 
     /// `Type=0x04b,1`: a code and its level, 0 where none is given.
     private static func drawOrder(_ body: [String]) -> [(code: Int, level: Int)] {
-        body.compactMap { raw in
-            let line = TypSyntax.stripComment(raw).trimmingCharacters(in: .whitespaces)
-            guard let (key, value) = TypSyntax.keyValue(line), key.uppercased() == "TYPE" else { return nil }
-            let parts = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-            guard let first = parts.first, let code = TypNumber.decoded(first) else { return nil }
-            return (code, parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
-        }
+        body.compactMap(DrawOrderTable.entry).map { ($0.code, $0.level) }
     }
 }

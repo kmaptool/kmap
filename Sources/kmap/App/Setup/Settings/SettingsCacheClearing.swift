@@ -1,13 +1,25 @@
 import Foundation
 
-/// The caches emptied from the settings, after a question.
+/// The clearing of a cache, that of the extracts or that of the elevation.
 @MainActor
 struct SettingsCacheClearing {
-    private static var clearing: Set<SettingsField> = []
+    /// Running ones, of any settings screen.
+    private static var active: Set<SettingsField> = []
 
-    let screen: SettingsScreen
+    let field: SettingsField
 
-    static func buildOrDownloadRunning(in locks: URL = Paths.locks) -> Bool {
+    var isUnderWay: Bool { Self.active.contains(field) }
+
+    /// By a build, a download or a recovery, of another kmap too.
+    var isInUse: Bool { Self.isBuildOrDownloadRunning() || HeldLock(trying: lock) == nil }
+
+    private var isElevation: Bool { field == .clearElevation }
+
+    private var folder: URL { isElevation ? Paths.hgtCache : Paths.pbfCache }
+
+    private var lock: URL { CacheUseLock.file(elevation: isElevation) }
+
+    static func isBuildOrDownloadRunning(in locks: URL = Paths.locks) -> Bool {
         FolderListing.contents(of: locks).contains { lock in
             let name = lock.lastPathComponent
             guard name.hasPrefix(FolderLock.workPrefix) || name.hasPrefix(DownloadLock.prefix) else { return false }
@@ -15,80 +27,40 @@ struct SettingsCacheClearing {
         }
     }
 
-    /// By a build, a download or a recovery, of another kmap too.
-    static func isInUse(elevation: Bool) -> Bool {
-        buildOrDownloadRunning() || HeldLock(trying: CacheUseLock.file(elevation: elevation)) == nil
+    /// - Returns: nil if there is nothing to clear.
+    func question() -> Question<SettingsField>? {
+        // Counted again, as the size on screen may be out of date.
+        let found = CacheClearing.preview(folder, elevation: isElevation)
+        guard found.any else { return nil }
+        let size = Fmt.bytes(found.bytes)
+        let text =
+            isElevation
+            ? t("%@ of elevation tiles will be deleted. A build fetches them again, which can take hours.", size)
+            : t("%@ of downloaded extracts will be deleted. A build downloads them again.", size)
+        let dialog = Dialog(title: t("Clear the cache"), body: [text], confirm: t("clear"), cancel: t("cancel"))
+        return Question(dialog: dialog, subject: field)
     }
 
-    nonisolated static func cleared(_ gone: (files: Int, bytes: Int64), elevation: Bool) -> String {
-        let size = Fmt.bytes(gone.bytes)
-        return elevation
-            ? tn("cleared %d tile(s), %@", gone.files, size) : tn("cleared %d extract(s), %@", gone.files, size)
-    }
-
-    func ask(_ field: SettingsField, _ ctx: AppContext) {
-        guard !Self.clearing.contains(field) else {
-            screen.message = t("clearing…")
-            return
-        }
-        let elevation = field == .clearElevation
-        let folder = elevation ? Paths.hgtCache : Paths.pbfCache
-        // Counted on the key: the overview may be late.
-        let found = CacheClearing.preview(folder, elevation: elevation)
-        guard found.any else {
-            screen.message = t("the cache is empty — nothing to clear")
-            return
-        }
-        let held = found.bytes
-        guard !Self.isInUse(elevation: elevation) else {
-            screen.refuse(t("the cache is in use by another kmap process — retry later"))
-            return
-        }
-        let size = Fmt.bytes(held)
-        screen.asking = Question(
-            dialog: Dialog(
-                title: t("Clear the cache"),
-                body: [
-                    elevation
-                        ? t(
-                            "%@ of elevation tiles will be deleted. A build fetches them again, which can take hours.",
-                            size
-                        )
-                        : t("%@ of downloaded extracts will be deleted. A build downloads them again.", size)
-                ],
-                confirm: t("clear"),
-                cancel: t("cancel")
-            ),
-            subject: field
-        )
-    }
-
-    func clear(_ field: SettingsField, _ ctx: AppContext) {
-        guard !Self.buildOrDownloadRunning() else {
-            screen.refuse(t("the cache is in use by another kmap process — retry later"))
-            return
-        }
-        screen.message = t("clearing…")
-        // 1 clear at a time per cache.
-        guard Self.clearing.insert(field).inserted else { return }
-        let elevation = field == .clearElevation
-        let cache = elevation ? Paths.hgtCache : Paths.pbfCache
+    /// - Parameter end: gets the text of the result.
+    /// - Returns: false if the cache is in use.
+    func start(then end: @escaping @MainActor (String) -> Void) -> Bool {
         Folders.ensure(Paths.locks)
-        // Checked again under the lock: a build may have started since the question.
-        guard let inUse = HeldLock(trying: CacheUseLock.file(elevation: elevation)), inUse.isHeld,
-            !Self.buildOrDownloadRunning()
-        else {
-            Self.clearing.remove(field)
-            screen.refuse(t("the cache is in use by another kmap process — retry later"))
-            return
-        }
-        Task { @MainActor [weak screen] in
+        // A build may have started since the question.
+        guard let inUse = HeldLock(trying: lock), inUse.isHeld, !Self.isBuildOrDownloadRunning() else { return false }
+        Self.active.insert(field)
+        Task { [folder, isElevation, field] in
             let gone = await Task.detached(priority: .utility) {
-                withExtendedLifetime(inUse) { CacheClearing.clear(cache, elevation: elevation) }
+                withExtendedLifetime(inUse) { CacheClearing.clear(folder, elevation: isElevation) }
             }.value
-            Self.clearing.remove(field)
-            screen?.message = Self.cleared(gone, elevation: elevation)
-            ctx.refreshOverview(force: true)
+            Self.active.remove(field)
+            end(result(gone))
         }
+        return true
+    }
+
+    func result(_ gone: (files: Int, bytes: Int64)) -> String {
+        let size = Fmt.bytes(gone.bytes)
+        return isElevation
+            ? tn("cleared %d tile(s), %@", gone.files, size) : tn("cleared %d extract(s), %@", gone.files, size)
     }
 }

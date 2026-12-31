@@ -23,11 +23,7 @@ enum TypImportLog {
 
     /// Nil where the file is gone or is no Garmin container.
     static func source(of entry: URL, library: URL = TypLibrary.directory) -> URL? {
-        guard let fields = latest(of: entry, atLeast: 3, library) else { return nil }
-        // Not by the number of columns or a slash: a Windows path has no slash at its start.
-        let path = isFingerprint(fields[2]) ? fields.dropFirst(3).first : fields[2]
-        // Empty where the style was deleted or renamed.
-        guard let path, !path.isEmpty else { return nil }
+        guard let path = path(of: entry, library) else { return nil }
         let source = URL(fileURLWithPath: path)
         return FileTools.exists(source) && ImgContainer.isImg(source) ? source : nil
     }
@@ -43,6 +39,19 @@ enum TypImportLog {
         }
         let what = moved == nil ? "deleted" : "renamed"
         append(lines + [line([stamp(Date()), entry.lastPathComponent, "-", "", what])], library)
+    }
+
+    /// For a new style: the source of a style of its name that was deleted by hand is not its own.
+    static func dropLeft(for new: URL, library: URL) {
+        if path(of: new, library) != nil { carry(new, to: nil, library: library) }
+    }
+
+    /// Nil where the style was deleted or renamed.
+    private static func path(of entry: URL, _ library: URL) -> String? {
+        guard let fields = latest(of: entry, atLeast: 3, library) else { return nil }
+        // Not by the number of columns or a slash: a Windows path has no slash at its start.
+        let path = isFingerprint(fields[2]) ? fields.dropFirst(3).first : fields[2]
+        return path.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private static func latest(of entry: URL, atLeast count: Int, _ library: URL) -> [String]? {

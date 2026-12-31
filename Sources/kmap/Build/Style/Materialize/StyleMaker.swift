@@ -15,7 +15,7 @@ struct StyleMaker {
         ].filter(\.0).map(\.1)
     }
 
-    /// Where the rules are not there, or of other choices.
+    /// Makes the rules where they are missing or of other choices.
     func prepare(
         _ style: MapStyle,
         choices: StyleChoices = StyleChoices(),
@@ -39,7 +39,7 @@ struct StyleMaker {
         }
     }
 
-    /// Nil for a person's own rules.
+    /// Nil for the user's own rules.
     func marker(of style: MapStyle, choices: StyleChoices) -> String? {
         if style.styleDirectory == StyleFolders.base { return StyleIdentity.base(choices) }
         return (try? sheet(of: style)).flatMap { $0 }.map { StyleIdentity.recovered(choices, sheet: $0) }
@@ -136,11 +136,16 @@ struct StyleMaker {
         for miss in result.missed { log.warn("recovered reassignment did not match this mkgmap's style — \(miss)") }
     }
 
-    /// The labels, and the reassignments a person made over finished rules.
+    /// The labels, and the user's reassignments over finished rules.
     private func finish(_ files: RuleFiles, choices: StyleChoices, log: Log) throws {
         try RulePasses.apply(RulePasses.labels(choices), to: files, log: log)
-        guard !RuleReassignments.isEmpty() else { return }
-        let mine = try SubstitutionApply(RuleReassignments.text()).apply(to: files)
+        let moved: String
+        do { moved = try RuleReassignments.readable() } catch {
+            log.warn("your type reassignments are not applied — \(error.localizedDescription)")
+            return
+        }
+        guard !SubstitutionSheet.parse(moved).isEmpty else { return }
+        let mine = try SubstitutionApply(moved).apply(to: files)
         if mine.applied > 0 { log.ok("\(mine.applied) of your type reassignment(s) applied") }
         for miss in mine.missed { log.warn("your reassignment did not match this mkgmap's style — \(miss)") }
     }

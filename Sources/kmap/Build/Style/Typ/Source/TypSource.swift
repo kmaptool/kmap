@@ -39,6 +39,11 @@ struct TypSource {
         sections.first { $0.kind == kind && $0.code == code }
     }
 
+    /// Nil without the section.
+    func text(_ kind: MapElementKind, _ code: Int) -> [String]? {
+        section(kind, code).map { Array(lines[$0.lines]) }
+    }
+
     func codes(_ kind: MapElementKind) -> Set<Int> {
         Set(sections.filter { $0.kind == kind }.map(\.code))
     }

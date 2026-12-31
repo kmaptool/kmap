@@ -1,47 +1,26 @@
 import Foundation
 
-/// A row per field with its help under it, and the open list.
+/// Every setting has 2 rows, the value and the help.
 @MainActor
 struct SettingsView {
+    private static let rowHeight = 2
     private static let helpIndent = 20
 
     let screen: SettingsScreen
+    let ctx: AppContext
 
-    func render(into s: Surface, rect: Rect, ctx: AppContext) {
-        let theme = ctx.theme
+    private var theme: Theme { ctx.theme }
+
+    func draw(into s: Surface, rect: Rect) {
         let fields = SettingsField.allCases
-        // 2 rows per field, and the last row for the message.
-        let visible = max(1, (rect.h - 1) / 2)
-        let rowsRect = Widgets.rowsBeside(scrollBarOf: rect, count: fields.count, visible: visible)
-        screen.pickerRow = nil
-
+        let visible = visible(in: rect)
+        let rows = Widgets.rowsBeside(scrollBarOf: rect, count: fields.count, visible: visible)
         var y = rect.y
-        for i in screen.list.window(count: fields.count, visible: visible) {
-            let field = fields[i]
-            guard y + 1 < rect.maxY else { break }
-            Widgets.field(
-                s,
-                rect: rowsRect,
-                y: y,
-                label: field.label,
-                value: value(for: field, ctx),
-                theme: theme,
-                labelWidth: Layout.fieldLabel,
-                selected: i == screen.list.selected
-            )
-            if field == screen.picking?.field { screen.pickerRow = y }
-            y += 1
-            s.text(
-                rect.x + Self.helpIndent,
-                y,
-                field.help,
-                Style(fg: theme.faint, bg: theme.appBg),
-                limit: max(0, rowsRect.w - Self.helpIndent)
-            )
-            y += 1
+        for index in screen.list.window(count: fields.count, visible: visible) where y + 1 < rect.maxY {
+            let area = Rect(x: rows.x, y: y, w: rows.w, h: Self.rowHeight)
+            draw(fields[index], into: s, rect: area, isSelected: index == screen.list.selected)
+            y += Self.rowHeight
         }
-
-        // 2 rows per field: the bar is as tall as the fields shown.
         Widgets.scrollHint(
             s,
             rect: rect,
@@ -49,65 +28,48 @@ struct SettingsView {
             count: fields.count,
             visible: visible,
             theme: theme,
-            rowHeight: 2
+            rowHeight: Self.rowHeight
         )
-        if let message = screen.message, y < rect.maxY {
-            s.text(
-                rect.x + 2,
-                y,
-                message,
-                Style(fg: screen.messageIsError ? theme.danger : theme.ok, bg: theme.appBg),
-                limit: max(0, rect.w - 2)
-            )
+        if y < rect.maxY {
+            let row = Rect(x: rect.x + 2, y: y, w: rect.w - 2, h: 1)
+            screen.notice.draw(into: s, rect: row, theme: theme)
         }
     }
 
-    func renderOverlay(into s: Surface, rect: Rect, ctx: AppContext) {
-        screen.asking?.render(into: s, rect: rect, theme: ctx.theme)
-        guard let open = screen.picking, let row = screen.pickerRow else { return }
+    func drawPicker(into s: Surface, rect: Rect) {
+        let fields = SettingsField.allCases
+        guard let picker = screen.picker, let index = fields.firstIndex(of: picker.field) else { return }
+        let window = screen.list.window(count: fields.count, visible: visible(in: rect))
+        guard window.contains(index) else { return }
         Widgets.optionList(
             s,
             within: rect,
-            anchorRow: row,
-            options: open.labels,
-            at: open.at,
-            theme: ctx.theme,
+            anchorRow: rect.y + (index - window.lowerBound) * Self.rowHeight,
+            options: picker.labels,
+            at: picker.at,
+            theme: theme,
             indent: Self.helpIndent
         )
     }
 
-    private func value(for field: SettingsField, _ ctx: AppContext) -> String {
-        if screen.editing == field {
-            return screen.draft + "▏"
-        }
-        let settings = ctx.settings.settings
-        switch field {
-        case .uiLanguage: return L10n.current.nativeName
-        case .output: return PathText.display(settings.outputURL)
-        case .work: return PathText.display(settings.workURL)
-        case .connections: return "\(settings.downloadConnections)"
-        case .toolchainUpdates: return settings.toolchainUpdates.title
-        case .heap:
-            return settings.javaHeapGB == 0
-                ? t("auto (%d GB)", settings.resolvedHeapGB) : "\(settings.javaHeapGB) GB"
-        case .maxNodes: return "\(settings.maxNodesPerTile / 1000)k"
-        case .keepWork: return settings.keepWorkFiles ? t("on") : t("off")
-        case .mkgmapJar:
-            guard settings.mkgmapJar.isEmpty else { return settings.mkgmapJar }
-            return ctx.toolchain.findMkgmap().map { PathText.display($0.url) } ?? t("not found")
-        case .javaBinary:
-            guard settings.javaBinary.isEmpty else { return settings.javaBinary }
-            return ctx.toolchain.findJava()?.path ?? t("not found")
-        case .clearCache:
-            let overview = ctx.overview
-            guard overview.cachedAny else { return t("empty") }
-            return tn("%d extract(s)", overview.cachedExtracts)
-                + " · \(Fmt.bytes(overview.cachedBytes)) — " + t("⏎ to clear")
-        case .clearElevation:
-            let cache = ctx.overview.elevation
-            guard cache.any else { return t("empty") }
-            let sources = cache.sources.isEmpty ? "" : " · " + cache.sources.joined(separator: " ")
-            return tn("%d tile(s)", cache.tiles) + " · \(Fmt.bytes(cache.bytes))" + sources + " — " + t("⏎ to clear")
-        }
+    /// The last row is for the message.
+    private func visible(in rect: Rect) -> Int { max(1, (rect.h - 1) / Self.rowHeight) }
+
+    private func draw(_ field: SettingsField, into s: Surface, rect: Rect, isSelected: Bool) {
+        let width = rect.w - Widgets.markerWidth - Layout.fieldLabel
+        let isEdited = screen.editing == field
+        Widgets.field(
+            s,
+            rect: rect,
+            y: rect.y,
+            label: field.label,
+            value: isEdited ? DraftLine.value(screen.draft.text, width: width) : SettingsValue(ctx: ctx).text(field),
+            theme: theme,
+            labelWidth: Layout.fieldLabel,
+            selected: isSelected
+        )
+        let help = Style(fg: theme.faint, bg: theme.appBg)
+        let room = max(0, rect.w - Self.helpIndent)
+        s.text(rect.x + Self.helpIndent, rect.y + 1, field.help, help, limit: room)
     }
 }

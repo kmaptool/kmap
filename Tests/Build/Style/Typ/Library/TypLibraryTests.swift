@@ -192,4 +192,13 @@ final class TypLibraryTests: XCTestCase {
         for number in 0..<12 { XCTAssertTrue(text.contains("; \(number).\n"), "\(number)") }
         XCTAssertEqual(TypLibrary.contents(in: library).count, 1 + 12 + 12)
     }
+
+    #if canImport(Darwin)
+    /// Foundation drops `/private` only from the path of a file that exists.
+    func testAMissingFileIsInTheLibraryByAnyOfItsPaths() {
+        let long = URL(fileURLWithPath: "/private" + folder.path), missing = long.appendingPathComponent("no.txt")
+        XCTAssertTrue(TypLibrary.mayWrite(to: missing, library: folder))
+        XCTAssertTrue(TypLibrary.mayWrite(to: folder.appendingPathComponent("no.txt"), library: long))
+    }
+    #endif
 }

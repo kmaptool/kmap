@@ -240,13 +240,13 @@ final class StringsTests: XCTestCase {
 
     func testTheKeysNothingCanScanForAreInTheTablesToo() {
         // Looked up through a variable, so not found by the scan.
-        let byHand = [
-            "Local", "Russian", "English",  // LabelLanguage
-            "Standard (4 levels)", "Smooth (8 levels)",  // LevelsProfile
-            "whatever the local mappers wrote — Russian in Russia, German in Germany",
-            "mkgmap's default — smaller maps, coarser zoom steps",
-            "Amenities", "Shops", "Tourism", "Road features"  // hideable categories
-        ]
+        let byHand =
+            [
+                "Local", "Russian", "English",  // LabelLanguage
+                "Standard (4 levels)", "Smooth (8 levels)",  // LevelsProfile
+                "mkgmap's default — smaller maps, coarser zoom steps",
+                "Amenities", "Shops", "Tourism", "Road features"  // hideable categories
+            ] + ShippedPalette.all.map(\.summary)
         for key in byHand {
             XCTAssertNotNil(Strings.text(key, in: .ru), "no translation for \"\(key)\"")
         }

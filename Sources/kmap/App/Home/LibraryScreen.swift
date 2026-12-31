@@ -1,61 +1,62 @@
 import Foundation
 
+/// The maps in the output folder.
 final class LibraryScreen: Screen {
-    private var files: [URL] = []
-    private var details: [URL: (bytes: Int64, modified: String)] = [:]
-    private var list = ListState()
-    private var message: String?
-    private var pendingDelete: URL?
-    private var scanned = false
+    private(set) var maps: [BuiltMap] = []
+    var list = ListState()
+    /// The map to delete, while the question is open.
+    private(set) var deleting: DeletionQuestion<BuiltMap>?
+    private(set) var notice = Notice()
+
+    private var isScanned = false
 
     var page: Page { Page(t("library"), keys: keys) }
 
     private var keys: [Hint] {
-        if pendingDelete != nil {
-            return [Hint(key: "y", label: t("delete")), Hint(key: "n", label: t("keep it"))]
-        }
-        var hints = [Hint(key: "↑↓", label: t("move"))]
-        if FileReveal.isAvailable { hints.append(Hint(key: "o", label: FileReveal.label())) }
-        hints += [
-            Hint(key: "d", label: t("delete")),
-            Hint(key: "r", label: t("rescan")),
-            Hint(key: "esc", label: t("back"))
-        ]
-        return hints
+        if let deleting { return deleting.hints }
+        return [Hint(key: "↑↓", label: t("move"))]
+            + (FileReveal.isAvailable ? [Hint(key: "o", label: FileReveal.label())] : [])
+            + [
+                Hint(key: "d", label: t("delete")),
+                Hint(key: "r", label: t("rescan")),
+                Hint(key: "esc", label: t("back"))
+            ]
     }
 
     func tick(_ ctx: AppContext) {
-        guard !scanned else { return }
-        scanned = true
-        rescan(ctx)
+        if !isScanned { rescan(ctx) }
+    }
+
+    func render(into s: Surface, rect: Rect, ctx: AppContext) {
+        LibraryView(screen: self, theme: ctx.theme, root: ctx.settings.settings.outputURL).draw(into: s, rect: rect)
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
-        if let target = pendingDelete {
-            switch YesNo.answer(key) {
-            case .yes:
-                pendingDelete = nil
-                delete(target, ctx)
-            case .no:
-                pendingDelete = nil
-                message = nil
+        if let (answer, map) = deleting.take(key) {
+            switch answer {
+            case .yes: delete(map, ctx)
+            case .no: notice.clear()
             case .quit: return .quit
             case nil: break
             }
             return .none
         }
-        if list.navigate(key, count: files.count) { return .none }
+        if list.navigate(key, count: maps.count) { return .none }
         switch key.command {
-        case .char("r"): rescan(ctx); message = tn("%d map(s)", files.count)
+        case .char("r"):
+            rescan(ctx)
+            notice.say(tn("%d map(s)", maps.count))
         case .char("o"):
-            guard let file = files[safe: list.selected] else { return .none }
-            message =
-                Reveal.show(file)
-                ? t("revealed %@", file.lastPathComponent) : t("no file manager to show %@ in", PathText.display(file))
+            guard let map = maps[safe: list.selected] else { return .none }
+            if Reveal.show(map.url) {
+                notice.say(t("revealed %@", map.url.lastPathComponent))
+            } else {
+                notice.say(t("no file manager to show %@ in", PathText.display(map.url)), error: true)
+            }
         case .char("d"):
-            guard let file = files[safe: list.selected] else { return .none }
-            pendingDelete = file
-            message = t("delete %@? it cannot be undone  (y/n)", file.lastPathComponent)
+            guard let map = maps[safe: list.selected] else { return .none }
+            deleting = DeletionQuestion(subject: map)
+            notice.say(t("delete %@? it cannot be undone  (y/n)", map.url.lastPathComponent), error: true)
         case .esc: return .pop
         case .ctrl("c"): return .quit
         default: break
@@ -63,107 +64,18 @@ final class LibraryScreen: Screen {
         return .none
     }
 
-    func render(into s: Surface, rect: Rect, ctx: AppContext) {
-        let theme = ctx.theme
-        let faint = Style(fg: theme.faint, bg: theme.appBg)
-        var y = rect.y
-        s.text(rect.x, y, PathText.display(ctx.settings.settings.outputURL), Style(fg: theme.dim, bg: theme.appBg))
-        y += 1
-        s.hline(rect.x, y, rect.w, Glyph.h, Style(fg: theme.rule, bg: theme.appBg))
-        y += 1
-
-        if files.isEmpty {
-            s.text(rect.x, y + 1, t("no maps built yet"), faint)
-            s.paragraph(
-                t(
-                    "Build one from the main menu. Finished maps land here as .img files; "
-                        + "copy one to Garmin/ on the device or its SD card to install it."
-                ),
-                x: rect.x,
-                y: y + 3,
-                width: rect.w,
-                style: faint
-            )
-            return
+    private func delete(_ map: BuiltMap, _ ctx: AppContext) {
+        do {
+            try map.delete()
+            notice.say(t("deleted"))
+        } catch {
+            notice.say(error.localizedDescription, error: true)
         }
-
-        let listHeight = max(1, rect.maxY - y - 3)
-        let listTop = y
-        for index in list.window(count: files.count, visible: listHeight) {
-            let file = files[index]
-            let detail = details[file] ?? (0, "")
-            let trailing = "\(Fmt.bytes(detail.bytes))   \(detail.modified)"
-            // Cut in the middle: maps of 1 folder differ at the end.
-            let room = rect.w - 1 - Widgets.markerWidth - trailing.count - 2
-            Widgets.row(
-                s,
-                rect: Rect(x: rect.x, y: y, w: rect.w - 1, h: 1),
-                y: y,
-                text: truncateMiddle(displayName(file, root: ctx.settings.settings.outputURL), to: room),
-                trailing: trailing,
-                theme: theme,
-                selected: index == list.selected
-            )
-            y += 1
-        }
-        Widgets.scrollHint(
-            s,
-            rect: Rect(x: rect.x, y: listTop, w: rect.w, h: listHeight),
-            offset: list.offset,
-            count: files.count,
-            visible: listHeight,
-            theme: theme
-        )
-
-        if let message {
-            s.text(
-                rect.x,
-                rect.maxY - 1,
-                truncateMiddle(message, to: rect.w),
-                Style(fg: pendingDelete != nil ? theme.danger : theme.dim, bg: theme.appBg)
-            )
-        }
+        rescan(ctx)
     }
 
     private func rescan(_ ctx: AppContext) {
-        let found = BuiltMaps.outputs(under: ctx.settings.settings.outputURL)
-            .map { (url: $0, modified: FileTools.modified(of: $0)) }
-            .sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
-        files = found.map(\.url)
-        details = Dictionary(
-            found.map { ($0.url, (Folders.size(of: $0.url), $0.modified.map { Fmt.timestamp($0) } ?? "")) },
-            uniquingKeysWith: { first, _ in first }
-        )
-    }
-
-    private func displayName(_ url: URL, root: URL) -> String {
-        let parent = url.deletingLastPathComponent()
-        guard parent.path != root.path else { return url.lastPathComponent }
-        return parent.lastPathComponent + "/" + url.lastPathComponent
-    }
-
-    private func delete(_ target: URL, _ ctx: AppContext) {
-        let folder = target.deletingLastPathComponent()
-        Folders.ensure(Paths.locks)
-        // Not while a build writes into this folder.
-        guard let held = HeldLock(trying: FolderLock.url(FolderLock.outputPrefix, for: folder)) else {
-            message = t("another build is writing into %@ — wait for it to end, or stop it", PathText.display(folder))
-            return
-        }
-        guard held.isHeld else {
-            message = t(
-                "kmap cannot open its lock files in %@, so it cannot tell whether a build writes there",
-                PathText.display(Paths.locks)
-            )
-            return
-        }
-        defer { withExtendedLifetime(held) {} }
-        do {
-            try FileTools.remove(target)
-            message = t("deleted")
-        } catch {
-            message = t("could not delete: %@", error.localizedDescription)
-        }
-        rescan(ctx)
+        isScanned = true
+        maps = BuiltMap.all(under: ctx.settings.settings.outputURL)
     }
 }

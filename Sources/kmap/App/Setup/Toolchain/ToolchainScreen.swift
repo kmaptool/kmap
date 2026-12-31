@@ -1,11 +1,12 @@
 import Foundation
 
+/// The tools and the data packs of kmap.
 final class ToolchainScreen: Screen {
     let installs: ToolchainInstalls
     var list = ListState()
 
-    private var refreshed = false
-    /// Rows come and go, and the cursor stays with its tool.
+    private var isRefreshed = false
+    /// The cursor stays on the tool when rows appear or disappear.
     private var selectedID: ToolID?
 
     init(installer: InstallAction? = nil) { installs = ToolchainInstalls(installer: installer) }
@@ -30,60 +31,61 @@ final class ToolchainScreen: Screen {
     }
 
     func tick(_ ctx: AppContext) {
-        ctx.refreshTools(force: !refreshed)
-        refreshed = true
+        ctx.tools.refresh(force: !isRefreshed)
+        isRefreshed = true
         ctx.packs.refresh()
-        let tools = ctx.tools
-        if let selectedID, let at = tools.firstIndex(where: { $0.id == selectedID }), at != list.selected {
-            list.jump(to: at, count: tools.count)
-        }
-        selectedID = tools[safe: list.selected]?.id
+        installs.tick(ctx)
+        keepCursor(on: ctx.tools.list)
+    }
+
+    func render(into s: Surface, rect: Rect, ctx: AppContext) {
+        ToolchainView(screen: self, ctx: ctx).draw(into: s, rect: rect)
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
-        let tools = ctx.tools
-        defer { selectedID = tools[safe: list.selected]?.id }
-        if let question = installs.question { return answer(question, key, ctx) }
-        if list.navigate(key, count: tools.count) { return .none }
-        let selected = tools[safe: list.selected]
-        switch key.command {
-        case .char("r"):
-            ctx.refreshTools(force: true)
-            ctx.packs.refresh(force: true)
-            installs.message = t("re-checking…")
-        case .char("u"): selected.map { installs.update($0, ctx) }
-        case .enter: selected.map { installs.install($0, ctx) }
-        case .char("x"): selected.map { installs.remove($0, ctx) }
-        case .char("a"): installs.installAllMissing(tools, ctx)
-        case .esc:
-            guard !installs.queue.isBusy else {
-                installs.message = t("still installing: ^C stops everything")
-                return .none
+        if installs.question != nil {
+            switch YesNo.answer(key) {
+            case .yes: installs.answer(true, ctx)
+            case .no: installs.answer(false, ctx)
+            case .quit:
+                installs.answer(false, ctx)
+                return stopOrQuit()
+            case nil: break
             }
-            return .pop
+            return .none
+        }
+        // The rows may have changed since the last frame.
+        let tools = ctx.tools.list, seenID = selectedID
+        keepCursor(on: tools)
+        if list.navigate(key, count: tools.count) {
+            selectedID = tools[safe: list.selected]?.id
+            return .none
+        }
+        let selected = tools.first { $0.id == seenID ?? selectedID }
+        switch key.command {
+        case .enter: selected.map { installs.install($0, ctx) }
+        case .char("u"): selected.map { installs.update($0, ctx) }
+        case .char("x"): selected.map { installs.askToRemove($0, ctx) }
+        case .char("a"): installs.installAllMissing(ctx)
+        case .char("r"):
+            ctx.tools.refresh(force: true)
+            ctx.packs.refresh(force: true)
+            installs.say(t("re-checking…"), while: { ctx.tools.isOutOfDate || ctx.packs.isRunning })
+        case .esc:
+            guard installs.queue.isBusy else { return .pop }
+            let queue = installs.queue
+            installs.say(t("still installing: ^C stops everything"), while: { queue.isBusy })
         case .ctrl("c"): return stopOrQuit()
         default: break
         }
         return .none
     }
 
-    func render(into s: Surface, rect: Rect, ctx: AppContext) {
-        ToolchainView(screen: self).render(into: s, rect: rect, ctx: ctx)
-    }
-
-    private func answer(_ question: ToolQuestion, _ key: KeyEvent, _ ctx: AppContext) -> Route {
-        guard let answer = YesNo.answer(key) else { return .none }
-        installs.question = nil
-        installs.message = nil
-        switch (answer, question) {
-        case (.yes, .remove(let id)):
-            if let tool = ctx.tools.first(where: { $0.id == id }) { installs.remove(tool, ctx, confirmed: true) }
-        case (.yes, .installAsRoot(let id)):
-            if let tool = ctx.tools.first(where: { $0.id == id }) { installs.start(tool, ctx) }
-        case (.no, _): break
-        case (.quit, _): return stopOrQuit()
+    private func keepCursor(on tools: [ToolStatus]) {
+        if let selectedID, let at = tools.firstIndex(where: { $0.id == selectedID }), at != list.selected {
+            list.jump(to: at, count: tools.count)
         }
-        return .none
+        selectedID = tools[safe: list.selected]?.id
     }
 
     private func stopOrQuit() -> Route {

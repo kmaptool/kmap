@@ -2,9 +2,8 @@ import XCTest
 
 @testable import kmap
 
-/// Renders every screen in both languages and asks the surface what it had to cut short.
-/// A string clipped in Russian but not in English is a translation that needs shortening
-/// or a column that needs widening; the drawing loop reports neither on its own.
+/// Draws every screen in both languages and compares the clipped texts. One clipped only in Russian
+/// needs a shorter translation or a wider column.
 final class RussianFitsTests: XCTestCase {
     private var ctx: AppContext!
 
@@ -13,7 +12,7 @@ final class RussianFitsTests: XCTestCase {
         ctx = AppContext()
     }
 
-    /// Terminal sizes worth fitting; the second is a narrow split pane.
+    /// The second is a narrow split pane.
     private static let sizes = [(110, 40), (80, 30)]
 
     @MainActor
@@ -33,7 +32,7 @@ final class RussianFitsTests: XCTestCase {
         return found
     }
 
-    /// Every screen that draws without being handed something first.
+    /// The screens that need no data.
     @MainActor
     private var screens: [(String, () -> Screen)] {
         [
@@ -44,13 +43,12 @@ final class RussianFitsTests: XCTestCase {
             ("styles", { StyleListScreen() }),
             ("hide", { HideScreen(hidden: [], onChange: { _ in }) }),
             ("library", { LibraryScreen() }),
-            // The screens that need something handed to them; the region is made up, since
-            // what is measured is the layout and not the data.
+            // The screens that need data. The region is made up, as only the layout is checked.
             (
                 "new map",
                 { [ctx] in
                     RecipeScreen(
-                        region: Self.somewhere,
+                        regions: [Self.somewhere],
                         settings: ctx!.settings,
                         hasSeamPatch: true
                     )
@@ -73,7 +71,7 @@ final class RussianFitsTests: XCTestCase {
         ]
     }
 
-    /// A region whose name is long enough to be worth drawing.
+    /// With a long name.
     private static let somewhere = Region(
         id: "large-region",
         name: "Large Inland Region",
@@ -96,24 +94,19 @@ final class RussianFitsTests: XCTestCase {
                 let english = Set(clipped(make, width: width, height: height))
                 L10n.use(.ru)
                 let russian = Set(clipped(make, width: width, height: height))
-                // A string cut in both languages is a layout that is always too tight,
-                // and not this test's business.
+                // A text clipped in both languages is a fault of the layout, not checked here.
                 let onlyRussian = russian.subtracting(english)
                 for clip in onlyRussian.sorted(by: { ($0.y, $0.x) < ($1.y, $1.x) }) {
                     complaints.append("\(name) at \(width)x\(height), row \(clip.y): \(clip.text)")
                 }
             }
         }
-        XCTAssertTrue(
-            complaints.isEmpty,
-            "cut short in Russian:\n  " + complaints.joined(separator: "\n  ")
-        )
+        XCTAssertTrue(complaints.isEmpty, "cut short in Russian:\n  " + complaints.joined(separator: "\n  "))
     }
 }
 
 extension RussianFitsTests {
-    /// Writes every screen's rendering to a temporary directory when `KMAP_SHOW_SCREENS`
-    /// is set in the environment. Asserts nothing.
+    /// Writes every screen to a temporary folder if `KMAP_SHOW_SCREENS` is set. Checks nothing.
     @MainActor
     func testShowTheScreens() async {
         guard ProcessInfo.processInfo.environment["KMAP_SHOW_SCREENS"] != nil else { return }

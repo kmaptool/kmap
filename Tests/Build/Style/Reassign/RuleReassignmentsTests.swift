@@ -168,12 +168,12 @@ final class RuleReassignmentsTests: XCTestCase {
             try XCTUnwrap(RuleReassignments.entries(in: store).first),
             from: store
         )
-        XCTAssertTrue(RuleReassignments.isEmpty(in: store))
+        XCTAssertTrue(RuleReassignments.entries(in: store).isEmpty)
         XCTAssertFalse(RuleReassignments.text(in: store).contains("0x2a04"))
     }
 
     func testAnEmptyStoreIsEmptyRatherThanAnError() {
-        XCTAssertTrue(RuleReassignments.isEmpty(in: store))
+        XCTAssertTrue(RuleReassignments.entries(in: store).isEmpty)
         XCTAssertEqual(RuleReassignments.entries(in: store), [])
         XCTAssertEqual(RuleReassignments.text(in: store), "")
     }
@@ -352,7 +352,7 @@ final class RuleReassignmentsTests: XCTestCase {
 
         try RuleReassignments.remove(try XCTUnwrap(RuleReassignments.entries(in: store).first), from: store)
 
-        XCTAssertTrue(RuleReassignments.isEmpty(in: store))
+        XCTAssertTrue(RuleReassignments.entries(in: store).isEmpty)
         XCTAssertEqual(RuleReassignments.fingerprint(in: store), "")
         XCTAssertTrue(RuleReassignments.text(in: store).contains("# my own note, kept"))
     }

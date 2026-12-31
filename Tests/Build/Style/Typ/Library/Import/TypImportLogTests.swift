@@ -154,4 +154,26 @@ final class TypImportLogTests: XCTestCase {
         try TypImport.take(at: try makeTyp(named: "borrowed.typ", family: 1535), into: library())
         XCTAssertEqual(try Data(contentsOf: log), Data([0x61, 0xFF, 0x0A]))
     }
+
+    /// Deleted by hand, so the log still has its map.
+    func testANewStyleHasNotTheMapOfItsNamesake() throws {
+        let img = try makeImg(named: "taken.img")
+        let gone = try TypLibrary.create(named: "gone", into: folder)
+        for make in [
+            { try TypLibrary.create(named: "gone", into: self.folder) },
+            { try TypLibrary.adopt(source: "", named: "gone", into: self.folder) },
+            {
+                try TypEntry.rename(
+                    TypLibrary.create(named: "other", into: self.folder),
+                    to: "gone",
+                    library: self.folder
+                )
+            }
+        ] {
+            TypImportLog.record(from: img, to: gone, note: "rights", in: folder)
+            try FileTools.remove(gone)
+            XCTAssertEqual(try make().lastPathComponent, gone.lastPathComponent)
+            XCTAssertNil(TypImportLog.source(of: gone, library: folder))
+        }
+    }
 }

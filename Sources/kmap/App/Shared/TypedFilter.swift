@@ -1,39 +1,30 @@
 import Foundation
 
-/// A list narrowed by what is typed: the query, the cursor, and the keys both answer to.
-/// Letters go into the query, so a screen using one has no lettered commands.
+/// A list with a query. Letters go to the query, so its screen has no commands on letters.
 struct TypedFilter {
     var query = ""
     var list = ListState()
 
     var isEmpty: Bool { query.isEmpty }
+    var nothingMatches: String { t("nothing matches \"%@\"", query) }
 
-    /// Whether any of `fields` contains the query, case aside.
+    /// In any case of letters.
     func matches(_ fields: [String]) -> Bool {
         let q = query.lowercased()
         return fields.contains { $0.lowercased().contains(q) }
     }
 
-    /// Cursor keys, typing and deleting. False for a key the list has no use for.
+    /// - Returns: false for a key of neither the list nor the query.
     mutating func take(_ key: KeyEvent, count: Int) -> Bool {
         if list.navigate(key, count: count, letters: false) { return true }
-        switch key {
-        case .backspace:
-            guard !query.isEmpty else { return true }
-            query.removeLast()
-            list.selected = 0
-        case .char(let c):
-            query.append(c)
-            list.selected = 0
-        case .paste(let text):
-            query += text.replacingOccurrences(of: "\n", with: "")
-            list.selected = 0
-        default: return false
-        }
+        let old = query
+        guard query.type(key) else { return false }
+        if query != old { list.selected = 0 }
         return true
     }
 
-    /// Esc with a query drops it instead of leaving the screen. True if it did.
+    /// Clears the query on Esc.
+    /// - Returns: false without a query.
     mutating func clear() -> Bool {
         guard !query.isEmpty else { return false }
         query = ""
@@ -46,10 +37,8 @@ struct TypedFilter {
         list = ListState()
     }
 
-    var nothingMatches: String { t("nothing matches \"%@\"", query) }
-
-    /// The filter line with a note at the right, and the rule under it. Returns the row
-    /// under the rule.
+    /// The query, a note at the right and a rule.
+    /// - Returns: the row under the rule.
     func drawHeader(
         into s: Surface,
         trailing: String,
@@ -58,13 +47,16 @@ struct TypedFilter {
         y: Int,
         theme: Theme
     ) -> Int {
-        s.filterHeader(
-            query: query,
-            trailing: trailing,
-            trailingStyle: trailingStyle,
-            rect: rect,
-            y: y,
+        DraftLine.draw(
+            s,
+            t("filter") + ": ",
+            draft: query,
+            rect: Rect(x: rect.x, y: y, w: max(0, rect.w - Text.cellWidth(trailing) - 1), h: 1),
+            labelStyle: Style(fg: theme.dim, bg: theme.appBg),
             theme: theme
         )
+        s.textRight(rect.maxX, y, trailing, trailingStyle)
+        s.hline(rect.x, y + 1, rect.w, Glyph.h, Style(fg: theme.rule, bg: theme.appBg))
+        return y + 2
     }
 }

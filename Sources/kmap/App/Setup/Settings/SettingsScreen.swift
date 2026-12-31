@@ -2,28 +2,22 @@ import Foundation
 
 final class SettingsScreen: Screen {
     var list = ListState()
-    var editing: SettingsField?
-    var draft = ""
-    var message: String? { didSet { messageIsError = false } }
-    private(set) var messageIsError = false
-    var picking: (field: SettingsField, labels: [String], at: Int)?
-    /// The row the open list hangs under.
-    var pickerRow: Int?
-    /// The question before a cache is emptied, as 1 key deletes hours of downloads.
-    var asking: Question<SettingsField>?
+    /// The setting being typed.
+    private(set) var editing: SettingsField?
+    private(set) var draft = TextPrompt()
+    private(set) var picker: SettingsPicker?
+    /// The cache to clear, while the question is open.
+    private(set) var clearing: Question<SettingsField>?
+    private(set) var notice = Notice()
 
     var page: Page { Page(t("settings"), keys: keys) }
 
     private var keys: [Hint] {
-        if let asking { return asking.footerHints }
-        if picking != nil { return Widgets.optionListHints }
+        if let clearing { return clearing.footerHints }
+        if picker != nil { return Widgets.optionListHints }
         if let editing {
-            var hints = [Hint(key: Glyph.enter, label: t("accept"))]
-            if FilePicker.isAvailable, editing.wants != nil {
-                hints.append(Hint(key: "^O", label: t("browse")))
-            }
-            hints.append(Hint(key: "esc", label: t("cancel")))
-            return hints
+            let browse = FilePicker.isAvailable && editing.wants != nil ? [Hint(key: "^O", label: t("browse"))] : []
+            return [Hint(key: Glyph.enter, label: t("accept"))] + browse + [Hint(key: "esc", label: t("cancel"))]
         }
         return [
             Hint(key: "↑↓", label: t("field")),
@@ -33,101 +27,130 @@ final class SettingsScreen: Screen {
         ]
     }
 
-    private var values: SettingsValues { SettingsValues(screen: self) }
-
-    private var caches: SettingsCacheClearing { SettingsCacheClearing(screen: self) }
-
-    func refuse(_ text: String) {
-        message = text
-        messageIsError = true
-    }
-
     func tick(_ ctx: AppContext) {
-        ctx.refreshOverview()
+        ctx.storage.refresh(at: ctx.frame)
+        ctx.tools.refresh()
     }
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
-        SettingsView(screen: self).render(into: s, rect: rect, ctx: ctx)
+        SettingsView(screen: self, ctx: ctx).draw(into: s, rect: rect)
     }
 
     func renderOverlay(into s: Surface, rect: Rect, ctx: AppContext) {
-        SettingsView(screen: self).renderOverlay(into: s, rect: rect, ctx: ctx)
+        SettingsView(screen: self, ctx: ctx).drawPicker(into: s, rect: rect)
+        clearing?.render(into: s, rect: rect, theme: ctx.theme)
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
-        if let (answer, field) = asking.take(key) {
-            if answer == .confirmed { caches.clear(field, ctx) }
+        if let (answer, field) = clearing.take(key) {
+            if answer == .confirmed { clear(field, ctx) }
             return .none
         }
-        if let field = editing { return handleEditing(field, key, ctx) }
-        if picking != nil { return handlePicking(key, ctx) }
+        if let editing { return type(key, into: editing, ctx) }
+        if let picker { return pick(key, in: picker, ctx) }
 
         let fields = SettingsField.allCases
         if list.navigate(key, count: fields.count) { return .none }
+        guard let field = fields[safe: list.selected] else { return .none }
         switch key.command {
-        case .left, .char("h"): values.adjust(fields[safe: list.selected], by: -1, ctx)
-        case .right, .char("l"): values.adjust(fields[safe: list.selected], by: 1, ctx)
+        case .left, .char("h"): step(field, by: -1, ctx)
+        case .right, .char("l"): step(field, by: 1, ctx)
+        case .enter: open(field, ctx)
         case .esc:
-            // Through an update, so what another kmap saved meanwhile stays.
+            // Every change is saved at once, so this only creates a missing file.
             ctx.settings.update { _ in }
             return .pop
         case .ctrl("c"): return .quit
-        case .enter:
-            guard let field = fields[safe: list.selected] else { return .none }
-            open(field, ctx)
         default: break
         }
         return .none
     }
 
-    private func handleEditing(_ field: SettingsField, _ key: KeyEvent, _ ctx: AppContext) -> Route {
-        switch key {
-        case .ctrl("o"):
-            if let wanted = field.wants,
-                let chosen = FilePicker.choose(wanted, startingAt: PathText.expand(draft), prompt: field.label)
-            {
-                draft = chosen.nativePath
-            }
-        case .enter:
-            values.commit(field, ctx)
-            editing = nil
-        case .esc: editing = nil
-        case .ctrl("c"): return .quit
-        case .backspace: if !draft.isEmpty { draft.removeLast() }
-        case .char(let c): draft.append(c)
-        case .paste(let text): draft += text.replacingOccurrences(of: "\n", with: "")
-        default: break
+    private func open(_ field: SettingsField, _ ctx: AppContext) {
+        if field == .clearCache || field == .clearElevation {
+            askToClear(field)
+        } else if field.isText {
+            editing = field
+            draft.text = SettingsPath(store: ctx.settings).text(of: field)
+        } else {
+            picker = SettingsOptions(store: ctx.settings).picker(for: field)
         }
-        return .none
     }
 
-    private func handlePicking(_ key: KeyEvent, _ ctx: AppContext) -> Route {
-        guard var open = picking else { return .none }
+    // MARK: Values
+
+    private func step(_ field: SettingsField, by delta: Int, _ ctx: AppContext) {
+        let options = SettingsOptions(store: ctx.settings)
+        if options.picker(for: field) != nil { notice = options.step(field, by: delta) }
+    }
+
+    private func pick(_ key: KeyEvent, in open: SettingsPicker, _ ctx: AppContext) -> Route {
+        var open = open
         switch OptionListKeys.take(key, at: &open.at, count: open.labels.count) {
-        case .moved: picking = open
+        case .moved: picker = open
         case .choose:
-            picking = nil
-            values.choose(open.field, at: open.at, ctx)
-        case .close: picking = nil
+            picker = nil
+            notice = SettingsOptions(store: ctx.settings).choose(open.at, of: open.field)
+        case .close: picker = nil
         case .quit: return .quit
         case nil: break
         }
         return .none
     }
 
-    private func open(_ field: SettingsField, _ ctx: AppContext) {
-        switch field {
-        case .clearCache, .clearElevation:
-            caches.ask(field, ctx)
-        default:
-            if field.isText {
-                editing = field
-                draft = values.currentText(field, ctx)
-            } else if let list = values.dropdown(field, ctx) {
-                picking = (field, list.labels, list.at)
-            } else {
-                values.adjust(field, by: 1, ctx)
-            }
+    private func type(_ key: KeyEvent, into field: SettingsField, _ ctx: AppContext) -> Route {
+        if key == .ctrl("o") {
+            browse(field)
+            return .none
         }
+        switch draft.handle(key) {
+        case .typing: break
+        case .cancelled: editing = nil
+        case .quit: return .quit
+        case .accepted(let text):
+            editing = nil
+            notice = SettingsPath(store: ctx.settings).save(text, as: field)
+            // The list of the tools is by the old paths.
+            if !notice.isError, field == .mkgmapJar || field == .javaBinary { ctx.tools.refresh(force: true) }
+        }
+        return .none
+    }
+
+    private func browse(_ field: SettingsField) {
+        guard let wanted = field.wants else { return }
+        let chosen = FilePicker.choose(wanted, startingAt: PathText.expand(draft.text), prompt: field.label)
+        if let chosen { draft.text = chosen.nativePath }
+    }
+
+    // MARK: Caches
+
+    private func askToClear(_ field: SettingsField) {
+        let cache = SettingsCacheClearing(field: field)
+        guard !cache.isUnderWay else {
+            notice.say(t("clearing…"))
+            return
+        }
+        guard let question = cache.question() else {
+            notice.say(t("the cache is empty — nothing to clear"))
+            return
+        }
+        if cache.isInUse { refuseToClear() } else { clearing = question }
+    }
+
+    private func clear(_ field: SettingsField, _ ctx: AppContext) {
+        let cache = SettingsCacheClearing(field: field)
+        guard !cache.isUnderWay else {
+            notice.say(t("clearing…"))
+            return
+        }
+        let isStarted = cache.start { [weak self] result in
+            self?.notice.say(result)
+            ctx.storage.refresh(at: ctx.frame, force: true)
+        }
+        if isStarted { notice.say(t("clearing…")) } else { refuseToClear() }
+    }
+
+    private func refuseToClear() {
+        notice.say(t("the cache is in use by another kmap process — retry later"), error: true)
     }
 }

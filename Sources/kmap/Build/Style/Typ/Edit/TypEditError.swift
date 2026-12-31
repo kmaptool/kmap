@@ -3,6 +3,7 @@ import Foundation
 enum TypEditError: LocalizedError {
     case noSuchSection(MapElementKind, Int)
     case alreadyThere(MapElementKind, Int)
+    case nightAlreadyThere(Int)
     case noPicture(Int)
     case noSuchColour(Int, Int)
     case notAColour(String)
@@ -38,6 +39,8 @@ enum TypEditError: LocalizedError {
             return t("this TYP has no %1$@ section for %2$@", kind.rawValue, TypeMeaning.hex(code))
         case .alreadyThere(let kind, let code):
             return t("this TYP already has a %1$@ section for %2$@", kind.rawValue, TypeMeaning.hex(code))
+        case .nightAlreadyThere(let code):
+            return t("%@ already has night colours", TypeMeaning.hex(code))
         case .noPicture(let code):
             return t("%@ has no Xpm block to change", TypeMeaning.hex(code))
         case .noSuchColour(let code, let index):

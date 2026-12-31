@@ -1,24 +1,20 @@
 import Foundation
 
-/// The terminal, the stack of screens and the render loop. On the main actor, so that the screens
-/// have 1 thread.
+/// The terminal and the render loop, on the main actor.
 @MainActor
 final class App {
-    /// A held arrow repeats faster than frames are drawn, and with 1 key per frame the list would
-    /// move on after the key is up.
-    static let keysPerFrame = 32
-    /// Below this the screen is not drawn at all.
-    static let leastSize = (w: 20, h: 6)
-    /// The margin between the chrome and a screen's content, in cells.
-    static let contentInset = 2
+    /// A held arrow repeats faster than the frames: with 1 key per frame the list would move on
+    /// after the release.
+    private static let keysPerFrame = 32
+    /// Nothing is drawn on a smaller terminal.
+    private static let leastSize = (w: 20, h: 6)
 
-    let terminal = Terminal()
-    let surface = Surface()
-    let ctx = AppContext()
-    private var stack: [Screen] = []
+    private let terminal = Terminal()
+    private let surface = Surface()
+    private let ctx = AppContext()
+    private var stack = ScreenStack(root: MainMenuScreen())
     private var lastFrame = ""
     private var lastSize = (w: 0, h: 0)
-    private var running = true
 
     func run() async {
         Paths.bootstrap()
@@ -26,50 +22,47 @@ final class App {
             CLILog.error(SettingsFile.notOpened(error))
             exit(CLIExit.failed)
         }
-        // The language must be resolved before the first frame is drawn.
         L10n.bootstrap(ctx.settings)
         terminal.start()
         defer { terminal.stop() }
 
-        stack.append(MainMenuScreen())
-        ctx.loadIndexIfNeeded()
-        ctx.renewPatchIfStale()
+        ctx.regions.loadIfNeeded()
+        ctx.patch.renewIfStale()
 
-        while running, let active = stack.last {
-            takeKeys(for: active)
-            guard let current = stack.last else { break }
-
-            terminal.setMouseTracking(current.wantsMouse)
-            current.tick(ctx)
+        while !stack.hasQuit {
+            takeKeys()
+            let screen = stack.active
+            terminal.setMouseTracking(screen.wantsMouse)
+            screen.tick(ctx)
 
             let (w, h) = terminal.size()
             surface.resize(w, h)
-            render(current, width: w, height: h)
+            render(screen, width: w, height: h)
             ctx.frame += 1
 
             if terminal.inputHasEnded { exitWithoutATerminal() }
-            // The wait for a key paces the loop. The yield lets background work run.
+            // The wait for a key sets the pace of the loop. The yield is for background work.
             await Task.yield()
         }
     }
 
-    /// A key, and those decoded already, up to `keysPerFrame`. A change of screen ends the run, so
-    /// that it is seen.
-    private func takeKeys(for active: Screen) {
+    /// Up to `keysPerFrame` decoded keys. A change of screen ends the run, so that the new screen
+    /// is drawn.
+    private func takeKeys() {
         guard let key = terminal.readKey() else { return }
-        apply(active.handle(key, ctx: ctx))
+        let screen = stack.active
+        stack.apply(screen.handle(key, ctx: ctx), ctx)
         var taken = 1
-        while taken < App.keysPerFrame, stack.last === active,
+        while taken < Self.keysPerFrame, !stack.hasQuit, stack.active === screen,
             terminal.hasBufferedKey, let more = terminal.readKey()
         {
-            apply(active.handle(more, ctx: ctx))
+            stack.apply(screen.handle(more, ctx: ctx), ctx)
             taken += 1
         }
     }
 
-    /// Without input the loop would spin.
+    /// Without input the loop would not wait.
     private func exitWithoutATerminal() -> Never {
-        running = false
         terminal.stop()
         CLILog.error(
             "kmap's interface needs a terminal to read keys from. Run"
@@ -80,43 +73,29 @@ final class App {
         exit(1)
     }
 
-    private func apply(_ route: Route) {
-        switch route {
-        case .none: break
-        case .push(let screen): stack.append(screen)
-        // The main menu stays: only q or ^C leaves kmap.
-        case .pop: if stack.count > 1 { stack.removeLast() }
-        case .popToRoot: if stack.count > 1 { stack.removeSubrange(1...) }
-        case .replace(let screen): if !stack.isEmpty { stack[stack.count - 1] = screen }
-        case .quit: running = false
-        }
-    }
-
-    private func render(_ screen: Screen, width w: Int, height h: Int) {
-        guard w > App.leastSize.w, h > App.leastSize.h else { return }
-        // After a file dialog the console is not where it was left, and the difference
-        // against the last frame would draw nothing.
+    private func render(_ screen: Screen, width: Int, height: Int) {
+        guard width > Self.leastSize.w, height > Self.leastSize.h else { return }
+        // A file dialog moves the console, so an unchanged frame is drawn again too.
         if terminal.takeRepaintRequest() { lastFrame = "" }
-        // A resize rewraps the old frame, so it is dropped and the screen cleared.
-        if (w, h) != lastSize {
-            lastSize = (w, h)
+        // The terminal rewraps the old frame at a resize.
+        if (width, height) != lastSize {
+            lastSize = (width, height)
             lastFrame = ""
             terminal.clearScreen()
         }
         surface.clear(ctx.theme.base)
 
-        ctx.refreshLoad()
-        drawHeader(screen, width: w)
-        let inset = App.contentInset
-        let content = Rect(x: inset, y: inset, w: w - 2 * inset, h: h - 2 * inset)
+        ctx.machine.refresh(at: ctx.frame)
+        HeaderBar(surface: surface, theme: ctx.theme).draw(title: screen.title, load: ctx.machine.load, width: width)
+        let inset = Chrome.inset
+        let content = Rect(x: inset, y: inset, w: width - 2 * inset, h: height - 2 * inset)
         screen.render(into: surface, rect: content, ctx: ctx)
-        drawFooter(screen, width: w, y: h - 1)
+        FooterBar(surface: surface, theme: ctx.theme).draw(screen.footerHints, width: width, y: height - 1)
         screen.renderOverlay(into: surface, rect: content, ctx: ctx)
 
         let frame = surface.compose()
-        if frame != lastFrame {
-            terminal.output(frame)
-            lastFrame = frame
-        }
+        guard frame != lastFrame else { return }
+        terminal.output(frame)
+        lastFrame = frame
     }
 }

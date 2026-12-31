@@ -79,4 +79,23 @@ final class FolderLockTests: XCTestCase {
             ["output-b.lock", "tools-in-use.lock", "output-fresh.lock"]
         )
     }
+
+    /// As for 2 kmaps that change 1 file: with 2 locks an edit would be lost.
+    func testAFileHasOneLockWhileItIsReplaced() throws {
+        let file = try scratchFolder().appendingPathComponent("rules.txt")
+        try FileTools.write("0", to: file)
+        let name = FolderLock.url("rules-", for: file), others = Locked<Set<URL>>([]), isDone = Locked(false)
+        DispatchQueue.concurrentPerform(iterations: 4) { worker in
+            if worker == 0 {
+                for number in 0..<300 { try? FileTools.write("\(number)", to: file) }
+                isDone.withLock { $0 = true }
+                return
+            }
+            while !isDone.withLock({ $0 }) {
+                let now = FolderLock.url("rules-", for: file)
+                if now != name { others.withLock { _ = $0.insert(now) } }
+            }
+        }
+        XCTAssertEqual(others.withLock { $0 }, [])
+    }
 }

@@ -89,12 +89,27 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(ProfileStore(SettingsStore()).current.id, profile.id)
     }
 
-    func testSavingAProfileWritesOverTheOneItCameFrom() {
-        var profile = ProfileStore(store).add(named: "Detailed")
-        profile.choices.contourInterval = 20
-        ProfileStore(store).save(profile)
-        XCTAssertEqual(ProfileStore(store).profile(profile.id)?.choices.contourInterval, 20)
+    /// Another kmap has changed the profile, and then deleted it.
+    func testOnlyTheEditedChoicesAreSaved() throws {
+        let profile = ProfileStore(store).add(named: "Detailed"), elsewhere = ProfileStore(SettingsStore())
+        var edited = profile.choices
+        edited.contourInterval = 20
+        let edit = ChoicesEdit(old: profile.choices, new: edited)
+        elsewhere.rename(profile.id, to: "Renamed")
+        XCTAssertNotNil(elsewhere.change(profile.id) { now, _ in now.choices.routable = false })
+
+        ProfileStore(store).save(edit, of: profile)
+        let saved = try XCTUnwrap(ProfileStore(SettingsStore()).profile(profile.id))
+        XCTAssertEqual(saved.name, "Renamed")
+        XCTAssertEqual(saved.choices.contourInterval, 20)
+        XCTAssertFalse(saved.choices.routable)
         XCTAssertEqual(store.settings.profiles.filter { $0.id == profile.id }.count, 1)
+
+        XCTAssertTrue(elsewhere.delete(profile.id))
+        elsewhere.add(named: "Detailed")
+        ProfileStore(store).save(edit, of: profile)
+        XCTAssertEqual(ProfileStore(SettingsStore()).profile(profile.id)?.choices, edited)
+        XCTAssertEqual(ProfileStore(SettingsStore()).profile(profile.id)?.name, "Detailed 2")
     }
 
     func testTheLastProfileStaysBecauseTheBuildScreenOpensOnOne() {

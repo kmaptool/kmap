@@ -36,6 +36,12 @@ final class PathTextTests: XCTestCase {
         XCTAssertTrue(PathText.isFull("~/maps"))
         XCTAssertTrue(PathText.isFull(" \"~/maps\" "))
         XCTAssertFalse(PathText.isFull("work"))
+        XCTAssertTrue(PathText.isFull("~"))
+        for user in ["~work", "~work/maps", "~root/maps"] { XCTAssertFalse(PathText.isFull(user), user) }
+        #if os(Windows)
+        XCTAssertTrue(PathText.isFull(#"~\maps"#))
+        XCTAssertEqual(PathText.expand(#"~\maps"#).path, PathText.expand("~/maps").path)
+        #endif
         XCTAssertFalse(PathText.isFull("./work"))
         #if os(Windows)
         XCTAssertTrue(PathText.isFull(#"D:\maps"#))

@@ -9,8 +9,7 @@ enum RecipeChoices {
         choices.fixSummits = recipe.fixSummits
         choices.demSources = recipe.demSources
         choices.levelsID = recipe.levels.id
-        choices.labelLanguageID =
-            LabelLanguage.all.first { $0.tagList == recipe.nameTagList }?.id ?? LabelLanguage.local.id
+        choices.labelLanguageID = LabelLanguage.of(tagList: recipe.nameTagList).id
         choices.codePage = recipe.codePage
         choices.routable = recipe.routable
         choices.healRoadEnds = recipe.healRoadEnds
@@ -34,8 +33,8 @@ enum RecipeChoices {
 
     /// The regions, the family id, the output folder and the tile count stay.
     /// - Parameters:
-    ///   - style: nil while the named style is being searched for; the current style stays.
-    ///   - regionCodePage: for a profile with the code page left open.
+    ///   - style: nil until the named style is found; the current one stays.
+    ///   - regionCodePage: for a profile without a code page.
     static func apply(
         _ choices: BuildChoices,
         to recipe: inout BuildRecipe,
@@ -71,19 +70,20 @@ enum RecipeChoices {
         recipe.landOverlap = min(BuildChoices.sane(choices.landOverlap), recipe.shapeOverlap)
     }
 
-    /// A code page of 0 is that of the region.
-    /// - Parameter askedStyleID: differs from the style of the recipe while a borrowed TYP is searched for.
+    /// Whether the recipe equals the result of `choices` now, as a profile may have a deleted plan
+    /// or a value of another version of kmap.
+    /// - Parameter askedStyleID: differs from the style of the recipe until a borrowed TYP is
+    ///   found.
     static func match(
         _ recipe: BuildRecipe,
         _ choices: BuildChoices,
         regionCodePage: Int,
-        askedStyleID: String
+        askedStyleID: String,
+        plans: [ZoomPlan]
     ) -> Bool {
-        var mine = of(recipe)
-        mine.styleID = askedStyleID
-        var theirs = choices
-        if theirs.codePage == 0 { theirs.codePage = regionCodePage }
-        theirs.demSources = DEMSourceList(theirs.demSources).text
-        return mine == theirs
+        guard askedStyleID == choices.styleID else { return false }
+        var applied = recipe
+        apply(choices, to: &applied, style: nil, regionCodePage: regionCodePage, plans: plans)
+        return of(recipe) == of(applied)
     }
 }

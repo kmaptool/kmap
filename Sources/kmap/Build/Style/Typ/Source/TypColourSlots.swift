@@ -40,11 +40,11 @@ struct TypColourSlots {
         }
     }
 
+    func contains(_ slot: TypColourSlot) -> Bool { day.contains(slot) || night.contains(slot) }
+
     private static func numbered(_ block: XpmBlock?, tag: String) -> [TypColourSlot] {
         (block?.colours ?? []).enumerated().map {
             TypColourSlot(role: t("Colour %d", $0.offset + 1), tag: tag, index: $0.offset, colour: $0.element)
         }
     }
-
-    func contains(_ slot: TypColourSlot) -> Bool { day.contains(slot) || night.contains(slot) }
 }

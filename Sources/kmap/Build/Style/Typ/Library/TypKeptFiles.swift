@@ -25,26 +25,61 @@ enum TypKeptFiles {
 
     static func keepOriginal(_ file: URL, for url: URL, library: URL) {
         let place = originalPlace(for: url, library: library)
+        discard(sheetPlace(for: url, library: library))
         // An original may be imported from its own place.
         guard !file.sameFile(as: place) else { return }
         Folders.ensure(originalsDirectory(in: library))
-        replace(place) { try FileTools.copy(file, to: $0) }
+        discard(place)
+        try? copyBytes(of: file, to: place)
     }
 
     static func remove(of url: URL, library: URL) {
-        for (kept, _) in places(from: url, to: url, library: library) { FileTools.removeIfPresent(kept) }
+        for kept in [original(of: url, library: library), sheet(of: url, library: library)] {
+            if let kept { discard(kept) }
+        }
+    }
+
+    /// For a new file of the library, as files left by a style deleted by hand would count as its
+    /// own. The same is for its line in the log.
+    static func removeLeft(for new: URL, library: URL) {
+        for place in [originalPlace(for: new, library: library), sheetPlace(for: new, library: library)] {
+            discard(place)
+        }
+        TypImportLog.dropLeft(for: new, library: library)
     }
 
     static func move(from old: URL, to new: URL, library: URL) {
-        for (kept, place) in places(from: old, to: new, library: library) {
-            replace(place) { try FileTools.move(kept, to: $0) }
+        carry(from: old, to: new, library: library) {
+            unlock($0)
+            try FileTools.move($0, to: $1)
         }
     }
 
     static func copy(from old: URL, to new: URL, library: URL) {
-        for (kept, place) in places(from: old, to: new, library: library) {
-            replace(place) { try FileTools.copy(kept, to: $0) }
+        carry(from: old, to: new, library: library, by: copyBytes)
+    }
+
+    /// Without the attributes: a locked copy could be neither changed nor deleted.
+    static func copyBytes(of file: URL, to place: URL) throws { try FileTools.write(Data(contentsOf: file), to: place) }
+
+    private static func discard(_ file: URL) {
+        unlock(file)
+        FileTools.removeIfPresent(file)
+    }
+
+    /// Older versions of kmap copied the lock of a file too.
+    private static func unlock(_ file: URL) {
+        #if canImport(Darwin)
+        try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: file.path)
+        #endif
+    }
+
+    private static func carry(from old: URL, to new: URL, library: URL, by carry: (URL, URL) throws -> Void) {
+        removeLeft(for: new, library: library)
+        if let kept = original(of: old, library: library) {
+            try? carry(kept, originalPlace(for: new, library: library))
         }
+        if let kept = sheet(of: old, library: library) { try? carry(kept, sheetPlace(for: new, library: library)) }
     }
 
     private static func originalPlace(for url: URL, library: URL) -> URL {
@@ -58,17 +93,4 @@ enum TypKeptFiles {
     private static func stem(of url: URL) -> String { url.deletingPathExtension().lastPathComponent }
 
     private static func existing(_ url: URL) -> URL? { FileTools.exists(url) ? url : nil }
-
-    /// Every file kept for `old`, with its place for `new`.
-    private static func places(from old: URL, to new: URL, library: URL) -> [(kept: URL, place: URL)] {
-        let original = original(of: old, library: library).map { ($0, originalPlace(for: new, library: library)) }
-        let sheet = sheet(of: old, library: library).map { ($0, sheetPlace(for: new, library: library)) }
-        return [original, sheet].compactMap { $0 }
-    }
-
-    /// A file left by a style deleted by hand would be taken for that of the new style.
-    private static func replace(_ place: URL, by write: (URL) throws -> Void) {
-        FileTools.removeIfPresent(place)
-        try? write(place)
-    }
 }

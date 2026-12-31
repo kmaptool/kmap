@@ -13,7 +13,6 @@ class InstallTestCase: XCTestCase {
     var toolchain: Toolchain { Toolchain(settings: settings) }
 
     override func setUpWithError() throws {
-        try XCTSkipIf(ProcessInfo.processInfo.environment["KMAP_ROOT"] != nil, "would move real tools aside")
         try XCTSkipUnless(Archive.isAvailable && ProgramSearch.which("zip") != nil, "no zip on this machine")
         folder = try scratchFolder()
         // It has priority over a Java that is found.

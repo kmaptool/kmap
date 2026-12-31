@@ -122,7 +122,7 @@ final class StyleMakerTests: XCTestCase {
         XCTAssertTrue(cyrillic(try XCTUnwrap(try ruleFiles()["points"])))
     }
 
-    /// `--check-styles` prints what is wrong and exits with 0.
+    /// `--check-styles` prints the errors and exits with 0.
     func testMkgmapReadsEveryVariantOfTheStyle() async throws {
         let it = try prepared()
         let java = try XCTUnwrap(Toolchain(settings: SettingsStore()).findJava(), "no Java")
@@ -338,6 +338,14 @@ final class StyleMakerTests: XCTestCase {
         try await it.maker.prepare(it.plain, log: it.log, runner: it.runner)
         XCTAssertTrue(try XCTUnwrap(try ruleFiles()["points"]).contains("\namenity=taxi [0x2f02 resolution 24]"))
         XCTAssertTrue(it.log.snapshot().contains { $0.text.hasPrefix("1 of your type reassignment(s)") })
+
+        // Saved by an editor in another encoding.
+        try FileTools.write(Data([0xEF, 0xF0, 0xE0]), to: RuleReassignments.file)
+        try await it.maker.prepare(it.plain, log: it.log, runner: it.runner)
+        XCTAssertTrue(
+            it.log.snapshot().contains { $0.text.hasPrefix("your type reassignments are not applied") },
+            "or a map without them has no reason"
+        )
     }
 
     func testAShippedStyleHasItsTypWrittenAgain() async throws {

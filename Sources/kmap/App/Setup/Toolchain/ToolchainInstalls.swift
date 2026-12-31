@@ -1,164 +1,195 @@
 import Foundation
 
+/// Installs and updates tools, and removes the patch.
 @MainActor
 final class ToolchainInstalls {
     private static let logLines = 500
 
     let queue = InstallQueue()
     let log = Log(limit: ToolchainInstalls.logLines)
-    var message: String?
-    var question: ToolQuestion?
+    private(set) var message: String?
+    private(set) var question: ToolQuestion?
 
     private let installer: InstallAction?
+    private var isMessageCurrent: () -> Bool = { true }
 
     init(installer: InstallAction?) { self.installer = installer }
 
+    func tick(_ ctx: AppContext) {
+        if !isMessageCurrent() { say(nil) }
+    }
+
+    /// - Parameter isCurrent: a message about a passing state goes with the state.
+    func say(_ text: String?, while isCurrent: @escaping () -> Bool = { true }) {
+        message = text
+        isMessageCurrent = isCurrent
+    }
+
     func update(_ tool: ToolStatus, _ ctx: AppContext) {
-        guard !refusesBusy(tool, ctx) else { return }
+        guard !isBusy(tool.id, ctx) else { return }
         switch ToolUpdateAction(for: tool, ctx) {
         case .nothing(let reason):
-            message = reason
-            // Fetched meanwhile by another kmap: the row offers it no more.
+            say(reason, while: { ToolUpdateAction(for: tool, ctx) == .nothing(reason) })
+            // Another kmap may have fetched it already.
             if ctx.packs.news[tool.id] != nil { ctx.packs.forget(tool.id) }
         case .install: install(tool, ctx)
-        case .fetch: start(tool, ctx, force: true)
+        case .fetch: start(tool, ctx, isUpdate: true)
         }
     }
 
-    /// A root install is confirmed every time.
+    /// With a question if it runs as root.
     func install(_ tool: ToolStatus, _ ctx: AppContext) {
-        guard !refusesBusy(tool, ctx) else { return }
+        guard !isBusy(tool.id, ctx) else { return }
         if let command = PackageInstall.rootCommand(for: tool.id) {
             question = .installAsRoot(tool.id)
-            message = t("this installs a system package as root:  %@   (y/n)", command)
-            return
+            say(t("this installs a system package as root:  %@   (y/n)", command))
+        } else {
+            start(tool, ctx)
         }
-        start(tool, ctx)
     }
 
-    func installAllMissing(_ tools: [ToolStatus], _ ctx: AppContext) {
-        let wanted = tools.filter {
-            !$0.isFinished && $0.installable && !$0.isOptional && !queue.isInstalling($0.id)
-        }
-        guard !wanted.isEmpty else {
-            message = t("nothing left to install")
-            return
-        }
-        let asRoot = wanted.filter { PackageInstall.rootCommand(for: $0.id) != nil }
-        for tool in wanted where !asRoot.contains(where: { $0.id == tool.id }) { start(tool, ctx) }
-        if !asRoot.isEmpty {
-            message = t("needs root, press Enter on its row: %@", asRoot.map(\.name).joined(separator: ", "))
+    /// Except those that need root or another tool first.
+    func installAllMissing(_ ctx: AppContext) {
+        // During the check the list is not shown.
+        guard ctx.tools.isKnown else { return }
+        let missing = missing(ctx)
+        guard !missing.isEmpty else { return sayNothingIsLeft(ctx) }
+        let asRoot = missing.filter { $0.installable && PackageInstall.rootCommand(for: $0.id) != nil }
+        let blocked = missing.filter { !$0.installable }
+        let left = Set((asRoot + blocked).map(\.id))
+        for tool in missing where !left.contains(tool.id) { start(tool, ctx) }
+        guard !left.isEmpty else { return }
+
+        let names = asRoot.map(\.name).joined(separator: ", ")
+        let words = blocked.map { "\($0.name): \(Self.obstacle(to: $0))" }
+        let all = (names.isEmpty ? [] : [t("needs root, press Enter on its row: %@", names)]) + words
+        say(all.joined(separator: "; ")) { [weak self] in
+            guard let now = self?.missing(ctx) else { return false }
+            return left.isSubset(of: now.map(\.id)) && blocked.allSatisfy { Self.isBlocked($0.id, ctx) }
         }
     }
 
     /// Only the patch can be removed.
-    func remove(_ tool: ToolStatus, _ ctx: AppContext, confirmed: Bool = false) {
-        guard !refusesBusy(tool, ctx) else { return }
-        // The patch is compiled with Java, for example.
-        if let user = queue.blockers(of: tool.id).first {
-            message =
-                queue.isWaiting(user)
-                ? t("%@ is waiting to install", name(of: user, ctx)) : t("%@ is still installing", name(of: user, ctx))
-            return
-        }
-        guard tool.id == .patch, tool.removable else {
-            message = t("%@ cannot be removed", tool.name)
-            return
-        }
-        guard !refusesRenewed(tool, ctx) else { return }
-        guard confirmed else {
-            question = .remove(tool.id)
-            message = t("remove %@?  (y/n)", tool.name)
-            return
-        }
-        do {
-            try PatchRemoval(toolchain: ctx.toolchain, log: log, isUnused: tool.isUnused).run()
-            message = t("%@ removed", tool.name)
-            ctx.refreshTools(force: true)
-        } catch {
-            message = ErrorWords.of(error)
-        }
+    func askToRemove(_ tool: ToolStatus, _ ctx: AppContext) {
+        guard canRemove(tool, ctx) else { return }
+        question = .remove(tool.id)
+        say(t("remove %@?  (y/n)", tool.name))
     }
 
-    func start(_ tool: ToolStatus, _ ctx: AppContext, force: Bool = false) {
-        guard force || !tool.isFinished else {
-            message = t("%@ is already installed", tool.name)
-            return
-        }
-        guard tool.installable else {
-            message = tool.note ?? t("%@ has to be installed by hand", tool.name)
-            return
-        }
-        guard !refusesRenewed(tool, ctx) else { return }
-        message = nil
-        if queue.admit(tool.id) {
-            launch(tool, ctx)
-        } else {
-            message = waitingNote(for: tool.id, ctx)
+    func answer(_ isYes: Bool, _ ctx: AppContext) {
+        let asked = question
+        question = nil
+        say(nil)
+        guard isYes, let asked, let tool = ctx.tools.list.first(where: { $0.id == asked.tool }) else { return }
+        switch asked {
+        case .installAsRoot: start(tool, ctx)
+        case .remove: if canRemove(tool, ctx) { remove(tool, ctx) }
         }
     }
 
     func stopAll() {
         queue.stopAll()
         log.warn(t("stopped"))
-        message = nil
+        say(nil)
     }
 
-    func waitingNote(for id: ToolID, _ ctx: AppContext) -> String {
-        t("waiting for %@", queue.blockers(of: id).map { name(of: $0, ctx) }.joined(separator: ", "))
+    private func sayNothingIsLeft(_ ctx: AppContext) {
+        say(t("nothing left to install"), while: { [weak self] in self?.missing(ctx).isEmpty == true })
     }
 
-    private func name(of id: ToolID, _ ctx: AppContext) -> String {
-        ctx.tools.first { $0.id == id }?.name ?? id.rawValue
+    private func missing(_ ctx: AppContext) -> [ToolStatus] {
+        let busy = ToolchainBusy(queue: queue, ctx: ctx)
+        return ctx.tools.list.filter { !$0.isFinished && !$0.isOptional && busy.reason(for: $0.id) == nil }
     }
 
-    private func refusesBusy(_ tool: ToolStatus, _ ctx: AppContext) -> Bool {
-        guard queue.isInstalling(tool.id) else { return false }
-        message =
-            queue.isWaiting(tool.id)
-            ? waitingNote(for: tool.id, ctx) : t("%@ is still installing", name(of: tool.id, ctx))
+    private static func isBlocked(_ id: ToolID, _ ctx: AppContext) -> Bool {
+        ctx.tools.list.contains { $0.id == id && !$0.installable }
+    }
+
+    private static func obstacle(to tool: ToolStatus) -> String {
+        tool.note ?? t("%@ has to be installed by hand", tool.name)
+    }
+
+    private func isBusy(_ id: ToolID, _ ctx: AppContext) -> Bool {
+        let busy = ToolchainBusy(queue: queue, ctx: ctx)
+        return refuses { busy.reason(for: id) }
+    }
+
+    private func refuses(_ reason: @escaping () -> String?) -> Bool {
+        guard let text = reason() else { return false }
+        say(text, while: { reason() == text })
         return true
     }
 
-    /// A renewal of the patch is under way.
-    private func refusesRenewed(_ tool: ToolStatus, _ ctx: AppContext) -> Bool {
-        guard ctx.renewingPatch || ctx.checkingPatch, tool.id == .patch || tool.id.overlaps(.patch) else {
+    // MARK: Removal
+
+    private func canRemove(_ tool: ToolStatus, _ ctx: AppContext) -> Bool {
+        let busy = ToolchainBusy(queue: queue, ctx: ctx)
+        guard !refuses({ busy.reason(for: tool.id) ?? busy.user(of: tool.id) }) else { return false }
+        guard tool.id == .patch, tool.removable else {
+            say(t("%@ cannot be removed", tool.name))
             return false
         }
-        message =
-            ctx.renewingPatch
-            ? t("the patch is being rebuilt — wait a moment") : t("the patch is being checked — wait a moment")
-        return true
+        return !refuses { busy.renewal(blocking: tool.id) }
+    }
+
+    private func remove(_ tool: ToolStatus, _ ctx: AppContext) {
+        do {
+            try PatchRemoval(toolchain: ctx.toolchain, log: log, isUnused: tool.isUnused).run()
+            say(t("%@ removed", tool.name))
+            ctx.tools.refresh(after: [tool.id])
+        } catch {
+            say(ErrorWords.of(error))
+        }
+    }
+
+    // MARK: Installs
+
+    private func start(_ tool: ToolStatus, _ ctx: AppContext, isUpdate: Bool = false) {
+        guard isUpdate || !tool.isFinished else { return say(t("%@ is already installed", tool.name)) }
+        guard tool.installable else {
+            return say(Self.obstacle(to: tool), while: { Self.isBlocked(tool.id, ctx) })
+        }
+        let busy = ToolchainBusy(queue: queue, ctx: ctx)
+        guard !refuses({ busy.renewal(blocking: tool.id) }) else { return }
+        if queue.admit(tool.id) {
+            say(nil)
+            launch(tool, ctx)
+        } else {
+            _ = isBusy(tool.id, ctx)
+        }
     }
 
     private func launch(_ tool: ToolStatus, _ ctx: AppContext) {
         let job = queue.begin(tool.id)
         let (log, toolchain) = (log, ctx.toolchain)
-        let install =
+        let install: InstallAction =
             installer ?? { id, log, runner, progress in
                 try await ToolInstall(toolchain: toolchain, log: log, runner: runner, progress: progress).run(id)
             }
         log.step(t("installing %@", tool.name))
         job.progress.begin(tool.name)
         job.task = Task { [weak self] in
+            var isInstalled = false
             do {
                 try await install(tool.id, log, job.runner, job.progress)
+                isInstalled = true
                 log.ok(t("%@ installed", tool.name))
                 ctx.packs.forget(tool.id)
             } catch {
-                // `stopAll` has logged it.
+                // A stop is logged already.
                 if !Task.isCancelled { log.error(ErrorWords.of(error)) }
             }
-            self?.finished(tool.id, ctx)
+            self?.finish(tool.id, isInstalled: isInstalled, ctx)
         }
     }
 
-    private func finished(_ id: ToolID, _ ctx: AppContext) {
+    private func finish(_ id: ToolID, isInstalled: Bool, _ ctx: AppContext) {
         queue.finish(id)
-        ctx.refreshTools(force: true)
+        ctx.tools.refresh(after: isInstalled ? [id] : [])
         ctx.packs.refresh(force: true)
         while let next = queue.takeReady() {
-            if let tool = ctx.tools.first(where: { $0.id == next }) { launch(tool, ctx) }
+            if let tool = ctx.tools.list.first(where: { $0.id == next }) { launch(tool, ctx) }
         }
     }
 }

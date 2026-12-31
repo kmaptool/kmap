@@ -1,14 +1,7 @@
 import Foundation
 
+/// Offers to install the tools that a build needs.
 final class SetupScreen: Screen {
-    static var explanation: String {
-        t(
-            "A map is compiled by mkgmap, which is a Java program, so both have to be on"
-                + " this machine. kmap fetches them into %@ and changes nothing else.",
-            PathText.display(Paths.root)
-        )
-    }
-
     let missing: [ToolStatus]
     let installs: SetupInstalls
 
@@ -34,6 +27,14 @@ final class SetupScreen: Screen {
         )
     }
 
+    static var explanation: String {
+        t(
+            "A map is compiled by mkgmap, which is a Java program, so both have to be on"
+                + " this machine. kmap fetches them into %@ and changes nothing else.",
+            PathText.display(Paths.root)
+        )
+    }
+
     var page: Page { Page(t("setup"), subject: subject, keys: keys) }
 
     private var subject: String {
@@ -54,6 +55,11 @@ final class SetupScreen: Screen {
         }
     }
 
+    func render(into s: Surface, rect: Rect, ctx: AppContext) {
+        SetupView(screen: self, ctx: ctx).draw(into: s, rect: rect)
+        asking?.render(into: s, rect: rect, theme: ctx.theme)
+    }
+
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
         switch installs.stage {
         case .asking:
@@ -67,21 +73,18 @@ final class SetupScreen: Screen {
         case .failed:
             switch key {
             case .enter: installs.start(ctx)
-            case .esc, .ctrl("c"): return .pop
+            case .esc: return .pop
+            case .ctrl("c"): return .quit
             default: break
             }
         case .ready:
             switch key {
             case .enter: return whenReady(ctx)
             case .esc: return .pop
+            case .ctrl("c"): return .quit
             default: break
             }
         }
         return .none
-    }
-
-    func render(into s: Surface, rect: Rect, ctx: AppContext) {
-        SetupView(missing: missing, installs: installs).render(into: s, rect: rect, ctx: ctx)
-        asking?.render(into: s, rect: rect, theme: ctx.theme)
     }
 }

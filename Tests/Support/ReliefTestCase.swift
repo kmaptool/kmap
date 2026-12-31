@@ -4,13 +4,7 @@ import XCTest
 
 /// A map of 4 degree cells, N44E034 to N45E035, with an elevation cache of its own.
 class ReliefTestCase: XCTestCase {
-    /// A root given by hand may have the user's caches.
-    private static let ownsTheRoot = ProcessInfo.processInfo.environment["KMAP_ROOT"] == nil
-
-    override func setUpWithError() throws { try XCTSkipUnless(Self.ownsTheRoot, "KMAP_ROOT names a real cache") }
-
     override func tearDown() async throws {
-        guard Self.ownsTheRoot else { return }
         try? FileManager.default.removeItem(at: Paths.hgtCache)
         try? FileManager.default.removeItem(at: Paths.polyCache)
     }

@@ -2,7 +2,8 @@ import Foundation
 
 /// The choices of the build form, without the regions, the family id and the output folder.
 struct BuildChoices: Codable, Equatable {
-    /// The coarsest level rounds the land to 128 map units. The ceiling is the grid of the splitter.
+    /// The coarsest level rounds the land to 128 map units. The maximum is the grid of the
+    /// splitter.
     static let overlapStep = 128
     static let overlapCeiling = 2048
 
@@ -45,12 +46,12 @@ struct BuildChoices: Codable, Equatable {
 
     init() {}
 
-    /// A missing or unreadable key takes its default: an error here would lose every profile.
+    /// A missing or unreadable key takes its default, as an error here would lose every profile.
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = BuildChoices()
         func read<T: Decodable>(_ key: CodingKeys, _ value: T) -> T {
-            // Outer optional: the value does not decode as `T`. Inner: the key is absent.
+            // Outer nil: the value does not decode as `T`. Inner nil: the key is absent.
             ((try? box.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? value
         }
         styleID = read(.styleID, fallback.styleID)
@@ -87,7 +88,7 @@ struct BuildChoices: Codable, Equatable {
         )
     }
 
-    var levels: LevelsProfile { LevelsProfile.all.first { $0.id == levelsID } ?? .smooth }
+    var levels: LevelsProfile { LevelsProfile.with(id: levelsID) ?? .smooth }
 
     static func canonical(_ features: [String]) -> [String] {
         Array(Set(features)).sorted()

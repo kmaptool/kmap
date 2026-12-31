@@ -1,22 +1,22 @@
 import Foundation
 
 final class ProfilesScreen: Screen {
-    var profiles: [BuildProfile] = []
-    var styles: [MapStyle]?
+    private(set) var profiles: [BuildProfile] = []
+    /// Nil before the first frame.
+    private(set) var styles: [MapStyle]?
     var list = ListState()
-    var notice = Notice()
-    var search = SearchPrompt()
-    var naming: ProfileNaming?
-    var name = TextPrompt()
-    var confirming: BuildProfile?
+    private(set) var search = SearchBox()
+    private(set) var naming: ProfileNaming?
+    private(set) var name = TextPrompt()
+    /// The profile to delete, while the question is open.
+    private(set) var deleting: DeletionQuestion<BuildProfile>?
+    private(set) var notice = Notice()
 
     var page: Page { Page(t("profiles"), subject: search.subject, keys: keys) }
 
     private var keys: [Hint] {
         if search.open { return search.hints }
-        if confirming != nil {
-            return [Hint(key: "y", label: t("delete")), Hint(key: "n", label: t("keep it"))]
-        }
+        if let deleting { return deleting.hints }
         if naming != nil {
             return [Hint(key: Glyph.enter, label: t("accept")), Hint(key: "esc", label: t("cancel"))]
         }
@@ -33,10 +33,9 @@ final class ProfilesScreen: Screen {
         ]
     }
 
-    var filtered: [BuildProfile] {
-        guard !search.query.isEmpty else { return profiles }
-        let q = search.query.lowercased()
-        return profiles.filter { $0.name.lowercased().contains(q) }
+    var matching: [BuildProfile] {
+        let query = search.query.lowercased()
+        return query.isEmpty ? profiles : profiles.filter { $0.name.lowercased().contains(query) }
     }
 
     func tick(_ ctx: AppContext) {
@@ -44,147 +43,139 @@ final class ProfilesScreen: Screen {
         if styles == nil { styles = ctx.styles.availableStyles() }
     }
 
-    func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
-        if search.open { return search.take(key, list: &list) }
-        if naming != nil { return handleNaming(key, ctx: ctx) }
-        if let profile = confirming { return handleConfirm(key, profile: profile, ctx: ctx) }
+    func render(into s: Surface, rect: Rect, ctx: AppContext) {
+        let current = ProfileStore(ctx.settings).current.id
+        ProfilesView(screen: self, currentID: current, theme: ctx.theme).draw(into: s, rect: rect)
+    }
 
-        let visible = filtered
-        if list.navigate(key, count: visible.count) { return .none }
-        switch key {
-        case .enter:
-            guard let profile = visible[safe: list.selected] else { return .none }
-            return .push(edit(profile, ctx))
-        case .char(let typed):
-            command(Keys.latin(typed), visible: visible, ctx: ctx)
-        case .esc:
-            if search.drop(list: &list) { return .none }
-            return .pop
+    func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
+        if let (answer, profile) = deleting.take(key) {
+            if answer == .yes { delete(profile, ctx) }
+            return answer == .quit ? .quit : .none
+        }
+        if search.open { return search.take(key, list: &list) }
+        if let naming { return type(key, for: naming, ctx) }
+
+        let matching = matching
+        if list.navigate(key, count: matching.count) { return .none }
+        let selected = matching[safe: list.selected]
+        switch key.command {
+        case .enter: return selected.map { .push(editor(of: $0, ctx)) } ?? .none
+        case .char("/"):
+            search.open = true
+            notice.clear()
+        case .char("n"): ask(for: .fresh, "")
+        case .char("c"):
+            if let selected { ask(for: .copy(selected), ProfileStore(ctx.settings).uniqueName(selected.name)) }
+        case .char("r"):
+            if let selected { ask(for: .rename(selected), selected.name) }
+        case .char("d"):
+            guard let selected else { return .none }
+            if profiles.count > 1 { deleting = DeletionQuestion(subject: selected) } else { sayLastStays() }
+        case .char("m"):
+            if let selected { makeCurrent(selected, ctx) }
+        case .esc: return search.drop(list: &list) ? .none : .pop
         case .ctrl("c"): return .quit
         default: break
         }
         return .none
     }
 
-    private func command(_ letter: Character?, visible: [BuildProfile], ctx: AppContext) {
-        switch letter {
-        case "/":
-            search.open = true
-            notice.clear()
-        case "n":
-            naming = .fresh
-            name.text = ""
-            notice.clear()
-        case "c":
-            guard let profile = visible[safe: list.selected] else { return }
-            naming = .copy(profile)
-            name.text = ProfileStore(ctx.settings).uniqueName(profile.name)
-            notice.clear()
-        case "r":
-            guard let profile = visible[safe: list.selected] else { return }
-            naming = .rename(profile.id)
-            name.text = profile.name
-            notice.clear()
-        case "d":
-            guard let profile = visible[safe: list.selected] else { return }
-            guard profiles.count > 1 else {
-                notice.say(t("the last profile stays — the build screen opens on one"), error: true)
-                return
-            }
-            confirming = profile
-        case "m":
-            guard let profile = visible[safe: list.selected] else { return }
-            switch ProfileStore(ctx.settings).use(profile.id) {
-            case .success: notice.say(t("the build screen opens on %@", profile.name))
-            case .failure(let error): notice.sayUnsaved(error)
-            }
-        default: break
+    private func makeCurrent(_ profile: BuildProfile, _ ctx: AppContext) {
+        let store = ProfileStore(ctx.settings)
+        switch store.use(profile.id) {
+        case .success(true): notice.say(t("the build screen opens on %@", profile.name))
+        case .success(false):
+            reload(store)
+            sayGone(profile)
+        case .failure(let error): notice.sayUnsaved(error)
         }
     }
 
-    private func edit(_ profile: BuildProfile, _ ctx: AppContext) -> ProfileEditScreen {
+    // MARK: The name
+
+    private func ask(for naming: ProfileNaming, _ suggestion: String) {
+        self.naming = naming
+        name.text = suggestion
+        notice.clear()
+    }
+
+    private func type(_ key: KeyEvent, for naming: ProfileNaming, _ ctx: AppContext) -> Route {
+        switch name.handle(key) {
+        case .typing: return .none
+        case .quit: return .quit
+        case .cancelled:
+            self.naming = nil
+            return .none
+        case .accepted(let wanted):
+            self.naming = nil
+            return accept(wanted, for: naming, ctx)
+        }
+    }
+
+    private func accept(_ wanted: String, for naming: ProfileNaming, _ ctx: AppContext) -> Route {
+        let store = ProfileStore(ctx.settings)
+        switch naming {
+        case .fresh:
+            var choices = BuildChoices()
+            choices.styleID = ctx.settings.settings.defaultStyleID
+            let made = store.add(named: wanted, choices: choices)
+            reload(store, selecting: made.id)
+            return notice.sayUnsaved(ctx.settings) ? .none : .push(editor(of: made, ctx))
+        case .copy(let source):
+            let made = store.add(named: wanted.isEmpty ? source.name : wanted, choices: source.choices)
+            reload(store, selecting: made.id)
+            if !notice.sayUnsaved(ctx.settings) { notice.say(t("copied to %@", made.name)) }
+        case .rename(let profile):
+            guard !wanted.isEmpty else { return .none }
+            store.rename(profile.id, to: wanted)
+            reload(store, selecting: profile.id)
+            if notice.sayUnsaved(ctx.settings) { return .none }
+            if let renamed = store.profile(profile.id) {
+                notice.say(t("renamed to %@", renamed.name))
+            } else {
+                sayGone(profile)
+            }
+        }
+        return .none
+    }
+
+    private func editor(of profile: BuildProfile, _ ctx: AppContext) -> Screen {
         ProfileEditScreen(profile: profile, settings: ctx.settings, hasSeamPatch: ctx.toolchain.mkgmapIsPatched)
     }
 
-    private func handleNaming(_ key: KeyEvent, ctx: AppContext) -> Route {
-        switch name.handle(key) {
-        case .typing: break
-        case .quit: return .quit
-        case .cancelled: naming = nil
-        case .accepted(let wanted):
-            let what = naming
-            naming = nil
-            switch what {
-            case .fresh:
-                // From the defaults and the default style, not from the highlighted profile.
-                var choices = BuildChoices()
-                choices.styleID = ctx.settings.settings.defaultStyleID
-                let made = ProfileStore(ctx.settings).add(named: wanted, choices: choices)
-                profiles = ProfileStore(ctx.settings).all
-                select(made.id)
-                guard !notice.sayUnsaved(ctx.settings) else { return .none }
-                return .push(edit(made, ctx))
-            case .copy(let source):
-                let made = ProfileStore(ctx.settings).add(
-                    named: wanted.isEmpty ? source.name : wanted,
-                    choices: source.choices
-                )
-                profiles = ProfileStore(ctx.settings).all
-                select(made.id)
-                if !notice.sayUnsaved(ctx.settings) { notice.say(t("copied to %@", made.name)) }
-            case .rename(let id):
-                guard !wanted.isEmpty else { return .none }
-                ProfileStore(ctx.settings).rename(id, to: wanted)
-                profiles = ProfileStore(ctx.settings).all
-                select(id)
-                if !notice.sayUnsaved(ctx.settings), let now = ProfileStore(ctx.settings).profile(id) {
-                    notice.say(t("renamed to %@", now.name))
-                }
-            case .none: break
-            }
+    // MARK: Deletion
+
+    private func delete(_ profile: BuildProfile, _ ctx: AppContext) {
+        let store = ProfileStore(ctx.settings)
+        let wasCurrent = store.current.id == profile.id
+        let isDeleted = store.delete(profile.id)
+        reload(store)
+        guard isDeleted else {
+            if profiles.contains(where: { $0.id == profile.id }) { sayLastStays() } else { sayGone(profile) }
+            return
         }
-        return .none
+        if notice.sayUnsaved(ctx.settings) { return }
+        let current = store.current.name
+        notice.say(
+            wasCurrent
+                ? t("deleted %@ — the build screen now opens on %@", profile.name, current)
+                : t("deleted %@", profile.name)
+        )
     }
 
-    private func handleConfirm(_ key: KeyEvent, profile: BuildProfile, ctx: AppContext) -> Route {
-        switch YesNo.answer(key) {
-        case .yes:
-            confirming = nil
-            let wasCurrent = ProfileStore(ctx.settings).current.id == profile.id
-            guard ProfileStore(ctx.settings).delete(profile.id) else {
-                profiles = ProfileStore(ctx.settings).all
-                list.jump(to: min(list.selected, filtered.count - 1), count: filtered.count)
-                notice.say(
-                    profiles.contains(where: { $0.id == profile.id })
-                        ? t("the last profile stays — the build screen opens on one")
-                        : t("%@ is already gone — another kmap deleted it", profile.name),
-                    error: true
-                )
-                return .none
-            }
-            profiles = ProfileStore(ctx.settings).all
-            list.jump(to: min(list.selected, filtered.count - 1), count: filtered.count)
-            if notice.sayUnsaved(ctx.settings) { return .none }
-            guard wasCurrent else {
-                notice.say(t("deleted %@", profile.name))
-                return .none
-            }
-            notice.say(
-                t(
-                    "deleted %@ — the build screen now opens on %@",
-                    profile.name,
-                    ProfileStore(ctx.settings).current.name
-                )
-            )
-        case .no: confirming = nil
-        case .quit: return .quit
-        case nil: break
-        }
-        return .none
+    private func sayLastStays() {
+        notice.say(t("the last profile stays — the build screen opens on one"), error: true)
     }
 
-    private func select(_ id: String) {
-        guard let at = filtered.firstIndex(where: { $0.id == id }) else { return }
-        list.selected = at
+    private func sayGone(_ profile: BuildProfile) {
+        notice.say(t("%@ is already gone — another kmap deleted it", profile.name), error: true)
+    }
+
+    private func reload(_ store: ProfileStore, selecting id: String? = nil) {
+        profiles = store.all
+        let matching = matching
+        let at = matching.firstIndex { $0.id == id } ?? min(list.selected, matching.count - 1)
+        list.jump(to: at, count: matching.count)
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 /// 1 style for the editor. Read-only.
 struct StyleDocument {
-    /// The vocabulary every style's list is completed with.
+    /// The codes added to the list of every style.
     private static let referenceRules = RuleSetIndex.read(styleDirectory: StyleFolders.base) ?? RuleSetIndex()
 
     let style: MapStyle
@@ -17,26 +17,31 @@ struct StyleDocument {
 
     var isReadable: Bool { source != nil }
 
-    /// A build writes a built-in again, so editing needs a copy in the library.
+    /// False for a built-in one, which a build writes again: it needs a copy in the library.
     var isEditable: Bool {
         guard source != nil, let url = sourceURL else { return false }
         return TypLibrary.mayWrite(to: url)
     }
 
-    /// A polygon missing from `[_drawOrder]` is not drawn at all.
     var polygonsNeverDrawn: [Int] { source?.polygonsMissingFromDrawOrder ?? [] }
 
-    /// Never throws: a style with a compiled TYP or none gives a thinner document.
+    /// A style with a compiled TYP or none gives a document with less in it.
     static func load(_ style: MapStyle) -> StyleDocument {
         let isText = style.typURL?.pathExtension.lowercased() == "txt"
         let source = isText ? style.typURL.flatMap { TypSource.read($0) } : nil
         return StyleDocument(
             style: style,
-            availability: source != nil ? .source : style.typURL == nil || isText ? .none : .binary,
+            availability: source != nil ? .source : availability(of: style, isText: isText),
             source: source,
             rules: style.styleDirectory.flatMap { RuleSetIndex.read(styleDirectory: $0) },
             sourceURL: style.typURL
         )
+    }
+
+    /// - Throws: `TypLibraryError.readOnly`.
+    func editableURL() throws -> URL {
+        guard isEditable, let sourceURL else { throw TypLibraryError.readOnly }
+        return sourceURL
     }
 
     /// From the current file. A style whose file does not open any more stays as it was.
@@ -50,7 +55,7 @@ struct StyleDocument {
         let emitted = rules?.codes(kind) ?? []
         let styled = source?.codes(kind) ?? []
         var codes = emitted.union(styled)
-        // A meaning this style's rules dropped is still shown.
+        // A meaning dropped by the rules of the style is still shown.
         codes.formUnion(Self.referenceRules.codes(kind))
         switch kind {
         case .line:
@@ -58,7 +63,7 @@ struct StyleDocument {
         case .polygon:
             codes.formUnion(0x01...0x7f)
         case .point:
-            // 1 free row per type byte with no subtype in use.
+            // A free row per type byte without a subtype in use.
             let usedTypes = Set(codes.map { $0 > 0xFF ? $0 >> 8 : $0 })
             for type in 0x01...0x7f where !usedTypes.contains(type) {
                 codes.insert(type << 8)
@@ -91,5 +96,10 @@ struct StyleDocument {
 
     func isDeliberatelyUnstyled(_ kind: MapElementKind, _ code: Int) -> Bool {
         source?.deliberatelyUnstyled[kind]?.contains(code) ?? false
+    }
+
+    private static func availability(of style: MapStyle, isText: Bool) -> TypAvailability {
+        guard style.hasTYP else { return .none }
+        return style.missingFile != nil ? .missing : isText ? .unreadable : .binary
     }
 }

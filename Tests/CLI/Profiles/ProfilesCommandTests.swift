@@ -70,10 +70,13 @@ final class ProfilesCommandTests: XCTestCase {
 
     func testAProfileDeletedMeanwhileIsNotBroughtBack() {
         XCTAssertEqual(run(["new", "Watch"]).code, 0)
-        let late = ProfilesCommand(arguments: ["set", "Watch", "--interval=40"])
+        let late = [["set", "Watch", "--interval=40"], ["rename", "Watch", "Wrist"], ["use", "Watch"]]
+            .map(ProfilesCommand.init)
         XCTAssertEqual(run(["delete", "Watch"]).code, 0)
-        let written = CLICapture.of { XCTAssertEqual(late.run(), CLIExit.refused) }
-        XCTAssertEqual(written.error, "profile not found: \"Watch\" — see `kmap profiles`\n")
+        for command in late {
+            let written = CLICapture.of { XCTAssertEqual(command.run(), CLIExit.refused) }
+            XCTAssertEqual(written.error, "profile not found: \"Watch\" — see `kmap profiles`\n")
+        }
         XCTAssertEqual(ProfileStore(SettingsStore()).all.map(\.name), ["Handheld"])
     }
 

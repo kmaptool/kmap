@@ -20,7 +20,8 @@ struct SummaryColumn {
     }
 
     mutating func line(_ text: String, tone: Color? = nil) {
-        y = s.paragraph(
+        y = Paragraph.draw(
+            s,
             text,
             x: rect.x,
             y: y,

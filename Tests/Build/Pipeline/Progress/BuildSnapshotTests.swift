@@ -22,7 +22,7 @@ final class BuildSnapshotTests: XCTestCase {
     }
 
     func testAStageThatHasNotSaidAnythingYetShowsNoPercentage() {
-        // 0 would read as stuck.
+        // 0 would look stuck.
         XCTAssertNil(stage(.download, .running).fraction)
         var one = stage(.download, .running)
         one.advance(to: 0)
@@ -116,6 +116,18 @@ final class BuildSnapshotTests: XCTestCase {
             share(.preflight, .dataUpdate, .download, .elevation, .elevationBuild, .split),
             accuracy: 1e-9
         )
+    }
+
+    func testOnlyAWholeBuildIsASuccess() {
+        var snapshot = snapshot([])
+        XCTAssertFalse(snapshot.isSuccess)
+        snapshot.finished = true
+        XCTAssertTrue(snapshot.isSuccess)
+        snapshot.cancelled = true
+        XCTAssertFalse(snapshot.isSuccess)
+        snapshot.cancelled = false
+        snapshot.failure = "no space"
+        XCTAssertFalse(snapshot.isSuccess)
     }
 
     private func stage(

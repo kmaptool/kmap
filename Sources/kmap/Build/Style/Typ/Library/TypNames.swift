@@ -2,6 +2,12 @@ import Foundation
 
 /// Free file names in the library.
 enum TypNames {
+    /// The start of a file name. Not empty, as a file named only by its extension is hidden.
+    static func stem(of name: String) -> String {
+        let slug = Slug.of(name)
+        return slug.isEmpty ? "style" : slug
+    }
+
     /// With a date where the plain name is taken, as a 2nd import is usually a newer version, and
     /// with a number for a 2nd in 1 day.
     static func dated(

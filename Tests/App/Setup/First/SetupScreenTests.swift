@@ -2,8 +2,7 @@ import XCTest
 
 @testable import kmap
 
-/// Every test is `async`: on Linux XCTest calls a synchronous one off the main actor, and the
-/// tests do not compile.
+/// Every test is `async`, as the test list on Linux cannot name a synchronous main-actor method.
 @MainActor
 final class SetupScreenTests: XCTestCase {
     private func tool(_ id: ToolID, ready: Bool) -> ToolStatus {
@@ -41,13 +40,13 @@ final class SetupScreenTests: XCTestCase {
         XCTAssertTrue(drawn.contains("Java"), "and why they are needed")
     }
 
-    /// A download goes on inside the task, whatever becomes of the process.
+    /// A download runs in the task, not in a process.
     func testStopReachesTheInstallItself() async {
         let ctx = AppContext()
         let installs = InstallStandIn()
         let java = [tool(.java, ready: false)]
         let screen = SetupScreen(missing: java, installer: installs.installer, recheck: { _ in java }) { _ in .pop }
-        // The dialog opens on "not now".
+        // The cursor starts on "not now".
         _ = screen.handle(.right, ctx: ctx)
         _ = screen.handle(.enter, ctx: ctx)
         await expectSettled { installs.startedIDs == [.java] }
@@ -85,8 +84,7 @@ final class SetupScreenTests: XCTestCase {
             looks.wait()
             return java
         }
-        let ctx = AppContext()
-        ctx.useForTesting(tools: java)
+        let ctx = ToolsFixture.context(with: java)
         setup.start(ctx)
         setup.stop()
         looks.signal()
@@ -95,15 +93,14 @@ final class SetupScreenTests: XCTestCase {
         XCTAssertEqual(setup.stage, .failed(t("stopped")))
     }
 
-    /// Nothing is missing any more, and the run has been stopped.
+    /// Nothing is missing any more, and the run was stopped.
     func testAStoppedRunSetsNoStage() async throws {
         let looks = DispatchSemaphore(value: 0)
         let setup = SetupInstalls(installer: nil) { _ in
             looks.wait()
             return []
         }
-        let ctx = AppContext()
-        ctx.useForTesting(tools: [])
+        let ctx = ToolsFixture.context(with: [])
         setup.start(ctx)
         setup.stop()
         looks.signal()
@@ -111,7 +108,7 @@ final class SetupScreenTests: XCTestCase {
         XCTAssertEqual(setup.stage, .failed(t("stopped")))
     }
 
-    /// The install under way may end well in spite of the stop.
+    /// The running install may still succeed after the stop.
     func testAStopLetsNoOtherToolBegin() async throws {
         let begun = Locked<[ToolID]>([])
         let missing = [tool(.java, ready: false), tool(.mkgmap, ready: false)]
@@ -120,8 +117,7 @@ final class SetupScreenTests: XCTestCase {
             await Task.detached { try? await Task.sleep(nanoseconds: 200_000_000) }.value
         }
         let setup = SetupInstalls(installer: installer) { _ in missing }
-        let ctx = AppContext()
-        ctx.useForTesting(tools: missing)
+        let ctx = ToolsFixture.context(with: missing)
         setup.start(ctx)
         await expectSettled { begun.withLock { $0 } == [.java] }
         setup.stop()
@@ -130,14 +126,13 @@ final class SetupScreenTests: XCTestCase {
     }
 
     #if !os(Windows)
-    /// Java may take seconds to answer, and the screen is drawn meanwhile.
+    /// A check of Java may take seconds, and the screen is drawn meanwhile.
     func testTheLastCheckDoesNotHoldUpTheScreen() async throws {
         let java = try scratchFolder().appendingPathComponent("java")
         try FileTools.write("#!/bin/sh\nsleep 2; echo 'openjdk version \"21.0.1\"' >&2\n", to: java)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: java.path)
-        let ctx = AppContext()
+        let ctx = ToolsFixture.context(with: [])
         ctx.settings.overrideForRun { $0.javaBinary = java.path }
-        ctx.useForTesting(tools: [])
         let setup = SetupInstalls(installer: nil) { _ in [] }
         setup.start(ctx)
         var (last, longest) = (Date(), TimeInterval(0))
@@ -152,7 +147,7 @@ final class SetupScreenTests: XCTestCase {
     }
     #endif
 
-    /// It holds the lock of its install until it ends.
+    /// The stopped run holds the lock of its install until it ends.
     func testANewRunWaitsForTheStoppedOne() async throws {
         let (running, most, started) = (Locked(0), Locked(0), Locked(0))
         let java = [tool(.java, ready: false)]
@@ -167,8 +162,7 @@ final class SetupScreenTests: XCTestCase {
             running.withLock { $0 -= 1 }
         }
         let setup = SetupInstalls(installer: installer) { _ in java }
-        let ctx = AppContext()
-        ctx.useForTesting(tools: java)
+        let ctx = ToolsFixture.context(with: java)
         setup.start(ctx)
         await expectSettled { started.withLock { $0 } == 1 }
         let stopped = setup.progress
@@ -183,15 +177,55 @@ final class SetupScreenTests: XCTestCase {
     /// The question promises no package manager and no root.
     func testJavaIsDownloaded() async throws {
         try XCTSkipUnless(AdoptiumCatalog.isAvailable(), "no JDK for this machine")
-        // Only the download asks for this lock.
+        // Only the download takes this lock.
         let held = try InstallLock.java.hold()
         defer { withExtendedLifetime(held) {} }
         let java = [tool(.java, ready: false)]
         let setup = SetupInstalls(installer: nil) { _ in java }
-        let ctx = AppContext()
-        ctx.useForTesting(tools: java)
+        let ctx = ToolsFixture.context(with: java)
         setup.start(ctx)
         await expectSettled(within: 20) { setup.stage != .installing }
         XCTAssertEqual(setup.stage, .failed(t("Java is being installed by another kmap process — wait for it to end")))
+    }
+
+    /// The recipe screen offers the missing tools by this list.
+    func testAStoppedRunRefreshesTheList() async {
+        let probes = Locked(0), installs = InstallStandIn(), java = [tool(.java, ready: false)]
+        let ctx = AppContext(packs: PackNewsCheck(packs: [], ask: { _ in nil })) {
+            probes.withLock { $0 += 1 }
+            return []
+        }
+        let setup = SetupInstalls(installer: installs.installer) { _ in java }
+        setup.start(ctx)
+        await expectSettled { installs.startedIDs == [.java] }
+        XCTAssertEqual(probes.withLock { $0 }, 0)
+        setup.stop()
+        await expectSettled(within: 30) { probes.withLock { $0 } == 1 }
+        XCTAssertFalse(setup.log.snapshot().contains { $0.severity == .error })
+    }
+
+    /// Until the list has them, the tools screen would install them again.
+    func testTheInstalledToolsAreKnownBeforeTheProbeEnds() async {
+        let probed = DispatchSemaphore(value: 0), java = [tool(.java, ready: false)]
+        let ctx = AppContext(packs: PackNewsCheck(packs: [], ask: { _ in nil })) {
+            probed.wait()
+            return []
+        }
+        let setup = SetupInstalls(installer: { _, _, _, _ in }) { _ in java }
+        setup.start(ctx)
+        await expectSettled(within: 30) { ctx.tools.changed == [.java] }
+        probed.signal()
+        await expectSettled(within: 30) { ctx.tools.changed.isEmpty }
+    }
+
+    func testControlCQuitsOnceNothingRuns() async {
+        let ctx = ToolsFixture.context(with: [])
+        let screen = SetupScreen(missing: [], installer: { _, _, _, _ in }, recheck: { _ in [] }) { _ in .pop }
+        _ = screen.handle(.right, ctx: ctx)
+        _ = screen.handle(.enter, ctx: ctx)
+        await expectSettled(within: 30) { screen.installs.stage != .installing }
+        if case .quit = screen.handle(.ctrl("c"), ctx: ctx) {} else { XCTFail("\(screen.installs.stage)") }
+        screen.installs.stop()
+        if case .quit = screen.handle(.ctrl("c"), ctx: ctx) {} else { XCTFail("after a stop") }
     }
 }

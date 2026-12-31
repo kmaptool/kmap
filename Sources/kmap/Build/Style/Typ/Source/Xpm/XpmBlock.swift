@@ -21,6 +21,9 @@ struct XpmBlock: Equatable {
 
     var isSolid: Bool { width == 0 || height == 0 }
 
+    /// The pixels are colours, not keys of a palette.
+    var isTrueColour: Bool { palette.isEmpty && !isSolid }
+
     /// False for a damaged header, which may have any numbers.
     var hasValidSize: Bool {
         (0...Self.mostPixels).contains(width) && (0...Self.mostPixels).contains(height)
@@ -69,7 +72,7 @@ struct XpmBlock: Equatable {
         )
     }
 
-    /// With 1 more palette entry, which no pixel uses yet.
+    /// With another palette entry, not used by any pixel.
     func adding(_ entry: (key: String, colour: String?)) -> XpmBlock {
         XpmBlock(
             width: width,

@@ -12,16 +12,10 @@ enum TypLibrary {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
-    static func holds(familyID: Int, productID: Int) -> Bool {
-        contents().contains { url in
-            guard let info = TypInfo.read(url) else { return false }
-            return info.familyID == familyID && info.productID == productID
-        }
-    }
-
     /// False for the products of others, and for the TYP of kmap, which every build rewrites.
     static func mayWrite(to url: URL, library: URL = TypLibrary.directory) -> Bool {
-        url.standardizedFileURL.deletingLastPathComponent().path == library.standardizedFileURL.path
+        // By the folder, as Foundation drops `/private` only from the path of an existing file.
+        url.deletingLastPathComponent().standardizedFileURL.path == library.standardizedFileURL.path
     }
 
     /// Keeps other runs out, which could take the same free name or overwrite the change.
@@ -46,15 +40,10 @@ enum TypLibrary {
     }
 
     /// In the encoding and the line ends of the file.
-    /// - Throws: `TypLibraryError.failed` outside the library.
+    /// - Throws: `TypLibraryError.outside`.
     static func save(_ text: String, to url: URL, library: URL = TypLibrary.directory) throws {
         try alone(in: library) {
-            guard mayWrite(to: url, library: library) else {
-                throw TypLibraryError.failed(
-                    "\(PathText.display(url)) is outside kmap's TYP library, which is the only "
-                        + "place kmap writes a TYP — take an editable copy first"
-                )
-            }
+            guard mayWrite(to: url, library: library) else { throw TypLibraryError.outside(PathText.display(url)) }
             try write(text, to: url, named: url.lastPathComponent, as: url)
         }
     }
@@ -70,8 +59,9 @@ enum TypLibrary {
     ) throws -> URL {
         return try alone(in: directory) {
             Folders.ensure(directory)
-            let destination = TypNames.free(Slug.of(name), extension: "txt", in: directory)
+            let destination = TypNames.free(TypNames.stem(of: name), extension: "txt", in: directory)
             try write(text, to: destination, named: name, as: original)
+            TypKeptFiles.removeLeft(for: destination, library: directory)
             return destination
         }
     }
@@ -87,7 +77,7 @@ enum TypLibrary {
     ) throws -> URL {
         return try alone(in: library) {
             let base = Slug.of(name)
-            guard !base.isEmpty else { throw TypLibraryError.failed("a style needs a name") }
+            guard !base.isEmpty else { throw TypLibraryError.noName }
             Folders.ensure(library)
             let text = """
                 ; -*- coding: UTF-8 -*-
@@ -111,13 +101,17 @@ enum TypLibrary {
                 """
             let destination = TypNames.free(base, extension: "txt", in: library)
             try TypLibraryError.wrapping { try FileTools.write(text, to: destination) }
+            TypKeptFiles.removeLeft(for: destination, library: library)
             return destination
         }
     }
 
     /// - Parameter original: a file whose encoding and line ends are kept.
     private static func write(_ text: String, to url: URL, named name: String, as original: URL?) throws {
-        let was = original.flatMap { try? Data(contentsOf: $0) }.map { [UInt8]($0) } ?? []
+        var was: [UInt8] = []
+        if let original, FileTools.exists(original) {
+            was = [UInt8](try TypLibraryError.wrapping { try Data(contentsOf: original) })
+        }
         let byteForByte = TypText(decoding: was).byteForByte
         // 1 byte per character: a Cyrillic label in a Baltic style would become `?`.
         if byteForByte, let lost = text.unicodeScalars.first(where: { $0.value > 0xFF }) {

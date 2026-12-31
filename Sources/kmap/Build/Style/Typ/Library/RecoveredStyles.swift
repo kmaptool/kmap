@@ -8,9 +8,10 @@ struct RecoveredStyles {
     /// The fingerprint of every text saved here, 1 on a line.
     private var log: URL { library.appendingPathComponent("recovered.log") }
 
+    /// Damaged lines of the log match nothing.
     private var written: [String] {
-        guard let text = try? String(contentsOf: log, encoding: .utf8) else { return [] }
-        return TextLines.of(text).filter { !$0.isEmpty }
+        guard let bytes = try? Data(contentsOf: log) else { return [] }
+        return TextLines.of(String(decoding: bytes, as: UTF8.self))
     }
 
     /// An editable style with the TYP of this map, preferably one without edits.
@@ -34,16 +35,19 @@ struct RecoveredStyles {
                 return typ
             }
             let name = typ.deletingPathExtension().lastPathComponent
-            let new = try TypLibrary.adopt(source: text, named: name, from: typ, into: library)
+            // A file that does not read has no encoding to keep.
+            let source = (try? Data(contentsOf: typ)) == nil ? nil : typ
+            let new = try TypLibrary.adopt(source: text, named: name, from: source, into: library)
             remember(new)
             carryOrigin(of: typ, to: new)
             return new
         }
     }
 
-    /// False for a text as written by kmap: decompiled from the original, or recovered.
+    /// False for a text as written by kmap: decompiled from the original, or recovered. A file that
+    /// does not read counts as edited.
     func isEdited(_ typ: URL) -> Bool {
-        guard let bytes = try? Data(contentsOf: typ) else { return false }
+        guard let bytes = try? Data(contentsOf: typ) else { return FileTools.exists(typ) }
         return !written.contains(Self.mark(bytes)) && bytes != imported(typ, as: bytes)
     }
 
@@ -62,9 +66,15 @@ struct RecoveredStyles {
     private func remember(_ typ: URL) {
         guard let bytes = try? Data(contentsOf: typ) else { return }
         let mark = Self.mark(bytes)
-        let known = written
-        guard !known.contains(mark) else { return }
-        try? FileTools.write((known + [mark]).joined(separator: "\n") + "\n", to: log)
+        guard !written.contains(mark) else { return }
+        var lines = Data()
+        if FileTools.exists(log) {
+            // A log that does not read is not overwritten.
+            guard let known = try? Data(contentsOf: log) else { return }
+            lines = known
+        }
+        if !lines.isEmpty, lines.last != 0x0A { lines.append(0x0A) }
+        try? FileTools.write(lines + Data((mark + "\n").utf8), to: log)
     }
 
     /// The new style has the same original and the same map.

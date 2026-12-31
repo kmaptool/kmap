@@ -13,12 +13,6 @@ struct ZoomPlanStore {
 
     func plan(_ id: String) -> ZoomPlan? { all.first { $0.id == id } }
 
-    /// Where the plan is gone or is of another ladder, the built-in one of the ladder.
-    func plan(_ id: String, forLevels levelsID: String) -> ZoomPlan {
-        guard let found = plan(id), found.levelsID == levelsID else { return ZoomPlan.builtin(forLevels: levelsID) }
-        return found
-    }
-
     /// Adds a copy with an id of its own, as a built-in plan cannot be changed. The name is unique in
     /// the current file, not only in this copy.
     func copy(_ plan: ZoomPlan, named name: String) -> ZoomPlan {
@@ -31,16 +25,34 @@ struct ZoomPlanStore {
         return copy
     }
 
-    /// Adds the plan where the file has none with its id. A built-in one is ignored.
-    func save(_ plan: ZoomPlan) {
-        guard !plan.isBuiltin else { return }
-        store.update {
-            if let at = $0.zoomPlans.firstIndex(where: { $0.id == plan.id }) {
-                $0.zoomPlans[at] = plan
+    /// Adds the plan where the file has none with its id. A built-in one is ignored. Profiles with
+    /// the plan follow it to another ladder, also after a refused save or a deletion by another
+    /// kmap. If the file has the plan, a profile with its own ladder keeps it, and the plan its name.
+    /// - Returns: the number of the changed profiles.
+    @discardableResult
+    func save(_ plan: ZoomPlan) -> Int {
+        guard !plan.isBuiltin else { return 0 }
+        var followed = 0
+        store.update { settings in
+            var old: String?
+            if let at = settings.zoomPlans.firstIndex(where: { $0.id == plan.id }) {
+                old = settings.zoomPlans[at].levelsID
+                let name = settings.zoomPlans[at].name
+                settings.zoomPlans[at] = plan
+                settings.zoomPlans[at].name = name
             } else {
-                $0.zoomPlans.append(plan)
+                settings.zoomPlans.append(plan)
+            }
+            for at in settings.profiles.indices {
+                let choices = settings.profiles[at].choices
+                guard choices.zoomPlanID == plan.id, choices.levelsID != plan.levelsID,
+                    choices.levelsID == old ?? choices.levelsID
+                else { continue }
+                settings.profiles[at].choices.levelsID = plan.levelsID
+                followed += 1
             }
         }
+        return followed
     }
 
     /// A blank name is ignored.
@@ -52,20 +64,22 @@ struct ZoomPlanStore {
         }
     }
 
-    /// False for a built-in one.
+    /// False for a built-in one, and for one missing in the file.
     @discardableResult
     func delete(_ id: String) -> Bool {
-        guard store.settings.zoomPlans.contains(where: { $0.id == id }) else { return false }
-        // The file as it is now, not this copy.
-        store.update { $0.zoomPlans.removeAll { $0.id == id } }
-        return true
+        var isDeleted = false
+        // The current file, not this copy.
+        store.update {
+            let count = $0.zoomPlans.count
+            $0.zoomPlans.removeAll { $0.id == id }
+            isDeleted = $0.zoomPlans.count < count
+        }
+        return isDeleted
     }
 
     /// With a number where another plan has the name. The name of a built-in one counts in every
     /// language.
-    func uniqueName(_ wanted: String, ignoring id: String? = nil) -> String {
-        Self.uniqueName(wanted, among: store.settings.zoomPlans, ignoring: id)
-    }
+    func uniqueName(_ wanted: String) -> String { Self.uniqueName(wanted, among: store.settings.zoomPlans) }
 
     private static func uniqueName(_ wanted: String, among plans: [ZoomPlan], ignoring id: String? = nil) -> String {
         let trimmed = wanted.trimmingCharacters(in: .whitespaces)
