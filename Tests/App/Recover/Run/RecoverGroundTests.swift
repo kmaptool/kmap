@@ -40,4 +40,33 @@ final class RecoverGroundTests: GroundTestCase {
         }
         XCTAssertEqual(reason, t("no region kmap can download overlaps this map (%@)", frame.display))
     }
+
+    /// As in a first run, where the names come before the outlines. A test run has no network.
+    func testTheOutlinesAreAwaited() async throws {
+        let cache = Paths.indexCache, before = try? Data(contentsOf: cache), index = RegionIndex()
+        FileTools.removeIfPresent(cache)
+        addTeardownBlock {
+            FileTools.removeIfPresent(cache)
+            if let before { try? FileTools.write(before, to: cache) }
+        }
+        let names = try JSONSerialization.data(
+            withJSONObject: ["features": [["properties": ["id": "andorra", "name": "Andorra"]]]]
+        )
+        _ = try? await index.load(namesFirst: true) { url, _ in
+            guard url.lastPathComponent.contains("nogeom") else { throw URLError(.timedOut) }
+            return names
+        }
+        XCTAssertFalse(index.regions.isEmpty)
+        let ground = RecoverGround(img: img, index: index)
+        do {
+            _ = try await ground.missing(over: box([0, 0, 1, 1]), isShort: false)
+            XCTFail("no region is known to overlap the map")
+        } catch {
+            guard case RegionIndexError.network = error else { return XCTFail("\(error)") }
+        }
+        // The whole index, fetched by another kmap.
+        try FileTools.write(listing(), to: cache)
+        let more = await ground.more(after: report(), since: nil)
+        XCTAssertEqual(more?.region.id, "coastal")
+    }
 }

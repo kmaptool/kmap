@@ -8,18 +8,20 @@ final class RegionIndexLoader {
     private(set) var state: RegionIndexState
     /// False for the cached copy.
     private(set) var isFromServer = false
+    private let ask: RegionIndex.Request
     private var again = false
 
-    init(_ index: RegionIndex) {
+    init(_ index: RegionIndex, asking ask: @escaping RegionIndex.Request = RegionIndex.fetching) {
         self.index = index
-        state = index.regions.isEmpty ? .idle : .ready
+        self.ask = ask
+        state = index.hasOutlines ? .ready : .idle
     }
 
     /// Called every frame, so after a failure only a forced load runs.
     func loadIfNeeded(force: Bool = false) {
         switch state {
         case .loading:
-            // A forced load runs after the current one.
+            // A forced load runs after the current one, if that is not from the server.
             again = again || force
             return
         case .ready, .failed:
@@ -28,9 +30,9 @@ final class RegionIndexLoader {
             break
         }
         state = .loading
-        Task { [weak self, index] in
+        Task { [weak self, index, ask] in
             do {
-                let isFromServer = try await index.load(forceRefresh: force)
+                let isFromServer = try await index.load(forceRefresh: force, namesFirst: true, asking: ask)
                 self?.end(.ready, isFromServer: isFromServer)
             } catch {
                 self?.end(.failed(error.localizedDescription))
@@ -43,6 +45,6 @@ final class RegionIndexLoader {
         if let isFromServer { self.isFromServer = isFromServer }
         guard again else { return }
         again = false
-        loadIfNeeded(force: true)
+        if isFromServer != true { loadIfNeeded(force: true) }
     }
 }

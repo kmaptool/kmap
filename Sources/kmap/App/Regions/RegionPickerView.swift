@@ -11,13 +11,15 @@ struct RegionPickerView {
     let theme: Theme
     let frame: Int
 
+    private var message: String? { screen.message ?? screen.failure }
+
     func draw(into s: Surface, rect: Rect, _ loader: RegionIndexLoader) {
         let index = loader.index
         if index.regions.isEmpty, drawNoIndex(loader.state, into: s, rect: rect) { return }
         drawHeader(into: s, rect: rect, index)
 
         // The last row is for the message, if any.
-        let height = rect.h - 2 - (screen.message == nil ? 0 : 1)
+        let height = rect.h - 2 - (message == nil ? 0 : 1)
         guard height > 0 else { return }
         let y = rect.y + 2
         let regions = screen.visibleRegions(index)
@@ -35,7 +37,7 @@ struct RegionPickerView {
                     .draw(into: s, rect: panel, index)
             }
         }
-        if let message = screen.message {
+        if let message {
             Notice.draw(message, Style(fg: theme.warn, bg: theme.appBg), into: s, rect: rect)
         }
     }

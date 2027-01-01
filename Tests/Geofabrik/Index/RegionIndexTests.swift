@@ -130,4 +130,120 @@ final class RegionIndexTests: XCTestCase {
         XCTAssertFalse(isNew)
         XCTAssertNotNil(index.region("andorra"))
     }
+
+    private func listing(_ id: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["features": [feature(id: id, name: id)]])
+    }
+
+    /// Without a copy on the disk, as in a first run. The one of the other tests is put back.
+    private func forgetTheCopy() {
+        let before = try? Data(contentsOf: Paths.indexCache)
+        addTeardownBlock {
+            FileTools.removeIfPresent(Paths.indexCache)
+            if let before { try? FileTools.write(before, to: Paths.indexCache) }
+        }
+        Folders.ensure(Paths.indexCache.deletingLastPathComponent())
+        FileTools.removeIfPresent(Paths.indexCache)
+    }
+
+    /// The whole index takes up to a minute, and its outlines are needed only later.
+    func testAFirstRunHasTheNamesFirst() async throws {
+        forgetTheCopy()
+        let brief = try listing("andorra"), whole = try listing("monaco"), index = RegionIndex()
+        let asked = Locked<[String]>([])
+        let isNew = try await index.load(namesFirst: true) { url, _ in
+            asked.withLock { $0.append(url.lastPathComponent) }
+            if url.lastPathComponent.contains("nogeom") { return brief }
+            XCTAssertNotNil(index.region("andorra"))
+            XCTAssertFalse(index.hasOutlines)
+            XCTAssertFalse(FileTools.exists(Paths.indexCache), "only the whole one is kept")
+            return whole
+        }
+        XCTAssertTrue(isNew)
+        XCTAssertEqual(asked.withLock { $0 }, ["index-v1-nogeom.json", "index-v1.json"])
+        XCTAssertNotNil(index.region("monaco"))
+        XCTAssertTrue(index.hasOutlines)
+        XCTAssertEqual(try Data(contentsOf: Paths.indexCache), whole)
+    }
+
+    /// A part of an index is no index: the older copy stays, and the next load asks again.
+    func testACutDownloadIsNotKept() async throws {
+        forgetTheCopy()
+        let whole = try listing("monaco"), old = try listing("andorra")
+        for count in [0, 1, whole.count / 2, whole.count - 1] {
+            FileTools.removeIfPresent(Paths.indexCache)
+            _ = try? await RegionIndex().load { _, _ in whole.prefix(count) }
+            XCTAssertFalse(FileTools.exists(Paths.indexCache), "\(count) bytes")
+            try FileTools.write(old, to: Paths.indexCache)
+            try FileDates.setModified(Paths.indexCache, to: Date(timeIntervalSinceNow: -30 * .day))
+            let index = RegionIndex(), isNew = try await index.load { _, _ in whole.prefix(count) }
+            XCTAssertFalse(isNew)
+            XCTAssertNotNil(index.region("andorra"))
+            XCTAssertEqual(try Data(contentsOf: Paths.indexCache), old, "\(count) bytes")
+            XCTAssertNil(RegionIndexCache.freshContent(), "still old")
+        }
+    }
+
+    /// A command waits for the whole index, and a copy of any age has the outlines.
+    func testTheNamesAloneAreAskedForOnlyWithoutACopy() async throws {
+        forgetTheCopy()
+        let whole = try listing("monaco"), asked = Locked<[String]>([])
+        func load(namesFirst: Bool) async throws {
+            try await RegionIndex().load(namesFirst: namesFirst) { url, _ in
+                asked.withLock { $0.append(url.lastPathComponent) }
+                return whole
+            }
+        }
+        try await load(namesFirst: false)
+        try FileDates.setModified(Paths.indexCache, to: Date(timeIntervalSinceNow: -30 * .day))
+        try await load(namesFirst: true)
+        XCTAssertEqual(asked.withLock { $0 }, ["index-v1.json", "index-v1.json"])
+    }
+
+    func testAFailureOfTheNamesDoesNotStopTheLoad() async throws {
+        forgetTheCopy()
+        let whole = try listing("monaco")
+        for answer in [nil, Data("<html>Sign in</html>".utf8)] {
+            FileTools.removeIfPresent(Paths.indexCache)
+            let index = RegionIndex()
+            try await index.load(namesFirst: true) { url, _ in
+                guard url.lastPathComponent.contains("nogeom") else { return whole }
+                guard let answer else { throw URLError(.timedOut) }
+                return answer
+            }
+            XCTAssertTrue(index.hasOutlines)
+        }
+    }
+
+    /// Of 2 loads at once, as of the recovery of a style.
+    func testTheNamesDoNotReplaceAWholeIndex() async throws {
+        forgetTheCopy()
+        let brief = try listing("andorra"), whole = try listing("monaco"), index = RegionIndex()
+        do {
+            try await index.load(namesFirst: true) { url, _ in
+                guard url.lastPathComponent.contains("nogeom") else { throw URLError(.timedOut) }
+                try index.parse(whole)
+                return brief
+            }
+            XCTFail("no whole index has come")
+        } catch {}
+        XCTAssertNotNil(index.region("monaco"))
+        XCTAssertTrue(index.hasOutlines)
+    }
+
+    /// The download may take a minute.
+    func testAnOldIndexIsInUseWhileTheNewOneIsDownloaded() async throws {
+        forgetTheCopy()
+        try FileTools.write(try listing("andorra"), to: Paths.indexCache)
+        try FileDates.setModified(Paths.indexCache, to: Date(timeIntervalSinceNow: -30 * .day))
+        let newer = try listing("monaco"), index = RegionIndex(), revision = index.revision
+        let isNew = try await index.load { _, _ in
+            XCTAssertNotNil(index.region("andorra"))
+            return newer
+        }
+        XCTAssertTrue(isNew)
+        XCTAssertNil(index.region("andorra"))
+        XCTAssertNotNil(index.region("monaco"))
+        XCTAssertEqual(index.revision, revision + 2)
+    }
 }

@@ -6,6 +6,13 @@ class GroundTestCase: XCTestCase {
     var directory = URL(fileURLWithPath: "/tmp")
 
     func index() throws -> RegionIndex {
+        let out = RegionIndex()
+        try out.parse(listing())
+        return out
+    }
+
+    /// As from the server.
+    func listing() -> Data {
         func feature(_ id: String, _ parent: String?, box: [Double]) -> String {
             let parentLine = parent.map { "\"parent\": \"\($0)\"," } ?? ""
             return """
@@ -36,9 +43,7 @@ class GroundTestCase: XCTestCase {
               \(antimeridian)
             ]}
             """
-        let out = RegionIndex()
-        try out.parse(Data(json.utf8))
-        return out
+        return Data(json.utf8)
     }
 
     func box(_ b: [Double]) -> BBox { BBox(minLon: b[0], minLat: b[1], maxLon: b[2], maxLat: b[3]) }

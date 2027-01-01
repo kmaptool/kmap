@@ -924,6 +924,8 @@ enum Strings {
         "reassign a rule": "перенести правило",
         "refreshing the region index…": "обновление индекса регионов…",
         "the region index is up to date": "индекс регионов актуален",
+        "the region outlines are still loading — wait and press ⏎ again":
+            "границы регионов ещё загружаются — подождите и нажмите ⏎ снова",
         "Geofabrik did not answer — the region index kept is from %@":
             "Geofabrik не ответил — используется сохранённый индекс регионов от %@",
         "could not refresh the region index: %@": "не удалось обновить индекс регионов: %@",

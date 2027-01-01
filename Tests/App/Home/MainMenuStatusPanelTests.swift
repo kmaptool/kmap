@@ -22,6 +22,16 @@ final class MainMenuStatusPanelTests: XCTestCase {
         XCTAssertFalse(next.contains("settings.json") || next.contains("settings.unreadable"))
     }
 
+    /// The load goes on for a newer index, or for the outlines.
+    func testTheRegionsInUseAreCountedBeforeTheLoadEnds() async throws {
+        let listing = ["features": [["properties": ["id": "andorra", "name": "Andorra"]]]]
+        let index = RegionIndex(), ctx = AppContext(index: index)
+        XCTAssertEqual(ctx.regions.state, .idle)
+        XCTAssertFalse(drawn(ctx).contains(t("%d available", 1)))
+        try index.parse(try JSONSerialization.data(withJSONObject: listing))
+        XCTAssertTrue(drawn(ctx).contains(t("%d available", 1)))
+    }
+
     private func drawn(_ ctx: AppContext) -> String {
         let surface = Surface()
         surface.resize(80, 30)

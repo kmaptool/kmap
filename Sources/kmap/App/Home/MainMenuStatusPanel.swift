@@ -24,12 +24,16 @@ struct MainMenuStatusPanel {
     }
 
     private func drawRegions(into column: inout SummaryColumn) {
+        let count = ctx.regions.index.regions.count
         switch ctx.regions.state {
-        case .idle, .loading: line(t("regions"), t("loading %@", spinner), tone: theme.dim, into: &column)
-        case .ready:
-            let count = ctx.regions.index.regions.count
-            line(t("regions"), t("%d available", count), tone: theme.ok, into: &column)
         case .failed(let message): line(t("regions"), message, tone: theme.danger, into: &column)
+        case .idle, .loading, .ready:
+            // Regions may be in use before the load ends.
+            guard count > 0 else {
+                line(t("regions"), t("loading %@", spinner), tone: theme.dim, into: &column)
+                return
+            }
+            line(t("regions"), t("%d available", count), tone: theme.ok, into: &column)
         }
     }
 

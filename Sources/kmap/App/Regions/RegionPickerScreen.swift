@@ -9,9 +9,16 @@ final class RegionPickerScreen: Screen {
     private(set) var search = SearchBox()
     private(set) var basket = RegionBasket()
     private(set) var message: String?
+    /// Why there are no outlines, while there are none.
+    private(set) var failure: String?
 
-    /// The lists above, each with its row and search.
-    private var trail: [(id: String?, selected: Int, query: String)] = []
+    /// The lists above, each with its search.
+    private var trail: [(id: String?, query: String)] = []
+    /// The cursor stays on its region when the index changes.
+    private var selectedID: String?
+    private var seenRevision = 0
+    /// The last search, as each frame and each key need its result.
+    private var found: (query: String, revision: Int, regions: [Region])?
     private var isIndexMissing = false
     private var isRefreshing = false
 
@@ -41,7 +48,7 @@ final class RegionPickerScreen: Screen {
             Hint(key: Glyph.enter, label: t("choose")),
             Hint(key: "space", label: t("mark several")),
             Hint(key: "/", label: t("search"))
-        ]
+        ] + (failure == nil ? [] : [Hint(key: "r", label: t("try again"))])
     }
 
     func tick(_ ctx: AppContext) {
@@ -53,7 +60,8 @@ final class RegionPickerScreen: Screen {
             isIndexMissing = false
         }
         if isRefreshing { endRefresh(regions) }
-        if let region = visibleRegions(regions.index)[safe: list.selected] { sizes.probe(region) }
+        failure = Self.failure(regions)
+        if let region = keepCursor(regions.index)[safe: list.selected] { sizes.probe(region) }
     }
 
     func render(into s: Surface, rect: Rect, ctx: AppContext) {
@@ -61,10 +69,19 @@ final class RegionPickerScreen: Screen {
     }
 
     func handle(_ key: KeyEvent, ctx: AppContext) -> Route {
-        if search.open { return search.take(key, list: &list) }
-        let index = ctx.regions.index
+        // Before the regions, which may get their outlines at any moment.
+        let index = ctx.regions.index, hasOutlines = index.hasOutlines
+        if index.revision != seenRevision { keepCursor(index) }
+        if search.open {
+            defer { rememberCursor(index) }
+            return search.take(key, list: &list)
+        }
         let regions = visibleRegions(index)
-        if list.navigate(key, count: regions.count) { return .none }
+        if list.navigate(key, count: regions.count) {
+            selectedID = regions[safe: list.selected]?.id
+            return .none
+        }
+        defer { rememberCursor(index) }
 
         let selected = regions[safe: list.selected]
         switch key.command {
@@ -88,17 +105,14 @@ final class RegionPickerScreen: Screen {
             if let selected, selected.hasChildren { descend(into: selected.id) }
         case .left, .char("h"):
             // At the top only Esc leaves, as the marks are lost with the screen.
-            if !search.drop(list: &list) { ascend() }
+            if !search.drop(list: &list) { ascend(index) }
         case .esc:
-            if search.drop(list: &list) || ascend() { return .none }
+            if search.drop(list: &list) || ascend(index) { return .none }
             return .pop
         case .enter:
             let marked = basket.regions(in: index)
-            if !marked.isEmpty {
-                message = nil
-                return .push(recipe(for: marked, ctx))
-            }
-            return selected.map { open($0, ctx) } ?? .none
+            if !marked.isEmpty { return build(marked, hasOutlines: hasOutlines, ctx) }
+            return selected.map { open($0, hasOutlines: hasOutlines, ctx) } ?? .none
         case .ctrl("c"): return .quit
         default: break
         }
@@ -106,16 +120,43 @@ final class RegionPickerScreen: Screen {
     }
 
     func visibleRegions(_ index: RegionIndex) -> [Region] {
-        search.query.isEmpty ? index.children(of: currentID) : index.search(search.query)
+        let query = search.query, revision = index.revision
+        if query.isEmpty { return index.children(of: currentID) }
+        if let found, found.query == query, found.revision == revision { return found.regions }
+        let regions = index.search(query)
+        // Not where the index has changed meanwhile.
+        if index.revision == revision { found = (query, revision, regions) }
+        return regions
+    }
+
+    /// Finds the region of the cursor in a changed index, or remembers it.
+    /// - Returns: the visible regions.
+    @discardableResult
+    private func keepCursor(_ index: RegionIndex) -> [Region] {
+        let revision = index.revision, regions = visibleRegions(index)
+        // Changed in between: the next frame does it.
+        guard index.revision == revision else { return regions }
+        if revision != seenRevision, let at = regions.firstIndex(where: { $0.id == selectedID }) {
+            list.jump(to: at, count: regions.count)
+        }
+        seenRevision = revision
+        selectedID = regions[safe: list.selected]?.id
+        return regions
+    }
+
+    private func rememberCursor(_ index: RegionIndex) {
+        if index.revision == seenRevision { keepCursor(index) }
+    }
+
+    private static func failure(_ regions: RegionIndexLoader) -> String? {
+        guard case .failed(let error) = regions.state, !regions.index.hasOutlines else { return nil }
+        return t("could not refresh the region index: %@", error)
     }
 
     // MARK: Commands
 
-    private func open(_ region: Region, _ ctx: AppContext) -> Route {
-        if region.pbfURL != nil {
-            message = nil
-            return .push(recipe(for: [region], ctx))
-        }
+    private func open(_ region: Region, hasOutlines: Bool, _ ctx: AppContext) -> Route {
+        if region.pbfURL != nil { return build([region], hasOutlines: hasOutlines, ctx) }
         if region.hasChildren {
             descend(into: region.id)
         } else {
@@ -124,32 +165,43 @@ final class RegionPickerScreen: Screen {
         return .none
     }
 
-    private func recipe(for regions: [Region], _ ctx: AppContext) -> Screen {
-        RecipeScreen(
-            regions: regions,
-            index: ctx.regions.index,
-            settings: ctx.settings,
-            hasSeamPatch: ctx.toolchain.mkgmapIsPatched
+    /// The build form, which needs the outlines. Without them it is refused until the download ends.
+    private func build(_ regions: [Region], hasOutlines: Bool, _ ctx: AppContext) -> Route {
+        guard hasOutlines else {
+            message = t("the region outlines are still loading — wait and press ⏎ again")
+            isRefreshing = true
+            if case .failed = ctx.regions.state { ctx.regions.loadIfNeeded(force: true) }
+            return .none
+        }
+        message = nil
+        return .push(
+            RecipeScreen(
+                regions: regions,
+                index: ctx.regions.index,
+                settings: ctx.settings,
+                hasSeamPatch: ctx.toolchain.mkgmapIsPatched
+            )
         )
     }
 
     private func descend(into id: String) {
-        trail.append((currentID, list.selected, search.query))
+        trail.append((currentID, search.query))
         search.query = ""
         currentID = id
         list = ListState()
         message = nil
     }
 
-    /// Back to the same row of the same search.
+    /// Back to the region in the same search.
     /// - Returns: false at the top.
     @discardableResult
-    private func ascend() -> Bool {
+    private func ascend(_ index: RegionIndex) -> Bool {
         guard let outer = trail.popLast() else { return false }
+        let left = currentID
         currentID = outer.id
         search.query = outer.query
         list = ListState()
-        list.selected = outer.selected
+        list.selected = visibleRegions(index).firstIndex { $0.id == left } ?? 0
         message = nil
         return true
     }
